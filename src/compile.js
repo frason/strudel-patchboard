@@ -191,9 +191,9 @@ function compileBoard(g) {
     return calls;
   }
 
-  // "steady pace": more than 8 steps keep the pace of an 8-step cycle, so the loop spans several cycles: "[ ... ]/2"
-  const paceWrap = (p) => (p.mode === 'pace' && p.steps > 8 ? ['[', `]/${fmt(p.steps / 8)}`] : ['', '']);
-  const paceCall = (n, m) => (n.params.mode === 'pace' && n.params.steps > 8 ? [S(`.slow(${fmt(n.params.steps / 8)})`, { ...m, role: 'fn', note: `slow(${fmt(n.params.steps / 8)}): the steps keep the pace of an 8-step cycle, so ${n.params.steps} steps take ${fmt(n.params.steps / 8)} cycles.` })] : null);
+  // "steady pace": every step keeps the length it has in an 8-step cycle, so more steps make a longer loop ("[ ... ]/2" for 16) and fewer make a shorter one ("[ ... ]/0.5" for 4). steps/8 is always exact to 3 decimals.
+  const paceWrap = (p) => (p.mode === 'pace' && p.steps !== 8 ? ['[', `]/${fmt(p.steps / 8)}`] : ['', '']);
+  const paceCall = (n, m) => (n.params.mode === 'pace' && n.params.steps !== 8 ? [S(`.slow(${fmt(n.params.steps / 8)})`, { ...m, role: 'fn', note: `slow(${fmt(n.params.steps / 8)}): the steps keep the pace of an 8-step cycle, so ${n.params.steps} steps take ${fmt(n.params.steps / 8)} cycles.` })] : null);
 
   function stepTokens(n, deg = false) {
     const { steps, cells, mode } = n.params;
@@ -336,7 +336,9 @@ function compileBoard(g) {
       case 'arp': {
         const up = input(n, 'in', depth, inline);
         if (!up) return silent(n, 'notes');
-        const pat = p.style === 'custom' ? p.custom || '0 1 2' : p.style;
+        const k = Math.max(2, Math.min(6, Math.round(Number(p.size) || 3))), ramp = Array.from({ length: k }, (_, i) => i);   // up and down for a chord of k notes (k = 3 writes the same text as before)
+        const sized = k === 3 ? null : p.style === '0 1 2' ? ramp.join(' ') : p.style === '2 1 0' ? [...ramp].reverse().join(' ') : p.style === '0 1 2 1' ? [...ramp, ...ramp.slice(1, -1).reverse()].join(' ') : null;
+        const pat = p.style === 'custom' ? p.custom || '0 1 2' : sized || p.style;
         return chain(up, [[S('.arp(', { ...m, role: 'fn', note: `arp("${pat}") plays the chord's notes one at a time: 0 is the lowest note, 1 the next one up, and so on.` }), S(q(pat), { ...m, role: 'mini' }), S(')', m)]], depth, inline);
       }
       case 'rhythm': {

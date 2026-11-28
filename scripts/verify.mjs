@@ -146,7 +146,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
 
 {
   const { makeCells } = await import('../src/modules.js');
-  const m = makeNode('melody', 0, 0, { scale: 'off', steps: 4, cells: [{ n: ['c3', 'e3', 'g3'], len: 2, vel: 1 }, { n: null, len: 1, vel: 1 }, { n: 'a3', len: 1, vel: 1 }, { n: null, len: 1, vel: 1 }] });
+  const m = makeNode('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 4, cells: [{ n: ['c3', 'e3', 'g3'], len: 2, vel: 1 }, { n: null, len: 1, vel: 1 }, { n: 'a3', len: 1, vel: 1 }, { n: null, len: 1, vel: 1 }] });
   const sy = makeNode('synth', 0, 0), out = makeNode('output', 0, 0);
   const g = { v: 1, nodes: [m, sy, out], wires: [{ id: 'a', from: { node: m.id, port: 'out' }, to: { node: sy.id, port: 'in' } }, { id: 'b', from: { node: sy.id, port: 'out' }, to: { node: out.id, port: 'in' } }] };
   const r = compile(g);
@@ -213,7 +213,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   check('drum row compiles x*3 and [x ~ x]', r.code.includes('struct("x*3 ~ [x ~ x] x")'));
   const ev = (await evaluate(r.code, false)).queryArc(0, 1).filter((h) => h.hasOnset());
   check('drum row plays 3 + 2 + 1 = 6 hits', ev.length === 6);
-  const m = makeNode('melody', 0, 0, { scale: 'off', steps: 4 });
+  const m = makeNode('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 4 });
   m.params.cells = [
     { n: 'c3', d: null, len: 1, vel: 1, x: 'rep2' },
     { n: null, d: null, len: 1, vel: 0.5, x: 'sub2', sub: [{ n: 'e3', d: null }, { n: ['g3', 'b3'], d: null }] },
@@ -289,7 +289,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
 }
 
 {
-  const m = makeNode('melody', 0, 0, { scale: 'off', steps: 2 });
+  const m = makeNode('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2 });
   m.params.cells[0] = { n: ['c3', 'e3', 'g3'], d: null, len: 1, vel: 1 };
   const sy = makeNode('synth', 0, 0, { wave: 'piano', release: 1.2 }), out = makeNode('output', 0, 0);
   const g = { v: 1, nodes: [m, sy, out], wires: [{ id: 'a', from: { node: m.id, port: 'out' }, to: { node: sy.id, port: 'in' } }, { id: 'b', from: { node: sy.id, port: 'out' }, to: { node: out.id, port: 'in' } }] };
@@ -1892,6 +1892,19 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
     // F7: Segment samples, it does not multiply
     check('0008 F7: segment(64) on a pattern that already has 64 hits is allowed (it plays 64, not 4,096), and so are a chord and a gap pattern', gc('$: s("bd*64").segment(64)') === null && gc('$: s("bd*64").seg(64)') === null && gc('$: note("[c3,e3,g3]").segment(8)') === null && gc('$: s("bd ~").segment(8)') === null);
     check('0008 F7: segment still counts: a busy pattern at a high count past the limit is refused, with a message that calls it an estimate', typeof gc('$: s("hh*2000").segment(8)') === 'string' && /estimate/.test(gc('$: s("hh*2000").segment(8)')) && typeof gc('$: s("bd*4").fast(2000).segment(64)') === 'string');
+    // Arpeggiate: "up" and "down" were fixed at 3 notes, so a 4-note chord lost its top note; the chord-notes knob sizes them
+    { const mk = (style, size) => { const g = eg(), N = (ty, p = {}) => { const n = mn(ty, 0, 0, p); g.nodes.push(n); return n; }, W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+        const src = N('notetext', { text: '[c3,e3,g3,b3]' }), a = N('arp', cleanParams('arp', { style, size })), sy = N('synth', { wave: 'sawtooth' }), o = N('output'); W(src, a); W(a, sy); W(sy, o); normalize(g); return compile(g).code; };
+      const notes = async (code) => String(await evs(code)).split('|').length;
+      const four = [await notes(mk('0 1 2', 4)), await notes(mk('2 1 0', 4)), await notes(mk('0 1 2 1', 4))], three = await notes(mk('0 1 2', 3));
+      check('Arpeggiate: with the chord-notes knob at 4, up and down play all four notes (and up and down plays six), at 3 the text is the same as before', four[0] === 4 * 8 && four[1] === 4 * 8 && four[2] === 6 * 8 && /\.arp\("0 1 2"\)/.test(mk('0 1 2', 3)) && three === 3 * 8); }
+    // Melody Sequencer: a new one keeps a steady pace, so going from 4 to 8 to 16 steps lengthens the loop and never speeds the steps up
+    { const len = async (steps) => { const g = eg(), mel = mn('melody', 0, 0, { scale: 'off', steps }), sy = mn('synth', 0, 0, { wave: 'sawtooth' }), o = mn('output', 0, 0, {}); g.nodes.push(mel, sy, o);
+        mel.params.cells = mel.params.cells.map((c, i) => ({ ...c, n: ['c3', 'e3', 'g3', 'b3'][i % 4] })); const W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } }); W(mel, sy); W(sy, o); normalize(g);
+        const code = compile(g).code, hs = (await evaluate(code, false)).queryArc(0, 4).filter((h) => h.hasOnset()), first = hs.sort((a, b) => a.whole.begin.valueOf() - b.whole.begin.valueOf())[0], t = imp(code);
+        return { stepLen: first.whole.end.sub(first.whole.begin).toFraction(), notes: hs.length, same: !t.report.skipped.length && (await evs(code)) === (await evs(compile(t.graph).code)), mode: mel.params.mode }; };
+      const r4 = await len(4), r8 = await len(8), r16 = await len(16);
+      check('Melody Sequencer: a new one is in steady-pace mode, and 4, 8 and 16 steps all play each step for 1/8 of a cycle (4 steps loop twice a cycle, 16 take two cycles), and read back the same' + JSON.stringify([r4, r8, r16]), r4.mode === 'pace' && [r4, r8, r16].every((r) => r.stepLen === '1/8' && r.same) && r4.notes === 4 * 8 && r8.notes === 8 * 4 && r16.notes === 16 * 2); }
     // F5: asked again after the evaluator is ready and after the pattern is evaluated
     { let n = 0, err = null; try { await qe('$: note(60)', { to: 1, admit: () => ++n < 2 }); } catch (e) { err = e; }
       check('0008 F5: admission is asked again after the evaluator is built and before the query: a read that is turned down then is declined', err && err.declined === true && n === 2);
@@ -1905,6 +1918,13 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const dir = new URL('../library/', import.meta.url), sizes = rd(dir).filter((f) => f.endsWith('.json')).map((f) => statSync(new URL(f, dir)).size);
       check('0008 F4: every file in library/ is under the size of one board, and all together under the library limit (checked on the raw files, before they are bundled)', sizes.every((z) => z <= LM.bytes) && sizes.reduce((a, b) => a + b, 0) <= LMB); }
   }
+  // 0009 follow-up: function arguments are counted by the guard's density estimate (they counted as nothing before)
+  { const { guardCode: gc, isTooDense: dense } = await import('../src/guard.js');
+    const many = (n, f) => '$: s("bd*16")' + Array.from({ length: n }, () => `.superimpose(x=>x.fast(${f}))`).join('');
+    check('guard: a chain of superimpose(x=>x.fast(n)) calls is refused once together they pass the limit, and one small one is not', dense(gc(many(20, 64))) && !gc(many(1, 8)));
+    check('guard: jux(rev) and a plain superimpose count as doubling but stay far under the limit', !gc('$: s("bd*16 sd*16").jux(rev).superimpose(x=>x.late(.01))'));
+    check('guard: echoWith(n, ...) multiplies by n and its function', dense(gc('$: s("bd*64").echoWith(40, 1/16, x=>x.fast(2))')) && !gc('$: s("bd*4").echoWith(3, 1/8, x=>x.gain(.5))'));
+    check('guard: a typical stack of ordinary function arguments is not refused', !gc('$: stack(s("bd*4").off(1/8, x=>x.speed(2)), n("0 2 4 7").s("sawtooth").every(4, x=>x.fast(2)), s("hh*8").sometimes(x=>x.speed(1.5)))')); }
   // the module list itself
   const { MODULES: MM } = await import('../src/modules.js');
   check('The ten new modules are in the module list, each with a plain-language description, and can be muted (they pass the sound through)', ['mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].every((k) => MM[k] && MM[k].blurb.length > 40 && MM[k].cat === 'transform'));

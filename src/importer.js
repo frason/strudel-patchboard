@@ -174,7 +174,7 @@ function readSteps(text, kind, conv, opts = {}) {
 // a long loop's slowdown must be its step count over 8, or it is not the steady-pace mode
 function paceMode(slow, mode, steps) {
   if (mode !== 'pace') return mode;
-  if (steps <= 8 || Math.abs(slow - steps / 8) > 1e-9) throw new Skip(`a slowdown of /${slow} that is not the number of steps over 8 (${steps} steps)`);
+  if (steps === 8 || Math.abs(slow - steps / 8) > 1e-9) throw new Skip(`a slowdown of /${slow} that is not the number of steps over 8 (${steps} steps)`);
   return 'pace';
 }
 

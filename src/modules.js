@@ -107,7 +107,7 @@ export const MODULES = {
     blurb: 'Writes a note pattern. Each step is a note or a rest.',
     inputs: [{ id: 'key', type: 'key', label: 'key', required: false }],
     params: [
-      stepsParam, { key: 'octave', label: 'view octave', kind: 'view', def: 3 }, melodyModeParam,
+      stepsParam, { key: 'octave', label: 'view octave', kind: 'view', def: 3 }, { ...melodyModeParam, def: 'pace' },   // a new Melody Sequencer keeps a steady pace: more steps make a longer loop, not a faster one
       { key: 'root', label: 'key', kind: 'select', def: 'C', options: ROOTS, fold: true },
       { key: 'scale', label: 'scale', kind: 'select', def: 'major', options: [['off', 'off: note names'], ...Object.keys(SCALES)], fold: true },
     ],
@@ -182,9 +182,10 @@ export const MODULES = {
   arp: {
     title: 'Arpeggiate', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
-    blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the lowest, middle, top, middle note.',
+    blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the lowest, middle, top, middle note. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have, or the top ones are left out. On a single note it does nothing useful and can drop notes.',
     params: [
       { key: 'style', label: 'pattern', kind: 'select', def: '0 1 2 1', options: [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']] },
+      { key: 'size', label: 'chord notes', kind: 'knob', min: 2, max: 6, step: 1, def: 3, hard: true, tip: 'how many notes each chord has: 3 for a triad, 4 for a seventh chord. Up, down and up and down use all of them; with too few, the top notes are never played' },
       { key: 'custom', label: 'custom', kind: 'text', def: '0 1 2 3' },
     ],
   },

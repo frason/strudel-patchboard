@@ -27,7 +27,7 @@ const NUM_LIMITS = { fast: 4096, fastGap: 4096, ply: 1024, chop: 1024, striate: 
 // which arguments are counts (echo(times, time, feedback): only the first; euclid(pulses, steps): both)
 const COUNT_ARGS = { echo: [0], stut: [0], euclid: [0, 1], euclidRot: [0, 1], euclidLegato: [0, 1], euclidLegatoRot: [0, 1], euclidInv: [0, 1] };
 // these multiply how many events a pattern makes (a chain of them multiplies: .fast(4096).fast(4096) is 16 million)
-const MULTIPLIES = new Set(['fast', 'fastGap', 'ply', 'chop', 'striate', 'segment', 'seg', 'echo', 'stut', 'hurry']);
+const MULTIPLIES = new Set(['fast', 'fastGap', 'ply', 'chop', 'striate', 'segment', 'seg', 'echo', 'stut', 'hurry', 'echoWith', 'plyWith']);
 const NUM_RE = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
 // the exact value of a calculation on plain numbers (1000*1000, 1/(1-.999999)), or null when it depends on anything else
 function constVal(node) {
@@ -116,13 +116,15 @@ function expr(node, code, ctx) {
       if (lim) for (const i of COUNT_ARGS[name] || [0]) { const v = biggest(node.arguments[i]); if (v !== null && v > lim) throw new Refuse(`${at(node, code)}: ".${name}(${code.slice(node.arguments[i].start, node.arguments[i].end).slice(0, 24)})" is larger than the limit of ${lim}`); }
       let factor = 1;
       if (name && MULTIPLIES.has(name)) { const v = biggest(node.arguments[0]); factor = v === null ? 1 : Math.max(1, v); }   // an argument that is not known in advance counts as 1: the limits above and the cost of what is known are what is checked
-      let extra = 0;
+      let extra = 0, fnMult = 0;   // fnMult: events the function arguments make per input event (x=>x.fast(8) is 8)
       node.arguments.forEach((a) => {
         if (a.type === 'SpreadElement') throw new Refuse(`${at(node, code)}: spread is not allowed`);
-        if (a.type === 'ArrowFunctionExpression') arrow(a, code, ctx); else { const v = expr(a, code, ctx) || 1; if (base === 0) extra += v; }
+        if (a.type === 'ArrowFunctionExpression') fnMult += arrow(a, code, ctx); else { const v = expr(a, code, ctx) || 1; if (base === 0) extra += v; }
       });
       // segment(n) samples the pattern n times a cycle: about n events per simultaneous voice, it does not multiply what is already there (s("bd*64").segment(64) is 64, not 4,096). Voices are not known in advance, so up to 4 are assumed.
-      const total = c.type === 'Identifier' ? extra : (name === 'segment' || name === 'seg') ? Math.max(base, factor * Math.min(base, 4)) : base * factor;
+      // A function argument adds its events to the pattern's own (superimpose, off, jux, echoWith, plyWith) or replaces some of them (every, sometimes, chunk, inside ...): counted as added, the safe side. Before this, a function argument counted as nothing.
+      const withFn = fnMult || (name === 'jux' || name === 'juxBy') ? 1 + fnMult + ((name === 'jux' || name === 'juxBy') && !fnMult ? 1 : 0) : 1;
+      const total = c.type === 'Identifier' ? extra : (name === 'segment' || name === 'seg') ? Math.max(base, factor * Math.min(base, 4)) * withFn : base * factor * withFn;
       if (total > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this is too dense for Patchboard's estimate: it counts about ${total > 1e9 ? 'billions of' : Math.round(total).toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred; the count is an estimate, not a measurement). Lower a number in it${name && MULTIPLIES.has(name) ? ` (the .${name}(...) count is the likely one)` : ' (fast, ply, chop, segment or echo)'}, or thin the rhythm`);
       return total || 1;
     }
@@ -133,7 +135,7 @@ function expr(node, code, ctx) {
 // x => x.method(...): the only kind of function a pattern may be given, and only as an argument (one inside another is fine, up to three deep: x => x.superimpose(x => x.late(.01)))
 function arrow(node, code, ctx) {
   if ((ctx.depth || 0) >= 3 || node.async || node.generator || node.params.length !== 1 || node.params[0].type !== 'Identifier' || node.params[0].name !== 'x' || node.body.type !== 'CallExpression') throw new Refuse(`${at(node, code)}: only x=>x.method(...) functions are allowed`);
-  expr(node.body, code, { ...ctx, arrow: 'x', depth: (ctx.depth || 0) + 1 });
+  return expr(node.body, code, { ...ctx, arrow: 'x', depth: (ctx.depth || 0) + 1 }) || 1;   // how many events the function makes for each one it is given (x.fast(8) is 8)
 }
 function numeric(node, code, ctx) {
   if (node.type === 'Literal' && typeof node.value === 'number') return;
