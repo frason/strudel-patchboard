@@ -1,0 +1,537 @@
+{
+ "v": 1,
+ "kind": "patchboard-library-entry",
+ "id": "steps-vs-pace",
+ "title": "Steps vs steady pace",
+ "about": "Hear the two pace modes. The kick marks every cycle. Clap = a rhythm that squeezes all its steps into one cycle; Rim (muted) = the same rhythm at steady pace, where a step is always the same length and more steps make a longer loop. Same for the two melody lines. Unmute one and mute the other (the mute button on a module), then change the steps from 8 to 16 and back, and listen to what moves.",
+ "by": "Patchboard",
+ "graph": {
+  "v": 1,
+  "nodes": [
+   {
+    "id": "r0",
+    "type": "rhythm",
+    "x": 0,
+    "y": 0,
+    "params": {
+     "steps": 4,
+     "mode": "steps",
+     "cells": [
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "s0",
+    "type": "sample",
+    "x": 480,
+    "y": 0,
+    "params": {
+     "name": "bd",
+     "bank": "",
+     "fit": "off",
+     "speed": 1,
+     "attack": 0.001,
+     "decay": 0.05,
+     "release": 0.01,
+     "lpf": 20000,
+     "gain": 1,
+     "pan": 0.5
+    }
+   },
+   {
+    "id": "r1",
+    "type": "rhythm",
+    "x": 0,
+    "y": 240,
+    "params": {
+     "steps": 16,
+     "mode": "steps",
+     "cells": [
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "s1",
+    "type": "sample",
+    "x": 480,
+    "y": 240,
+    "params": {
+     "name": "cp",
+     "bank": "",
+     "fit": "off",
+     "speed": 1,
+     "attack": 0.001,
+     "decay": 0.05,
+     "release": 0.01,
+     "lpf": 20000,
+     "gain": 0.8,
+     "pan": 0.5
+    }
+   },
+   {
+    "id": "r2",
+    "type": "rhythm",
+    "x": 0,
+    "y": 480,
+    "params": {
+     "steps": 16,
+     "mode": "pace",
+     "cells": [
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": true,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      },
+      {
+       "on": false,
+       "len": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "s2",
+    "type": "sample",
+    "x": 480,
+    "y": 480,
+    "params": {
+     "name": "rim",
+     "bank": "",
+     "fit": "off",
+     "speed": 1,
+     "attack": 0.001,
+     "decay": 0.05,
+     "release": 0.01,
+     "lpf": 20000,
+     "gain": 0.8,
+     "pan": 0.5
+    },
+    "muted": true
+   },
+   {
+    "id": "m1",
+    "type": "melody",
+    "x": 0,
+    "y": 760,
+    "params": {
+     "steps": 8,
+     "octave": 3,
+     "mode": "steps",
+     "root": "C",
+     "scale": "off",
+     "cells": [
+      {
+       "n": "c3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "g3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "a3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "g3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "d3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "y1",
+    "type": "synth",
+    "x": 480,
+    "y": 760,
+    "params": {
+     "wave": "triangle",
+     "attack": 0.001,
+     "decay": 0.05,
+     "sustain": 0.6,
+     "release": 0.3,
+     "lpf": 4000,
+     "lpq": 1,
+     "detune": 0.1,
+     "gain": 0.5,
+     "pan": 0.5
+    }
+   },
+   {
+    "id": "m2",
+    "type": "melody",
+    "x": 0,
+    "y": 1040,
+    "params": {
+     "steps": 8,
+     "octave": 3,
+     "mode": "pace",
+     "root": "C",
+     "scale": "off",
+     "cells": [
+      {
+       "n": "c3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "g3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "a3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "g3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "e3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      },
+      {
+       "n": "d3",
+       "d": null,
+       "len": 1,
+       "vel": 1
+      }
+     ]
+    }
+   },
+   {
+    "id": "y2",
+    "type": "synth",
+    "x": 480,
+    "y": 1040,
+    "params": {
+     "wave": "triangle",
+     "attack": 0.001,
+     "decay": 0.05,
+     "sustain": 0.6,
+     "release": 0.3,
+     "lpf": 4000,
+     "lpq": 1,
+     "detune": 0.1,
+     "gain": 0.5,
+     "pan": 0.5
+    },
+    "muted": true
+   },
+   {
+    "id": "out",
+    "type": "output",
+    "x": 1000,
+    "y": 500,
+    "params": {
+     "bpm": 100,
+     "mvol": 1,
+     "beats": 4,
+     "mphaser": 0,
+     "mtrem": 0
+    }
+   }
+  ],
+  "wires": [
+   {
+    "id": "w0",
+    "from": {
+     "node": "r0",
+     "port": "out"
+    },
+    "to": {
+     "node": "s0",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w1",
+    "from": {
+     "node": "s0",
+     "port": "out"
+    },
+    "to": {
+     "node": "out",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w2",
+    "from": {
+     "node": "r1",
+     "port": "out"
+    },
+    "to": {
+     "node": "s1",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w3",
+    "from": {
+     "node": "s1",
+     "port": "out"
+    },
+    "to": {
+     "node": "out",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w4",
+    "from": {
+     "node": "r2",
+     "port": "out"
+    },
+    "to": {
+     "node": "s2",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w5",
+    "from": {
+     "node": "s2",
+     "port": "out"
+    },
+    "to": {
+     "node": "out",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w6",
+    "from": {
+     "node": "m1",
+     "port": "out"
+    },
+    "to": {
+     "node": "y1",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w7",
+    "from": {
+     "node": "y1",
+     "port": "out"
+    },
+    "to": {
+     "node": "out",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w8",
+    "from": {
+     "node": "m2",
+     "port": "out"
+    },
+    "to": {
+     "node": "y2",
+     "port": "in"
+    }
+   },
+   {
+    "id": "w9",
+    "from": {
+     "node": "y2",
+     "port": "out"
+    },
+    "to": {
+     "node": "out",
+     "port": "in"
+    }
+   }
+  ],
+  "groups": []
+ }
+}

@@ -171,6 +171,14 @@ function readSteps(text, kind, conv, opts = {}) {
   } else if (items.some((i) => i.t === 'turns')) throw new Skip('<...> mixed with other steps');
   return { items, mode, fast, slow };
 }
+// A velocity pattern is read as one loudness per note step, so it must run on the same clock as the notes: "[...]/0.5" on one and nothing on the other lines up
+// by count but not in time (0010 F2). Anything on a different clock keeps the line as code, where both clocks are written exactly.
+function velocityClock(melody, text) {
+  let r; try { r = readSteps(text, 'melody', (l) => l); } catch (e) { return; }   // a pattern that cannot be read is reported by the velocity step itself
+  const steps = melody.params.cells.length, mode = melody.params.mode;
+  const same = r.mode === 'steps' ? mode === 'steps' : r.mode === 'pace' ? mode === 'pace' && Math.abs(r.slow - steps / 8) < 1e-9 : false;
+  if (!same) throw new Skip('the velocity pattern runs on a different clock than the notes (a slowdown or a different pace), so its accents would land on other notes');
+}
 // a long loop's slowdown must be its step count over 8, or it is not the steady-pace mode
 function paceMode(slow, mode, steps) {
   if (mode !== 'pace') return mode;
@@ -826,7 +834,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     }
     if (n === 'voicing') return;
     if (n === 'anchor' || n === 'dict' || n === 'offset' || n === 'octaves') throw new Skip(`${n}() voicing setting`);
-    if (n === 'velocity' && S.melody) { if (S.pre.some((m) => ORDERED.has(m.type))) throw new Skip('velocity() after a call that changes when or which notes play: written in front of it, the pattern would land on different notes'); const t = str(a[0]); if (t === null) throw new Skip('velocity with something other than a pattern string'); velocity.push({ text: t, line: c.prop.loc.start.line }); return; }
+    if (n === 'velocity' && S.melody) { if (S.pre.some((m) => ORDERED.has(m.type))) throw new Skip('velocity() after a call that changes when or which notes play: written in front of it, the pattern would land on different notes'); const t = str(a[0]); if (t === null) throw new Skip('velocity with something other than a pattern string'); if (S.melody.type === 'melody') velocityClock(S.melody, t); velocity.push({ text: t, line: c.prop.loc.start.line }); return; }
     if ((n === 's' || n === 'sound') && str(a[0]) === 'user' && S.kind === 'notes') { S.userWave = true; return; }   // sound("user") builds the wave from .partials([...]): that is the Harmonics module
     if (n === 's' || n === 'sound') {
       const t = str(a[0]);

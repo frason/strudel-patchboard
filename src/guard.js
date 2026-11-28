@@ -27,7 +27,9 @@ const NUM_LIMITS = { fast: 4096, fastGap: 4096, ply: 1024, chop: 1024, striate: 
 // which arguments are counts (echo(times, time, feedback): only the first; euclid(pulses, steps): both)
 const COUNT_ARGS = { echo: [0], stut: [0], euclid: [0, 1], euclidRot: [0, 1], euclidLegato: [0, 1], euclidLegatoRot: [0, 1], euclidInv: [0, 1] };
 // these multiply how many events a pattern makes (a chain of them multiplies: .fast(4096).fast(4096) is 16 million)
-const MULTIPLIES = new Set(['fast', 'fastGap', 'ply', 'chop', 'striate', 'segment', 'seg', 'echo', 'stut', 'hurry', 'echoWith', 'plyWith']);
+const MULTIPLIES = new Set(['fast', 'fastGap', 'ply', 'chop', 'striate', 'segment', 'seg', 'echo', 'stut', 'hurry', 'echoWith']);   // plyWith is not here: it applies its function again for each copy (see below)
+// these swap events for the function's (every, sometimes, chunk ...): the function's events replace the pattern's, so they are not added on top (0010 F3: seven every(2,x=>x.slow(2)) is not 2,048 events)
+const REPLACES = new Set(['every', 'sometimes', 'sometimesBy', 'often', 'rarely', 'almostNever', 'almostAlways', 'always', 'never', 'someCycles', 'someCyclesBy', 'when', 'chunk', 'chunkBack', 'fastchunk', 'slowchunk', 'inside', 'outside', 'iter', 'iterBack', 'toggle']);
 const NUM_RE = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
 // the exact value of a calculation on plain numbers (1000*1000, 1/(1-.999999)), or null when it depends on anything else
 function constVal(node) {
@@ -116,15 +118,22 @@ function expr(node, code, ctx) {
       if (lim) for (const i of COUNT_ARGS[name] || [0]) { const v = biggest(node.arguments[i]); if (v !== null && v > lim) throw new Refuse(`${at(node, code)}: ".${name}(${code.slice(node.arguments[i].start, node.arguments[i].end).slice(0, 24)})" is larger than the limit of ${lim}`); }
       let factor = 1;
       if (name && MULTIPLIES.has(name)) { const v = biggest(node.arguments[0]); factor = v === null ? 1 : Math.max(1, v); }   // an argument that is not known in advance counts as 1: the limits above and the cost of what is known are what is checked
-      let extra = 0, fnMult = 0;   // fnMult: events the function arguments make per input event (x=>x.fast(8) is 8)
+      let extra = 0, fnMult = 0, structSize = 0;   // fnMult: events the function arguments make per input event (x=>x.fast(8) is 8); structSize: the events a struct() pattern asks for
       node.arguments.forEach((a) => {
         if (a.type === 'SpreadElement') throw new Refuse(`${at(node, code)}: spread is not allowed`);
-        if (a.type === 'ArrowFunctionExpression') fnMult += arrow(a, code, ctx); else { const v = expr(a, code, ctx) || 1; if (base === 0) extra += v; }
+        if (a.type === 'ArrowFunctionExpression') fnMult += arrow(a, code, ctx); else { const v = expr(a, code, ctx) || 1; if (base === 0) extra += v; else if (name === 'struct') structSize = Math.max(structSize, v); }
       });
       // segment(n) samples the pattern n times a cycle: about n events per simultaneous voice, it does not multiply what is already there (s("bd*64").segment(64) is 64, not 4,096). Voices are not known in advance, so up to 4 are assumed.
-      // A function argument adds its events to the pattern's own (superimpose, off, jux, echoWith, plyWith) or replaces some of them (every, sometimes, chunk, inside ...): counted as added, the safe side. Before this, a function argument counted as nothing.
-      const withFn = fnMult || (name === 'jux' || name === 'juxBy') ? 1 + fnMult + ((name === 'jux' || name === 'juxBy') && !fnMult ? 1 : 0) : 1;
-      const total = c.type === 'Identifier' ? extra : (name === 'segment' || name === 'seg') ? Math.max(base, factor * Math.min(base, 4)) * withFn : base * factor * withFn;
+      // A function argument adds its events to the pattern's own (superimpose, off, jux, echoWith) or replaces them (every, sometimes, chunk ...): replacing counts the larger of the two. Before D22 a function argument counted as nothing.
+      // plyWith(n, f) makes copy i by applying f i times, so with an f that makes m events per event the copies add up to m^0 + m^1 + ... + m^(n-1), not n x m (0010 F1).
+      // struct("x*64") lays the pattern onto its own 64 hits: the pattern then has at least that many events (0010 F4).
+      const jux = name === 'jux' || name === 'juxBy';
+      const base2 = Math.max(base, structSize);
+      let withFn = fnMult || jux ? 1 + (fnMult || 1) : 1;
+      if (name && REPLACES.has(name) && fnMult) withFn = Math.max(1, fnMult);
+      let plyW = 0;
+      if (name === 'plyWith') { const n = Math.min(Math.max(1, Math.round(biggest(node.arguments[0]) || 1)), 1e4), m = Math.max(1, fnMult); for (let i = 0, t = 1; i < n; i++, t *= m) { plyW += t; if (plyW > 1e12) { plyW = 1e12; break; } } }
+      const total = c.type === 'Identifier' ? extra : name === 'plyWith' ? base2 * plyW : (name === 'segment' || name === 'seg') ? Math.max(base2, factor * Math.min(base2, 4)) * withFn : base2 * factor * withFn;
       if (total > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this is too dense for Patchboard's estimate: it counts about ${total > 1e9 ? 'billions of' : Math.round(total).toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred; the count is an estimate, not a measurement). Lower a number in it${name && MULTIPLIES.has(name) ? ` (the .${name}(...) count is the likely one)` : ' (fast, ply, chop, segment or echo)'}, or thin the rhythm`);
       return total || 1;
     }

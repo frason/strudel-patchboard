@@ -1924,7 +1924,17 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
     check('guard: a chain of superimpose(x=>x.fast(n)) calls is refused once together they pass the limit, and one small one is not', dense(gc(many(20, 64))) && !gc(many(1, 8)));
     check('guard: jux(rev) and a plain superimpose count as doubling but stay far under the limit', !gc('$: s("bd*16 sd*16").jux(rev).superimpose(x=>x.late(.01))'));
     check('guard: echoWith(n, ...) multiplies by n and its function', dense(gc('$: s("bd*64").echoWith(40, 1/16, x=>x.fast(2))')) && !gc('$: s("bd*4").echoWith(3, 1/8, x=>x.gain(.5))'));
+    check('0010 F1: plyWith counts its function once per copy (count 11 and 15 with x.fast(2) are refused), and small ones pass', dense(gc('$: s("bd").plyWith(11,x=>x.fast(2))')) && dense(gc('$: s("bd").plyWith(15,x=>x.fast(2))')) && !gc('$: s("bd*4").plyWith(3,x=>x.gain(.8))') && !gc('$: s("bd").plyWith(8,x=>x.fast(2))'));
+    check('0010 F3: replacement callbacks are not stacked: seven every(2,x=>x.slow(2)) and seven every(2,x=>x.rev()) pass, an every that really multiplies still counts', !gc('$: note("c3*16").s("sine")' + '.every(2,x=>x.slow(2))'.repeat(7)) && !gc('$: note("c3*16").s("sine")' + '.every(2,x=>x.rev())'.repeat(7)) && dense(gc('$: s("bd*16")' + '.every(2,x=>x.fast(8))'.repeat(3))));
+    check('0010 F4: a struct pattern counts as the pattern\'s own events: struct("x*64").fast(64) is refused like s("bd*64").fast(64), and ordinary structs pass', dense(gc('$: s("bd").struct("x*64").fast(64)')) && dense(gc('$: s("bd*64").fast(64)')) && !gc('$: s("bd").struct("x ~ x x ~ x x ~").fast(2).gain(.5)'));
     check('guard: a typical stack of ordinary function arguments is not refused', !gc('$: stack(s("bd*4").off(1/8, x=>x.speed(2)), n("0 2 4 7").s("sawtooth").every(4, x=>x.fast(2)), s("hh*8").sometimes(x=>x.speed(1.5)))')); }
+  // 0010 F2: a velocity pattern on a different clock than the notes keeps the line as written; one on the same clock still becomes modules
+  {
+    const lines = ['$: note("[c3 d3 e3 f3]/0.5").velocity("0.2 0.8 0.4 0.6").s("sine")', '$: note("c3 d3 e3 f3").velocity("[0.2 0.8 0.4 0.6]/0.5").s("sine")', '$: note("[c3 d3 e3 f3]/0.5").velocity("[0.2 0.8 0.4 0.6]/0.5").s("sine")', '$: note("[c3 d3 e3 f3 g3 a3 b3 c4 d4 e4 f4 g4]/1.5").velocity("[0.2 0.8 0.4 0.6 0.2 0.8 0.4 0.6 0.2 0.8 0.4 0.6]/1.5").s("sine")', '$: note("<c3 d3 e3 f3>").velocity("0.2 0.8").s("sine")'];
+    const bad = []; for (const line of lines) { const t = imp(line), a = await evs(line), b = await evs(compile(t.graph).code); if (String(a).startsWith('ERROR') || a !== b) bad.push(line.slice(3, 80)); }
+    check('0010 F2: velocity on a different clock than the notes plays the same after import' + (bad.length ? ' ' + JSON.stringify(bad) : ''), bad.length === 0);
+    check('0010 F2: matching clocks (both [..]/1.5 on 12 steps) still become a Melody Sequencer', imp(lines[3]).graph.nodes.some((n) => n.type === 'melody'));
+  }
   // the module list itself
   const { MODULES: MM } = await import('../src/modules.js');
   check('The ten new modules are in the module list, each with a plain-language description, and can be muted (they pass the sound through)', ['mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].every((k) => MM[k] && MM[k].blurb.length > 40 && MM[k].cat === 'transform'));
