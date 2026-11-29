@@ -1736,6 +1736,22 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
 }
 
 
+// ---------- Corporeal (Codex's recording-guided study): arrange/cat sections, .late, three $: lines ----------
+{
+  const { readFileSync } = await import('node:fs');
+  const { importStrudel: imp } = await import('../src/importer.js');
+  const { guardCode: gc } = await import('../src/guard.js');
+  const { queryEvents: qe } = await import('../src/snapshot.js');
+  const { onsets: ons } = await import('../src/events.js');
+  const text = readFileSync(new URL('../tools/corporeal.strudel', import.meta.url), 'utf8');
+  const r = imp(text, { sounds: () => true }), code = compile(r.graph).code;
+  const sig = (rec) => ons(rec).map((e) => `${e.at[0]}/${e.at[1]}|${e.dur[0]}/${e.dur[1]}|${Object.keys(e.controls).sort().map((k) => k + '=' + JSON.stringify(e.controls[k])).join(',')}`).sort();
+  const a = sig(await qe(text, { from: 0, to: 12 })), b = sig(await qe(code, { from: 0, to: 12 }));
+  check('Corporeal: the study imports with nothing skipped and the code passes the guard', !r.error && r.graph.nodes.length === 23 && !r.report.skipped.length && !gc(text) && !gc(code));
+  check('Corporeal: the imported board plays the same 88 attacks over 12 cycles as the original, every start, length and control equal', a.length === 88 && a.length === b.length && a.every((x, i) => x === b[i]));
+}
+
+
 // ---------- code kept as written must not carry // comments (they would hide the rest of the line) ----------
 {
   const { readFileSync } = await import('node:fs');

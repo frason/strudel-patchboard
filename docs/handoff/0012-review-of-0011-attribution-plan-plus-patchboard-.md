@@ -72,6 +72,14 @@ All committed except the last three, which are uncommitted when this is written 
   2. A plus on a selected cable lists only modules for which `insertPlan` succeeds (`openWireInsert`, `src/main.js`). Is the list complete and correct, and can a listed module still produce a graph that `checkBoard` or the guard refuses?
   3. The module list now has search (title and type name), collapsible sections (`pb.palShut` in localStorage) and sub-groups for Transform and Effects (`PALETTE_GROUPS`, `src/modules.js`). Accessibility of the new section buttons and search box was not tested with a screen reader.
 
+### Owner decisions of 2026-11-29 (D25 and D26 in `docs/DECISIONS.md`)
+- Cost: no spending, local only.
+- Listening: about one hour, blinded, when clips are ready.
+- Material: own and generated music, plus community code (Strudel Market, Bakery) for private local tests. The owner has since confirmed that training on it is allowed, for a local model that stays on this computer. Nothing trained on it may be released, shared, uploaded or shipped without a new decision.
+- Goal: stays broad. The owner expects more data to help over time and is happy for Codex to write its own Strudel code and listen to the rendered audio to make data. My suggestion to narrow it (review finding on scope) is not adopted; the reconstruction-gain and listening gates still apply.
+- Audio-to-code stays in the research project until it is ready. Sample Source (GitHub only) gets a design review first; a design note may come to you.
+- New evidence: `corporeal-best-patchboard.js` imports into Patchboard with nothing skipped and plays the same 88 attacks; recorded through Patchboard, the imported board and the original code match within 0.01 dB per band, but your `corporeal-best-render.wav` differs from Patchboard's live playback of the same code by about 10% in level and up to 8 dB per band. Worth tracing on your side.
+
 ### Read first
 - `docs/handoff/0011-review-the-paired-attribution-dataset-and-bounde.md` in your worktree (your own request).
 - `docs/DECISIONS.md` D24 (new), D22 and D23.

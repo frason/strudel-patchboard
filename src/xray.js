@@ -4,7 +4,7 @@
 //   - idle until a module is picked, and gone when closed (no timers, no listeners);
 //   - one query at a time, results kept by the code they came from, so an edit that does not change this module's code asks nothing;
 //   - edits are coalesced (it waits for a short pause), and no new query starts while the page is hidden (one already running finishes);
-//   - while the music plays, automatic updates stop once a reading has proved slow (over SLOW_MS: a query runs on the same thread as the player's scheduler and cannot be
+//   - while the music plays, automatic updates stop and the last reading stays (D25; SLOW_MS is no longer a trigger: a query runs on the same thread as the player's scheduler and cannot be
 //     interrupted, so a long one can make a note late). The last picture stays, a note says why, and the Refresh button asks once more on purpose;
 //   - at most MAX_DRAWN events are drawn, and it says so when there are more. Bounding what a query may cost is not done here: queries are limited in range (snapshot.js MAX_RANGE)
 //     and the guard refuses patterns that expand to absurd sizes; a query that is already running cannot be cancelled on this thread.
@@ -90,7 +90,7 @@ export function createXray({ h, getGraph, isPlaying = () => false, findInvoker =
     if (tap.error) { line.textContent = tap.error; return; }
     const key = tap.code;
     if (key === lastKey && lastRec && !manual) { show(lastRec, tap, node, onsets(lastRec).length > MAX_DRAWN); return; }   // this module's code is the same: no query, but what lies around it may have changed, so the words are renewed
-    if (!manual && lastRec && lastMs > SLOW_MS && isPlaying()) { pausedNote.textContent = `Updates are paused while the music plays: the last reading took ${Math.round(lastMs)} ms, which could make a note late. Press Refresh to read again, or stop the music.`; return; }
+    if (!manual && lastRec && isPlaying()) { pausedNote.textContent = 'The music is playing, so this shows the last reading and does not read again by itself (a reading can make a note late). Press Refresh to read now, or stop the music to update it.'; return; }   // D25: while music plays only a reading that already exists is shown; the first reading of a module is still taken
     if (!manual && isPlaying() && lastEnd && performance.now() - lastEnd < PLAYING_GAP_MS) { schedule(PLAYING_GAP_MS - (performance.now() - lastEnd) + 5); return; }   // the 0003 measurement: reading every 0.5 s while playing skipped notes on a whole song, so automatic readings keep their distance
     pausedNote.textContent = '';
     if (busy) { dirty = true; if (manual) wantManual = true; return; }   // asked while one is running: asked again after it, and a press of Refresh stays a press of Refresh
@@ -122,7 +122,7 @@ export function createXray({ h, getGraph, isPlaying = () => false, findInvoker =
       document.body.append(el); document.addEventListener('visibilitychange', onVis); window.addEventListener('resize', onResize); el.focus(); schedule(0);
     },
     // for the performance harness only: read again every `ms` whether or not the code changed (the worst case, far busier than any person editing). Returns a stop function.
-    stress(ms) { const t = setInterval(() => { lastKey = ''; refresh(); }, ms); return () => clearInterval(t); },
+    stress(ms) { const t = setInterval(() => { lastKey = ''; refresh(true); }, ms); return () => clearInterval(t); },
     update() { if (el) schedule(); },   // the board changed: look again after a pause (if this module's code is the same, nothing is asked; a reading in flight about old code is dropped when it lands)
     playingChanged() { if (el && pausedNote && pausedNote.textContent) schedule(0); },   // the music stopped: a paused reading can run again
     close,

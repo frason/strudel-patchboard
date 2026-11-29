@@ -1,0 +1,51 @@
+// Broadcast — Corporeal: recording-guided study, picked-melody variant.
+// SOURCE: needle-6c75a331-6bf.wav, 0–22.26 seconds.
+// MEASURED: tempo candidate 125 BPM; harmonic changes around
+// 10.33, 12.25, 14.17, 16.09, 18.01 and 19.93 seconds.
+// INFERRED: alternating pitch pairs and eighth-note onsets from the recording.
+// CORROBORATION: Karma's Kin Music's Corporeal bass study (pitch pairs).
+// https://karmaskinmusic.com/corporeal-broadcast-bass-tab/
+// CREATIVE: oscillator, filter, envelope, gain and drum substitutions.
+// No hi-hats. Reconstruction study; not verified transcription.
+
+setcpm(125 / 4)
+
+// Alternating high root / lower third, with passing notes at each bar ending.
+// The full bass phrase enters near 10.32 s in this microphone excerpt.
+$: arrange(
+  [5, note("~").s("sawtooth")],
+  [4, cat(
+    note("c3 e2 c3 c3 e2 c3 d2 e2").s("sawtooth"),
+    note("g2 b1 g2 g2 b1 g2 a1 b1").s("sawtooth"),
+    note("d3 f#2 d3 d3 f#2 d3 d2 f#2").s("sawtooth"),
+    note("a2 c#2 a2 a2 c#2 a2 a1 b1").s("sawtooth")
+  )],
+  [3, cat(
+    note("c3 e2 c3 c3 e2 c3 d2 e2").s("sawtooth"),
+    note("g2 b1 g2 g2 b1 g2 a1 b1").s("sawtooth"),
+    note("d3 f#2 d3 d3 f#2 d3 d2 f#2").s("sawtooth")
+  )],
+  [1, note("~")]
+)
+  .clip(0.85).attack(0.008).release(0.075).lpf(1200).hpf(85).gain(0.16)
+  .late(0.375)
+
+// Tonal contour: lower octave hypothesis; upper peaks may be harmonics.
+// Picked envelope: a synth approximation of a plucked string, not a guitar sample.
+$: arrange(
+  [1, note("~").s("sawtooth")],
+  [4, cat(note("g3").s("sawtooth"), note("d3").s("sawtooth"), note("f#3").s("sawtooth"), note("c#3").s("sawtooth"))],
+  [4, cat(note("g3").s("sawtooth"), note("d4").s("sawtooth"), note("f#3").s("sawtooth"), note("a3").s("sawtooth"))],
+  [3, cat(note("g3").s("sawtooth"), note("g3").s("sawtooth"), note("f#3").s("sawtooth"))],
+  [1, note("~")]
+)
+  .clip(0.94)
+  .attack(0.002) // Immediate pick attack
+  .decay(0.3)    // String-like fade after the strike
+  .sustain(0.06) // Quiet sustained tail
+  .release(0.15)
+  .lpf(3500).hpf(120).gain(0.085)
+  .late(0.375)
+
+// Sparse low impacts. Sample and level are substitutions; no added hats.
+$: s("bd ~ bd ~").clip(0.24).lpf(400).gain(0.08).late(0.125)
