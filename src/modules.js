@@ -837,6 +837,20 @@ export const PALETTE_GROUPS = {
     ['Rhythm', ['rhythm', 'hitpattern', 'randrhythm']],
     ['Harmony', ['chords', 'key']],
   ],
+  transform: [
+    ['Time and feel', ['fast', 'slow', 'late', 'swing', 'shuffle', 'hurry', 'linger', 'iter', 'palindrome', 'rev']],
+    ['Density and rhythm', ['ply', 'euclid', 'mask', 'degrade', 'press', 'segment', 'chop', 'loopat']],
+    ['Notes', ['transpose', 'notefilter', 'clip', 'addnotes', 'arp']],
+    ['Layers', ['superimpose', 'off', 'jux', 'echo', 'inside', 'chunk']],
+    ['Conditions', ['every', 'sometimes', 'when']],
+    ['Code', ['code']],
+  ],
+  effect: [
+    ['Tone', ['filter', 'djf', 'lofi', 'distortion', 'compressor', 'harmonics', 'pulsewidth', 'vowel', 'acid']],
+    ['Space and level', ['reverb', 'delay', 'pan', 'orbit', 'duck']],
+    ['Movement', ['vibrato', 'tremolo', 'phaser', 'pitchenv', 'fm']],
+    ['Other', ['fx']],
+  ],
 };
 
 // harmonics: how loud each of the first 16 harmonics is (0 to 1). 1 is the note itself, 2 the octave above, 3 the octave and a fifth ...

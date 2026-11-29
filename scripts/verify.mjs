@@ -615,6 +615,26 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   check('drop into a cable: the plan names the input the cable should plug into', out2 && out2.inPort === 'in');
 }
 {
+  const { emptyGraph, removeNodesBridged } = await import('../src/graph.js');
+  const { MODULES, PALETTE_GROUPS, CATEGORIES } = await import('../src/modules.js');
+  const N = (t) => makeNode(t, 0, 0), W = (a, b, port = 'in') => ({ id: 'w' + a.id + b.id, from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
+  const mk = () => { const g = emptyGraph(), mel = N('melody'), tr = N('transpose'), syn = N('synth'), rv = N('reverb'), out = N('output'); g.nodes.push(mel, tr, syn, rv, out); g.wires.push(W(mel, tr), W(tr, syn), W(syn, rv), W(rv, out)); return { g, mel, tr, syn, rv, out }; };
+  { const { g, mel, tr, syn } = mk(), n = removeNodesBridged(g, [tr.id]);
+    check('delete bridges: removing a Transpose between a Melody and an Instrument joins them', n === 1 && g.wires.length === 3 && g.wires.some((w) => w.from.node === mel.id && w.to.node === syn.id) && !g.nodes.some((x) => x.id === tr.id)); }
+  { const { g, syn, rv, out } = mk(); removeNodesBridged(g, [rv.id]);
+    check('delete bridges: removing a Reverb joins the Instrument to the Output', g.wires.some((w) => w.from.node === syn.id && w.to.node === out.id)); }
+  { const { g, mel, out } = mk(); const n = removeNodesBridged(g, [g.nodes[1].id, g.nodes[2].id, g.nodes[3].id]);
+    check('delete bridges: a removed run of modules closes up where the kinds allow it (a Melody cannot plug into an Output, so nothing is joined)', n === 0 || g.wires.every((w) => !(w.from.node === mel.id && w.to.node === out.id))); }
+  { const { g, mel, tr, syn } = mk(); const n = removeNodesBridged(g, [mel.id]);
+    check('delete bridges: a module with nothing plugged into it leaves no new cable', n === 0 && g.wires.length === 3); }
+  { const { g, tr, syn } = mk(); const before = g.wires.length; g.wires.push({ id: 'wx', from: { node: tr.id, port: 'out' }, to: { node: g.nodes[3].id, port: 'in' } });
+    removeNodesBridged(g, [tr.id]); const dup = g.wires.filter((w) => w.to.node === syn.id).length;
+    check('delete bridges: a new cable is not added twice and every cable left points at a module that exists', dup === 1 && g.wires.every((w) => g.nodes.some((x) => x.id === w.from.node) && g.nodes.some((x) => x.id === w.to.node))); }
+  const listed = new Set(Object.values(PALETTE_GROUPS).flatMap((gs) => gs.flatMap(([, ts]) => ts)));
+  check('module list: every module named in a group exists, and none is named twice', [...listed].every((t) => MODULES[t]) && Object.values(PALETTE_GROUPS).flatMap((gs) => gs.flatMap(([, ts]) => ts)).length === listed.size);
+  check('module list: every Transform and Effects module is in a sub-group', Object.entries(MODULES).filter(([, d]) => d.cat === 'transform' || d.cat === 'effect').every(([t]) => listed.has(t)));
+}
+{
   const { emptyGraph } = await import('../src/graph.js');
   const fmWarn = (wave) => {
     const g = emptyGraph(), N = (t, p = {}) => makeNode(t, 0, 0, p);

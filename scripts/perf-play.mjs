@@ -14,7 +14,7 @@ import { importStrudel } from '../src/importer.js';
 import { judge, worst, validateRuns } from './perfjudge.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i >= 0 ? process.argv[i + 1] : d; };
-const REPEAT = Number(arg('repeat', 3)), ONLY = arg('only', ''), SAVE = arg('save', ''), COMPARE = arg('compare', ''), WINDOW = Number(arg('seconds', 20)), LOADNAME = arg('load', ''), JUDGE = arg('judge', '');
+const REPEAT = Number(arg('repeat', 3)), ONLY = arg('only', ''), SAVE = arg('save', ''), COMPARE = arg('compare', ''), WINDOW = Number(arg('seconds', 20)), LOADNAME = arg('load', ''), PHONE = process.argv.includes('--phone'), CODE = arg('code', ''), JUDGE = arg('judge', '');
 // the options are checked before Chrome starts: a window that is not positive or a repeat that is not a whole number cannot be evidence
 const badArgs = [];
 if (!JUDGE) { if (!Number.isFinite(WINDOW) || WINDOW < 1) badArgs.push(`--seconds must be a number of at least 1 (got ${arg('seconds', 20)})`); if (!Number.isInteger(REPEAT) || REPEAT < 1) badArgs.push(`--repeat must be a whole number of at least 1 (got ${arg('repeat', 3)})`); if (LOADNAME && !['xray', 'xray-edit', 'formmap', 'stall'].includes(LOADNAME)) badArgs.push(`--load ${LOADNAME} is not a known load`); }
@@ -67,6 +67,7 @@ const SCENARIOS = [
   { name: 'whole-song', graph: LESSONS.find((l) => l.id === 'whole-song').graph() },
   { name: 'oleander', graph: song('oleander.strudel') },
   { name: 'feel-good', graph: song('feel-good.strudel') },
+  ...(CODE ? [{ name: 'custom', graph: importStrudel(fs.readFileSync(CODE, 'utf8').replace(/^\s*\d+\s*(?=\$:|\n)/, ''), { sounds: () => true }).graph }] : []),   // --code file: a board of your own (a stray number line at the start is dropped)
 ].filter((s) => !ONLY || s.name === ONLY);
 if (!SCENARIOS.length) { console.error(`no scenario called "${ONLY}"`); process.exit(2); }
 
@@ -77,7 +78,7 @@ const parse = (txt) => {
 async function runOnce(sc, load) {
   const c = await connect();
   await c.send('Page.enable'); await c.send('Performance.enable'); await c.send('HeapProfiler.enable');
-  await c.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await c.send('Emulation.setDeviceMetricsOverride', (PHONE ? { width: 390, height: 844, deviceScaleFactor: 2, mobile: true } : { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }));
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `
     try { localStorage.clear(); localStorage.setItem('pb.autosave', ${JSON.stringify(JSON.stringify(sc.graph))}); localStorage.setItem('pb.introSeen', '1'); ${load ? "localStorage.setItem('pb.perf', '1');" : ''} } catch (e) {}
     window.__lt = { n: 0, ms: 0, max: 0 }; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) { window.__lt.n++; window.__lt.ms += e.duration; window.__lt.max = Math.max(window.__lt.max, e.duration); } }).observe({ entryTypes: ['longtask'] }); } catch (e) {}

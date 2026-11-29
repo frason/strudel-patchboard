@@ -210,6 +210,25 @@ export function insertPlan(g, wire, node) {
   return null;
 }
 
+// Remove modules and, where it is allowed, close the gap: the cable that fed a removed module is joined to each cable that left it, so a chain stays a chain.
+// Only a module with exactly one cable into its main input is bridged; each new cable must pass the same rules as one drawn by hand, otherwise that gap stays open. Modules go one at a time, so a removed run of modules closes up from end to end. Mutates g; returns how many cables were joined.
+export function removeNodesBridged(g, ids) {
+  let joined = 0;
+  for (const id of ids) {
+    const n = nodeById(g, id); if (!n) continue;
+    const mains = g.wires.filter((w) => w.to.node === id && !w.to.port.startsWith('p:')), outs = g.wires.filter((w) => w.from.node === id);
+    g.nodes = g.nodes.filter((x) => x.id !== id); g.wires = g.wires.filter((w) => w.from.node !== id && w.to.node !== id);
+    if (mains.length !== 1) continue;
+    const up = mains[0].from;
+    for (const o of outs) {
+      if (up.node === o.to.node || g.wires.some((w) => w.from.node === up.node && w.from.port === up.port && w.to.node === o.to.node && w.to.port === o.to.port)) continue;
+      if (whyNot(g, up.node, o.to.node, o.to.port)) continue;
+      g.wires.push({ id: uid('w'), from: { ...up }, to: { ...o.to } }); joined++;
+    }
+  }
+  return joined;
+}
+
 export const MAX_EXPANSION = 5000;   // how many module writings a board may ask for (every board in the library asks for far fewer)
 // how many times modules are written when a board is compiled from the Output back: a module reached by two cables is written twice, and so on down the chain. Computed on the graph, with no compiling.
 export function expansionCost(graph) {

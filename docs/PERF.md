@@ -111,3 +111,17 @@ Same method (15 s windows, 3 runs, baseline `r3-idle`, headless Chrome, one mach
 
 
 Corrections from review 0007 (2026-11-27): the map column is a *budgeted request*: a voice stops at 2.5 s, so a heavy board's map time is the budget, not the cost of a full 32-cycle read; the benchmark now prints the cycles each map really read and its note. Still not measured: cold versus reused phases, tail latency, hardware and runtime details, the browser, a phone, dense live playback. Codex measured the benchmark's Fast/Rev/Late shape at rising rates (4-cycle median): 128 per cycle 12 ms, 256 22 ms, 512 52 ms, 1,024 142 ms, 2,048 319 ms. An event limit alone cannot bound cost: a 2,000-note Take that makes 64 events, and `s("bd*4000").mask("0")` (zero events, about 63 ms), are cheap or costly without showing in an event count.
+
+## Overnight pass, 2026-11-28 (headless Chrome, production build of a0b1107, `npm run perf:play`)
+Desktop 1600x1000 unless noted; 1 run each, so a single reading, not a distribution. Headless Chrome has no speakers: timing is real, loudness is not heard.
+| scenario | window | skipped | underruns | stalls | long tasks | CPU ms/s | heap growth |
+|---|---|---|---|---|---|---|---|
+| whole-song | 15 s | 0 | 0 | 1 | 0 | 487 | -0.7 MB |
+| whole-song, long session | 240 s | 0 | 0 | 0 | 0 | 261 | +1.1 MB |
+| whole-song, phone 390x844 | 15 s | 0 | 0 | 0 | 0 | 178 | +0.1 MB |
+| whole-song + x-ray re-read every 2 s ("live edits") | 30 s | 0 | 0 | 0 | 0 | 271 | -0.9 MB |
+| the owner's "struggling" board (supersaw/drums/glockenspiel, about 104 events a cycle), desktop | 20 s | 0 | 0 | 0 | 0 | 393 | -0.7 MB |
+| the same board, phone | 15 s | 0 | 0 | 0 | 0 | 291 | 0 |
+New options: `--phone` (390x844, mobile) and `--code <file>` (a board of your own, scenario "custom"). The judging script refuses to compare windows of different length (as designed), so these are readings, not judged against each other. Not covered: a real phone, a long session on a phone, edits made by a person at the keyboard (the x-ray load stands in), and sound quality. The "struggling" report was not reproduced here.
+
+`npm run ui:pass` (`scripts/ui-pass.mjs`, needs a build and Chrome): opens the Library, runs every board's checks, opens "Steps vs steady pace" and reads the code, and fails on any uncaught page error. Result on a0b1107: all boards pass. **Trance** shows an honest partial label, not a cross: the 292 attacks match, but 4 later pieces of events (a control changing part-way through an event) were folded, so the read is "not a full comparison" (the same in Node and the browser; the script allows exactly this label and fails on "a different event record"). An earlier run of this pass showed a different label for Trance ("begin is 0 in one and not set in the other"); it did not come back in 5 runs on a fresh build of the current tree and in a run that dumped both code texts and both event lists (equal), so it is most likely from a stale `dist` left from the 0007 comparison. Not proven.

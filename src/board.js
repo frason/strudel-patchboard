@@ -907,7 +907,7 @@ export function createBoard(root, store, hooks) {
     root.classList.add('panning');
   }
   // a press anywhere except on the selected cable (or its delete button) deselects the cable, which hides its delete button
-  root.addEventListener('pointerdown', (e) => { if (selectedWire && !e.target.closest('.cable-hit, .wdel')) { selectedWire = null; drawCables(); } }, true);
+  root.addEventListener('pointerdown', (e) => { if (selectedWire && !e.target.closest('.cable-hit, .wdel, .wadd')) { selectedWire = null; drawCables(); } }, true);
   root.addEventListener('pointerdown', (e) => {
     if (flowMode()) return;
     if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) beginPinch(); }
@@ -1013,9 +1013,15 @@ export function createBoard(root, store, hooks) {
         del.firstChild.textContent = 'Delete this connection';
         del.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
         del.addEventListener('click', (ev) => { ev.stopPropagation(); selectedWire = null; hooks.removeWire(w.id); });
-        grp.append(cab, hit, lab, del);
+        // the plus button beside it: opens the list of modules that may go into this cable (only ones that fit are listed)
+        const add = svg('g', { class: 'wadd', role: 'button', 'aria-label': 'Add a module into this connection' });
+        add.append(svg('title', {}), svg('circle', { r: 13 }), svg('path', { d: 'M-5 0H5M0 -5V5' }));
+        add.firstChild.textContent = 'Add a module into this connection';
+        add.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
+        add.addEventListener('click', (ev) => { ev.stopPropagation(); hooks.openWireInsert?.(w.id, add); });
+        grp.append(cab, hit, lab, del, add);
         cableLayer.append(grp);
-        e = { grp, cab, hit, lab, lr, lt, del };
+        e = { grp, cab, hit, lab, lr, lt, del, add };
         wireEls.set(w.id, e);
       }
       const d = getPrefs().cables === 'step' ? stepPath(a, b) : cablePath(a, b);
@@ -1023,7 +1029,7 @@ export function createBoard(root, store, hooks) {
       e.grp.dataset.type = outType(g, w.from.node) || 'sound';
       const label = w.to.port.startsWith('p:') ? 'number → ' + w.to.port.slice(2) : e.grp.dataset.type;
       if (e.lt.textContent !== label) { e.lt.textContent = label; e.lr.setAttribute('width', label.length * 5.6 + 12); e.lr.setAttribute('x', -(label.length * 5.6 + 12) / 2); }
-      try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x},${pt.y})`); } catch { /* not laid out yet */ }
+      try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x + 17},${pt.y})`); e.add.setAttribute('transform', `translate(${pt.x - 17},${pt.y})`); } catch { /* not laid out yet */ }
       e.grp.classList.toggle('selwire', w.id === selectedWire);
     }
     for (const [id, e] of wireEls) if (!seen.has(id)) { e.grp.remove(); wireEls.delete(id); }
@@ -2414,15 +2420,28 @@ export function createBoard(root, store, hooks) {
 }
 
 export function buildPalette(root, hooks, getGraph) {
-  const items = new Map();
+  const items = new Map(), secs = [];
+  let shut = new Set();
+  try { shut = new Set(JSON.parse(localStorage.getItem('pb.palShut') || '[]')); } catch { /* private mode */ }
+  const search = h('input', { type: 'search', class: 'pal-search', placeholder: 'Search modules', 'aria-label': 'Search the module list' });
+  root.append(search);
   for (const [cat, title] of CATEGORIES) {
-    const sec = h('div', { class: 'pal-sec' }, h('div', { class: 'pal-h' }, title));
+    // a section heading opens and closes its section (remembered); a search opens every section that has a match
+    const head = h('button', { type: 'button', class: 'pal-h', 'aria-expanded': shut.has(cat) ? 'false' : 'true' }, title);
+    const sec = h('div', { class: 'pal-sec' + (shut.has(cat) ? ' shut' : '') }, head);
+    head.addEventListener('click', () => {
+      const now = sec.classList.toggle('shut'); head.setAttribute('aria-expanded', now ? 'false' : 'true');
+      now ? shut.add(cat) : shut.delete(cat);
+      try { localStorage.setItem('pb.palShut', JSON.stringify([...shut])); } catch { /* private mode */ }
+    });
+    secs.push(sec);
     // the Write modules are shown in small groups (melody, rhythm, harmony); every other section keeps the module order
     const grouped = PALETTE_GROUPS[cat], order = [];
     if (grouped) { for (const [label, types] of grouped) { order.push({ label }); for (const t of types) if (MODULES[t]) order.push({ type: t }); } for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat && !grouped.some(([, ts]) => ts.includes(t))) order.push({ type: t }); }
     else for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat) order.push({ type: t });
     for (const entry of order) {
       if (entry.label) { sec.append(h('div', { class: 'pal-sub' }, entry.label)); continue; }
+      // (items remember their section and sub-heading for the search below)
       const type = entry.type, def = MODULES[type];
       const out = def.out === 'through' ? null : def.out;
       const item = h('div', { class: `pal-item cat-${def.cat}`, dataset: { type }, title: def.blurb },
@@ -2456,6 +2475,20 @@ export function buildPalette(root, hooks, getGraph) {
     }
     root.append(sec);
   }
+  search.addEventListener('input', () => {
+    const f = search.value.trim().toLowerCase();
+    for (const [type, item] of items) item.hidden = !!f && !(MODULES[type].title + ' ' + type).toLowerCase().includes(f);
+    for (const sec of secs) {
+      let sub = null, subHas = false, any = false;
+      const closeSub = () => { if (sub) sub.hidden = !!f && !subHas; };
+      for (const el of sec.children) {
+        if (el.classList.contains('pal-sub')) { closeSub(); sub = el; subHas = false; }
+        else if (el.classList.contains('pal-item') && !el.hidden) { subHas = true; any = true; }
+      }
+      closeSub();
+      sec.hidden = !!f && !any; sec.classList.toggle('searching', !!f);
+    }
+  });
   return {
     sync() {
       const g = getGraph();

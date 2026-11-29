@@ -42,7 +42,7 @@ import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
 import { cleanParams } from './validate.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
 import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
-import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan } from './graph.js';
+import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, removeNodesBridged } from './graph.js';
 
 // Link to this app's source code (the AGPL asks public copies to offer it). Fill in once the repository exists.
 const SOURCE_URL = 'https://github.com/frason/strudel-patchboard';
@@ -481,8 +481,27 @@ const hooks = {
       g.wires.push({ id: uid('w'), from: w.from, to: { node: node.id, port: plan.inPort } }, { id: uid('w'), from: { node: node.id, port: 'out' }, to: w.to });
       done = node;
     }, { label: 'drop into cable' });
-    if (done) { board.select(done.id); board.reveal(done.id); toast(`${MODULES[done.type].title} is now in the cable`, [undoAction], 3500); }
+    if (done) { board.clearWireSel?.(); board.select(done.id); board.reveal(done.id); toast(`${MODULES[done.type].title} is now in the cable`, [undoAction], 3500); }
     return !!done;
+  },
+  // the plus on a selected cable: a short list of the modules that may go into it. A module is listed only when insertPlan says it fits (right kind of input and output, not a second Output, nothing already plugged in).
+  openWireInsert(wireId, anchor) {
+    const g = store.graph, w = g.wires.find((x) => x.id === wireId); if (!w) return;
+    const r = anchor.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const q = h('input', { type: 'search', placeholder: 'Search modules', 'aria-label': 'Search the modules that fit here', style: 'width:100%;margin-bottom:6px' });
+    const list = h('div', { class: 'wins-list' });
+    const fits = Object.entries(MODULES).filter(([t]) => insertPlan(g, w, makeNode(t, 0, 0)));
+    const draw = () => {
+      const f = q.value.trim().toLowerCase(), rows = [];
+      for (const [cat, title] of CATEGORIES) {
+        const here = fits.filter(([t, d]) => d.cat === cat && (!f || (d.title + ' ' + t).toLowerCase().includes(f)));
+        if (!here.length) continue;
+        rows.push(h('div', { class: 'pal-sub' }, title), ...here.map(([t, d]) => h('button', { type: 'button', dataset: { type: t }, onclick: () => { closePop(); hooks.insertOnWire(wireId, { type: t }, cx, cy); } }, d.title, d.blurb ? h('small', {}, d.blurb) : null)));
+      }
+      list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'imp-hint' }, fits.length ? 'No module matches that.' : 'No module can go into this cable.')]));
+    };
+    q.addEventListener('input', draw); draw();
+    showPop(anchor, h('div', {}, fits.length > 8 ? q : null, list));
   },
   dropFromPalette(type, cx, cy) {
     const target = cx === undefined ? null : board.insertHighlight;
@@ -493,8 +512,9 @@ const hooks = {
   },
   removeNode(id) {
     const n = nodeById(store.graph, id);
-    store.update((g) => { g.nodes = g.nodes.filter((x) => x.id !== id); g.wires = g.wires.filter((w) => w.from.node !== id && w.to.node !== id); });
-    toast(`Removed ${MODULES[n.type].title}`, [undoAction]);
+    let joined = 0;
+    store.update((g) => { joined = removeNodesBridged(g, [id]); });
+    toast(`Removed ${MODULES[n.type].title}${joined ? ' and joined the cable across the gap' : ''}`, [undoAction]);
   },
   removeWire(id, msg = 'Cable removed') {
     store.update((g) => { g.wires = g.wires.filter((w) => w.id !== id); });
@@ -648,8 +668,9 @@ const hooks = {
   renameGroup(gid, name) { store.update((g) => { const gr = (g.groups || []).find((x) => x.id === gid); if (gr) gr.name = name; }, { coalesce: 'rename:' + gid }); },
   removeNodes(ids) {
     const set = new Set(ids);
-    store.update((g) => { g.nodes = g.nodes.filter((x) => !set.has(x.id)); g.wires = g.wires.filter((w) => !set.has(w.from.node) && !set.has(w.to.node)); });
-    toast(`Removed ${ids.length} modules`, [undoAction]);
+    let joined = 0;
+    store.update((g) => { joined = removeNodesBridged(g, [...set]); });
+    toast(`Removed ${ids.length} modules${joined ? ' and joined the cables across the gap' : ''}`, [undoAction]);
   },
   duplicateNodes(ids) {
     const g0 = store.graph, picked = g0.nodes.filter((n) => ids.includes(n.id) && !MODULES[n.type].single);
