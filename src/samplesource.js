@@ -85,3 +85,124 @@ export function wavPreflight(bytes, limits = WAV_LIMITS) {
   if (decodedBytes > limits.decodedBytes) return fail('would use more than ' + Math.round(limits.decodedBytes / 1048576) + ' MB of memory once decoded');
   return { ok: true, channels: fmt.channels, rate: fmt.rate, bits: fmt.bits, frames, seconds, decodedBytes };
 }
+
+// ---- Source manager (step 3) ----
+// ONE object owns the whole path for each canonical spec: consent, bounded fetch, header preflight, one-at-a-time decode, registration. There is no second route: the
+// address is never handed to a general sample loader. Everything outside (fetch, decode, register, storage) is passed in, so this file runs in Node tests and the
+// browser wiring (a later step) only supplies the real ones.
+//
+// States: new (nothing happens; the module says "Not downloaded. Allow github.com/OWNER/REPO?"), loading, ready, declined, error.
+// Consent rules (design section 4): a module the person adds or edits themselves (origin 'own') is allowed by that act. A module that ARRIVES (link, file, library,
+// import, undo, AI) is new, whatever the board says: permission is never read from board data. The only thing that lets an arriving spec load is this browser's own earlier
+// approval of the exact same commit-pinned spec, kept in storage (up to 24). A branch or tag spec is never remembered.
+export const MANAGER_LIMITS = { ...WAV_LIMITS, files: 4, boardBytes: 12 * 1024 * 1024, residentBytes: 40 * 1024 * 1024, remembered: 24 };
+const APPROVED_KEY = 'pb.sampleapproved';
+
+export function createSourceManager({ fetch: fetchFn, decode, register, unregister = () => {}, storage = null, limits = MANAGER_LIMITS } = {}) {
+  const entries = new Map();          // canonical -> { spec, state, why, gen, abort, name, bytes, decodedBytes, used }
+  const names = new Map();            // registered name -> canonical (the registry owns names: a name never changes meaning)
+  let boardBytes = 0, tick = 0, decodeChain = Promise.resolve(), decoding = 0, maxDecoding = 0;
+  const store = storage || (() => { try { return globalThis.localStorage; } catch { return null; } })();
+
+  const remembered = () => { try { const a = JSON.parse(store?.getItem(APPROVED_KEY) || '[]'); return Array.isArray(a) ? a.filter((x) => parseSampleSpec(x).ok && parseSampleSpec(x).pinned).slice(0, limits.remembered) : []; } catch { return []; } };
+  const remember = (canonical) => { try { const all = [...new Set([...remembered(), canonical])].slice(-limits.remembered); store?.setItem(APPROVED_KEY, JSON.stringify(all)); } catch { /* private mode: allowed for this visit only */ } };
+  const forgetApproval = (canonical) => { try { store?.setItem(APPROVED_KEY, JSON.stringify(remembered().filter((x) => x !== canonical))); } catch { /* ignore */ } };
+  const view = (e) => ({ state: e.state, why: e.why || '', name: e.name || null, bytes: e.bytes || 0, decodedBytes: e.decodedBytes || 0, pinned: e.spec.pinned, identity: e.spec.identity, canonical: e.spec.canonical });
+  const resident = () => [...entries.values()].filter((e) => e.state === 'ready').reduce((a, e) => a + e.decodedBytes, 0);
+
+  function drop(e, keepState) {   // forget everything this entry holds: cancel the work, free the byte counters, unregister the sound
+    e.gen++;
+    try { e.abort?.abort(); } catch { /* already finished */ }
+    e.abort = null;
+    if (e.counted) { boardBytes -= e.counted; e.counted = 0; }
+    if (e.name && names.get(e.name) === e.spec.canonical) { names.delete(e.name); try { unregister(e.name); } catch { /* ignore */ } }
+    e.name = null; e.decodedBytes = 0; e.bytes = 0;
+    if (!keepState) e.state = 'new';
+  }
+  function evict(except) {   // the resident decoded budget: least recently used ready sources go first
+    while (resident() > limits.residentBytes) {
+      const victim = [...entries.values()].filter((e) => e.state === 'ready' && e !== except).sort((a, b) => a.used - b.used)[0];
+      if (!victim) return false;
+      drop(victim, true); victim.state = 'new'; victim.why = 'Released to make room for another sound; allow it again to reload.';
+    }
+    return true;
+  }
+
+  // A bounded read: counts bytes as they arrive (a length header may be absent or a lie), stops at the per-file cap, and charges the shared board counter.
+  async function readBounded(e, response) {
+    const chunks = []; let got = 0;
+    // a refused file gives back what it held at once, so a parallel download is not refused because of it
+    const take = (n) => { if (got + n > limits.bytes) { boardBytes -= e.counted || 0; e.counted = 0; throw new Error('the file is larger than ' + Math.round(limits.bytes / 1048576) + ' MB'); } if (boardBytes + n > limits.boardBytes) { boardBytes -= e.counted || 0; e.counted = 0; throw new Error('this board already uses its share of downloaded audio'); } got += n; boardBytes += n; e.counted = (e.counted || 0) + n; };
+    const len = Number(response.headers?.get?.('content-length'));
+    if (Number.isFinite(len) && len > limits.bytes) throw new Error('the file is larger than ' + Math.round(limits.bytes / 1048576) + ' MB');
+    if (response.body?.getReader) {
+      const rd = response.body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done) break; take(value.byteLength); chunks.push(value); }
+    } else { const buf = new Uint8Array(await response.arrayBuffer()); take(buf.byteLength); chunks.push(buf); }
+    const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.byteLength; }
+    return out;
+  }
+
+  async function load(e) {
+    const gen = ++e.gen, stale = () => e.gen !== gen;
+    e.state = 'loading'; e.why = ''; e.abort = new AbortController();
+    const fail = (why) => { if (stale()) return view(e); drop(e, true); e.state = 'error'; e.why = why; return view(e); };
+    if ([...entries.values()].filter((x) => x !== e && ['loading', 'ready'].includes(x.state)).length >= limits.files) return fail('A board can use at most ' + limits.files + ' downloaded sounds.');
+    let bytes;
+    try {
+      const res = await fetchFn(e.spec.url, { redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'default', signal: e.abort.signal });
+      if (stale()) return view(e);
+      if (!res || !res.ok) return fail('GitHub did not give the file (' + (res?.status ?? 'no answer') + ').');
+      bytes = await readBounded(e, res);
+    } catch (err) { return fail(stale() ? '' : 'Could not download: ' + (err?.message || 'failed') + '.'); }
+    if (stale()) return view(e);
+    const pre = wavPreflight(bytes, limits);
+    if (!pre.ok) return fail('This file cannot be used: ' + pre.why + '.');
+    e.bytes = bytes.byteLength;
+    // one decode at a time, and a late result is dropped
+    const run = decodeChain.then(async () => {
+      if (stale()) return null;
+      decoding++; maxDecoding = Math.max(maxDecoding, decoding);
+      try { return await decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), pre); } finally { decoding--; }
+    });
+    decodeChain = run.catch(() => {});
+    let decoded;
+    try { decoded = await run; } catch (err) { return fail('Could not decode: ' + (err?.message || 'failed') + '.'); }
+    if (stale() || decoded === null) return view(e);
+    const name = await sampleName(e.spec.canonical);
+    if (stale()) return view(e);
+    if (names.has(name) && names.get(name) !== e.spec.canonical) return fail('That sound name is already used for a different file.');
+    e.decodedBytes = Number(decoded?.bytes) || pre.decodedBytes;
+    e.state = 'ready'; e.used = ++tick;
+    if (!evict(e)) return fail('Not enough room for this sound once decoded.');
+    names.set(name, e.spec.canonical);
+    try { await register(name, decoded, e.spec.canonical); } catch (err) { names.delete(name); return fail('Could not register the sound: ' + (err?.message || 'failed') + '.'); }
+    if (stale()) { names.delete(name); try { unregister(name); } catch { /* ignore */ } return view(e); }
+    e.name = name; e.why = '';
+    return view(e);
+  }
+
+  const entry = (spec) => { const p = parseSampleSpec(spec); if (!p.ok) return null; if (!entries.has(p.canonical)) entries.set(p.canonical, { spec: p, state: 'new', why: '', gen: 0, abort: null, name: null, bytes: 0, decodedBytes: 0, counted: 0, used: 0 }); return entries.get(p.canonical); };
+
+  return {
+    // What a module shows. Never starts anything.
+    status(spec) { const e = entry(spec); return e ? view(e) : { state: 'error', why: parseSampleSpec(spec).why || 'not a valid reference' }; },
+    // origin 'own': the person added or confirmed this spec in the module's field. origin 'arrival': it came with a board.
+    async request(spec, { origin = 'arrival' } = {}) {
+      const e = entry(spec);
+      if (!e) return { state: 'error', why: parseSampleSpec(spec).why || 'not a valid reference' };
+      if (['loading', 'ready'].includes(e.state)) { e.used = ++tick; return view(e); }
+      if (origin === 'own') { if (e.spec.pinned) remember(e.spec.canonical); return load(e); }
+      if (e.state === 'declined') return view(e);
+      if (e.spec.pinned && remembered().includes(e.spec.canonical)) return load(e);
+      e.state = 'new'; e.why = 'Not downloaded. Allow github.com/' + e.spec.identity + '?';
+      return view(e);
+    },
+    // The person said no (or changed their mind): cancel, free, forget the approval, unregister.
+    decline(spec) { const e = entry(spec); if (!e) return; drop(e, true); e.state = 'declined'; e.why = 'Not allowed.'; forgetApproval(e.spec.canonical); return view(e); },
+    // The board changed or the module was edited: cancel anything running and free what it held (no approval is touched).
+    release(spec) { const e = entry(spec); if (!e) return; drop(e); e.why = ''; return view(e); },
+    releaseAll() { for (const e of entries.values()) drop(e); },
+    stats() { return { boardBytes, residentBytes: resident(), maxDecoding, names: [...names.keys()], remembered: remembered() }; },
+  };
+}

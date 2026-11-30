@@ -1010,19 +1010,25 @@ export function resizeTracks(tracks, n) {
 export const scaleCode = (root, scale) => `${root}3:${scale.replace(/ /g, ':')}`;
 const mod = (a, b) => ((a % b) + b) % b;
 // What the melody grid shows: chromatic note names, or the degrees of a scale. Same interface either way.
-export function pitchModel(key, octave) {
+// The rows the Melody Sequencer shows: `rows` notes counted down from the top of the octave window (the C an octave above `octave`), so making the module taller
+// adds notes at the bottom and leaves the ones already on screen where they are. The default is one octave plus the top C (13 rows; the scale's notes plus one with a key).
+// root(i) says a row is a C (or scale degree 1) and oct(i) which octave it is in, for the octave lines and bands in the grid.
+export const MIN_ROWS = 5, MAX_ROWS = 61;
+export function pitchModel(key, octave, nr = null) {
   if (!key) {
+    const top = octave * 12 + 12, rows = nr ? Math.max(MIN_ROWS, Math.min(MAX_ROWS, top + 1, Math.round(nr))) : 13, base = top - (rows - 1);
     return {
-      degree: false, rows: 13, pitchAt: (i) => NOTE_NAMES[i % 12] + (octave + Math.floor(i / 12)),
-      label: (i) => NOTE_NAMES[i % 12].toUpperCase(), black: (i) => NOTE_NAMES[i % 12].includes('#'),
+      degree: false, rows, pitchAt: (i) => NOTE_NAMES[(base + i) % 12] + Math.floor((base + i) / 12), root: (i) => (base + i) % 12 === 0, oct: (i) => Math.floor((base + i) / 12),
+      label: (i) => NOTE_NAMES[(base + i) % 12].toUpperCase(), black: (i) => NOTE_NAMES[(base + i) % 12].includes('#'),
       rank: noteRank, view: (v) => Math.min(5, Math.max(1, Math.floor(noteRank(v) / 12))),
     };
   }
-  const iv = SCALES[key.scale] || SCALES.major, len = iv.length, start = (octave - 3) * len;
+  const iv = SCALES[key.scale] || SCALES.major, len = iv.length, top = (octave - 3) * len + len;
+  const rows = nr ? Math.max(MIN_ROWS, Math.min(MAX_ROWS, 5 * len + 1, Math.round(nr))) : len + 1, base = top - (rows - 1);
   const rootPc = NOTE_NAMES.indexOf(key.root.toLowerCase());
   return {
-    degree: true, rows: len + 1, len, pitchAt: (i) => start + i,
-    label: (i) => { const d = start + i; return `${mod(d, len) + 1} ${NOTE_NAMES[(rootPc + iv[mod(d, len)]) % 12].toUpperCase()}`; },
+    degree: true, rows, len, pitchAt: (i) => base + i, root: (i) => mod(base + i, len) === 0, oct: (i) => 3 + Math.floor((base + i) / len),
+    label: (i) => { const d = base + i; return `${mod(d, len) + 1} ${NOTE_NAMES[(rootPc + iv[mod(d, len)]) % 12].toUpperCase()}`; },
     black: () => false, rank: (v) => v, view: (v) => Math.min(5, Math.max(1, 3 + Math.floor(v / len))),
   };
 }

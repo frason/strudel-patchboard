@@ -454,20 +454,26 @@ const setBars = (el, n) => { if (n > 1) el.replaceChildren(...Array.from({ lengt
 
 // ---------- melody minimap ----------
 // the whole note range (every octave the view can reach), and which slice of it the grid shows
-function windowOf(key, o) { const m = pitchModel(key, o); return [m.rank(m.pitchAt(0)), m.rank(m.pitchAt(m.rows - 1))]; }
-function mmRange(key) { return { lo: windowOf(key, 1)[0], hi: windowOf(key, 5)[1] }; }
-export const ROW_H = 14, ROW_MIN = 10, ROW_MAX = 40;   // height of one note row in the Melody Sequencer grid (px); a module's saved rh overrides the default
+function windowOf(key, o, nr = null) { const m = pitchModel(key, o, nr); return [m.rank(m.pitchAt(0)), m.rank(m.pitchAt(m.rows - 1))]; }
+function mmRange(key) { return { lo: windowOf(key, 0)[0], hi: windowOf(key, 5)[1] }; }
+const SQ = 20, SEQ_GAP = 2, OCT_GAP = 4;   // a note is a SQ x SQ square; each octave line is 2 px high plus a row gap, OCT_GAP in all
+// octave lines and bands in the note grid: a row of C (degree 1 with a key) is where an octave starts, and every other octave is tinted
+const octClass = (m, idx) => (m.root(idx) ? 'oct-root ' : '') + (m.oct(idx) % 2 ? 'oct-odd' : 'oct-even');
+const rowLabel = (m, idx) => (m.degree ? m.label(idx) : m.root(idx) ? m.label(idx) + m.oct(idx) : m.label(idx));   // C rows say which octave: C3
 function drawMinimap(s, node, key, deg) {
   const { canvas } = s.mm, W = canvas.width, H = canvas.height;
   const ctx = canvas.getContext('2d');
   const { lo, hi } = mmRange(key), span = hi - lo;
   const y = (r) => (1 - (r - lo) / span) * H;
-  const [wl, wh] = windowOf(key, node.params.octave);
+  const [wl, wh] = windowOf(key, node.params.octave, node.nr);
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#0b0f13';
   ctx.fillRect(0, 0, W, H);
+  // odd octaves are tinted, like the grid
+  ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  for (let o = 1; o <= 5; o += 2) { const r0 = windowOf(key, o)[0], r1 = windowOf(key, o + 1)[0]; ctx.fillRect(0, y(r1), W, y(r0) - y(r1)); }
   // octave guides
-  ctx.strokeStyle = '#1b232c'; ctx.lineWidth = 1;
+  ctx.strokeStyle = '#2c3845'; ctx.lineWidth = 1;
   for (let o = 1; o <= 6; o++) { const [r] = windowOf(key, Math.min(o, 5)); const rr = o === 6 ? windowOf(key, 5)[1] : r; ctx.beginPath(); ctx.moveTo(0, Math.round(y(rr)) + 0.5); ctx.lineTo(W, Math.round(y(rr)) + 0.5); ctx.stroke(); }
   // the window the grid shows
   ctx.fillStyle = (accent() + '28'); ctx.fillRect(0, y(wh), W, Math.max(2, y(wl) - y(wh)));
@@ -480,7 +486,7 @@ function drawMinimap(s, node, key, deg) {
       const r = (key ? p : pitchRank(p));
       const inView = r >= wl && r <= wh;
       ctx.fillStyle = inView ? '#ffffff' : accent();
-      ctx.beginPath(); ctx.arc(x, y(r), inView ? 3 : 2.6, 0, Math.PI * 2); ctx.fill();
+      const q = inView ? 4 : 3.2; ctx.fillRect(Math.round(x - q / 2), Math.round(y(r) - q / 2), q, q);   // notes are squares here too
     }
   });
 }
@@ -1172,23 +1178,25 @@ export function createBoard(root, store, hooks) {
   function buildNode(node) {
     const def = MODULES[node.type];
     const el = h('div', { class: `node cat-${def.cat}`, dataset: { id: node.id, type: node.type } });
-    const rz = h('div', { class: 'n-resize', title: node.type === 'melody' ? 'Drag to make this module wider, and taller (the note rows get bigger). Double-click to reset.' : 'Drag to make this module wider. Double-click to reset.' });
+    const rz = h('div', { class: 'n-resize', title: node.type === 'melody' ? 'Drag to make this module wider, and taller (more note rows appear, so you see more octaves). Double-click to reset.' : 'Drag to make this module wider. Double-click to reset.' });
     rz.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
-      try { rz.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-      const keep = el.style.width; el.style.width = ''; const minW = el.offsetWidth; el.style.width = keep;
+      const keep = el.style.minWidth; el.style.minWidth = ''; const minW = el.offsetWidth; el.style.minWidth = keep;   // the natural width: a module cannot be dragged narrower than its content
       const startW = el.offsetWidth, x0 = e.clientX, y0 = e.clientY;
-      // a melody grid also grows taller: the drag's height is shared among the note rows, so the module follows the pointer
-      const cur = store.graph.nodes.find((x) => x.id === node.id), tall = node.type === 'melody' && cur;
-      const rows = tall ? pitchModel(effectiveKey(store.graph, cur), cur.params.octave).rows : 1, rh0 = (tall && cur.rh) || ROW_H;
+      let sideways = false;   // a drag that only goes down must not pin the width (a pinned width stops the module following its steps)
+      // a melody grid also grows taller by whole squares: the squares keep their size and more note rows snap in at the bottom (the notes on screen stay where they are)
+      const cur = store.graph.nodes.find((x) => x.id === node.id), tall = node.type === 'melody' && cur, key = tall ? effectiveKey(store.graph, cur) : null;
+      const rows0 = tall ? pitchModel(key, cur.params.octave, cur.nr).rows : 0, dflt = tall ? pitchModel(key, cur.params.octave).rows : 0;
       const move = (ev) => {
-        hooks.setNodeWidth(node.id, Math.max(minW, Math.round((startW + (ev.clientX - x0) / view.z) / 12) * 12));
-        if (tall) hooks.setNodeRowHeight(node.id, Math.min(ROW_MAX, Math.max(ROW_MIN, Math.round((rh0 + (ev.clientY - y0) / view.z / rows) * 2) / 2)));
+        if (Math.abs(ev.clientX - x0) >= 6) sideways = true;
+        if (sideways) hooks.setNodeWidth(node.id, Math.max(minW, Math.round((startW + (ev.clientX - x0) / view.z) / 12) * 12));
+        if (tall) { const want = Math.round(rows0 + (ev.clientY - y0) / view.z / (SQ + SEQ_GAP)), got = pitchModel(key, cur.params.octave, want).rows; hooks.setNodeRows(node.id, got === dflt ? null : got); }
       };
-      const up = () => { rz.removeEventListener('pointermove', move); rz.removeEventListener('pointerup', up); };
-      rz.addEventListener('pointermove', move); rz.addEventListener('pointerup', up);
+      // listening on the window, not the handle: the module is redrawn each time a row snaps in, and a redraw must not end the drag
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
-    rz.addEventListener('dblclick', (e) => { e.stopPropagation(); hooks.setNodeWidth(node.id, null); if (node.type === 'melody') hooks.setNodeRowHeight(node.id, null); });
+    rz.addEventListener('dblclick', (e) => { e.stopPropagation(); hooks.setNodeWidth(node.id, null); if (node.type === 'melody') hooks.setNodeRows(node.id, null); });
     el.append(rz);
     const mk = MUTE_KIND[node.type];
     const muteBtn = mk ? h('button', { class: 'n-btn n-mute' + (node.muted ? ' on' : ''), title: node.muted ? (mk === 'bypass' ? 'Bypassed: click to switch it on' : 'Muted: click to unmute') : (mk === 'bypass' ? 'Bypass this effect' : 'Mute this module'), onclick: (e) => { e.stopPropagation(); hooks.toggleMute(node.id); } }, mk === 'bypass' ? powerSvg() : speakerSvg(!!node.muted)) : null;
@@ -1440,19 +1448,20 @@ export function createBoard(root, store, hooks) {
     const B = beatStarts(steps, beatsNow(), node.params.mode);
     const L = layoutCols(widths, 'var(--lab, 26px)', B), L0 = layoutCols(widths, null, B);
     const wrap = h('div', { class: 'seq', style: `--steps:${steps}` });
-    const model = pitched ? pitchModel(effectiveKey(store.graph, node), node.params.octave) : null;
+    const model = pitched ? pitchModel(effectiveKey(store.graph, node), node.params.octave, node.nr) : null;
     const rows = pitched ? model.rows : 1;
     wrap.style.setProperty('--lab', pitched && model.degree ? '40px' : '26px');
     const grid = h('div', { class: 'seq-grid', style: `grid-template-columns: ${L.template}` });
     const cells = [], labels = [];
     for (let r = 0; r < rows; r++) {
       const idx = rows - 1 - r; // high notes on top
-      const label = pitched ? h('div', { class: 'key-label' + (model.black(idx) ? ' black' : '') }, model.label(idx)) : h('div', { class: 'key-label' }, 'hit');
+      const oc = pitched ? ' ' + octClass(model, idx) : '';
+      const label = pitched ? h('div', { class: 'key-label' + (model.black(idx) ? ' black' : '') + oc }, rowLabel(model, idx)) : h('div', { class: 'key-label' }, 'hit');
       labels[idx] = label;
       grid.append(label);
       for (let i = 0; i < steps; i++) {
         const n = nOf(i);
-        const slot = h('div', { class: 'slot', style: `grid-column:${L.col(i)}` });
+        const slot = h('div', { class: 'slot' + (pitched ? ' ' + octClass(model, idx) : ''), style: `grid-column:${L.col(i)}` });
         for (let k = 0; k < n; k++) {
           const sub = n > 1 ? k : -1;
           const c = h('button', { class: 'cell' + (pitched && model.black(idx) ? ' black' : '') + ((B ? B.has(i) : i % 4 === 0) && k === 0 ? ' beat' : ''), dataset: { step: i, row: idx, sub }, title: pitched ? 'click to add a note to this step (several rows = a chord); click again to remove it' : 'click to toggle a hit' });
@@ -1466,6 +1475,7 @@ export function createBoard(root, store, hooks) {
         }
         grid.append(slot);
       }
+      if (pitched && model.root(idx) && idx > 0) grid.append(h('div', { class: 'oct-line', title: 'octave ' + model.oct(idx) + ' starts above this line' }));   // a full-width line where one octave ends and the next begins
     }
     const extras = h('div', { class: 'seq-extra' });
     const rowStyle = `grid-template-columns: ${L0.template}`;
@@ -1506,7 +1516,7 @@ export function createBoard(root, store, hooks) {
     const repLine = h('div', { class: 'row-line rep-line' }, h('span', { class: 'row-label' }, 'rep'), xRow);
     let mm = null, octLabel = null, main = grid;
     if (pitched) {
-      const H = Math.round(rows * ((node.rh || ROW_H) + 2) - 2);
+      const H = Math.round(rows * (SQ + SEQ_GAP) - SEQ_GAP + Array.from({ length: rows }, (_, i) => i).filter((i) => i > 0 && model.root(i)).length * OCT_GAP);
       const canvas = h('canvas', { class: 'mm', width: 44, height: H, title: 'minimap of every octave: your notes are the dots, the box is what the grid shows. Drag or click to scroll (snaps to octaves). Mouse wheel over the grid works too.', tabindex: 0 });
       canvas.style.height = H + 'px';
       octLabel = h('div', { class: 'oct-label' });
@@ -1518,7 +1528,7 @@ export function createBoard(root, store, hooks) {
         const rect = canvas.getBoundingClientRect();
         const r = lo + (1 - Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height))) * (hi - lo);
         let best = 1, bd = 1e9;
-        for (let o = 1; o <= 5; o++) { const [wl, wh] = windowOf(key, o); const d = Math.abs((wl + wh) / 2 - r); if (d < bd) { bd = d; best = o; } }
+        for (let o = 1; o <= 5; o++) { const [wl, wh] = windowOf(key, o, n.nr); const d = Math.abs((wl + wh) / 2 - r); if (d < bd) { bd = d; best = o; } }
         return best;
       };
       canvas.addEventListener('pointerdown', (e) => {
@@ -1541,6 +1551,13 @@ export function createBoard(root, store, hooks) {
         setOct(Math.min(5, Math.max(1, cur + (e.deltaY < 0 ? 1 : -1))));
       }, { passive: false });
       mm = { canvas, H };
+      // the side map is exactly as tall as the note grid, whatever the browser lays out (octave gaps, fonts, zoom): follow the grid's real size
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => {
+        const hh = grid.offsetHeight, nd = nodeNow();
+        if (!hh || !nd || canvas.height === hh) return;
+        canvas.height = hh; canvas.style.height = hh + 'px';
+        const k = effectiveKey(store.graph, nd); if (ctl.seq?.mm) drawMinimap(ctl.seq, nd, k, !!k);
+      }).observe(grid);
       main = h('div', { class: 'seq-main' }, grid, h('div', { class: 'oct-col' }, canvas, octLabel));
     }
     const ph = dotsRow(L0, steps);
@@ -1551,7 +1568,7 @@ export function createBoard(root, store, hooks) {
       tb.addEventListener('click', () => openMelodyTemplates(tb, node.id));
       wrap.prepend(tb);
     }
-    ctl.seq = { cells, velBars, lenBtns, xBtns, steps, rows, pitched, mm, octLabel, labels, dots: ph.dots };
+    ctl.seq = { cells, velBars, lenBtns, xBtns, steps, rows, pitched, mm, octLabel, labels, grid, dots: ph.dots };
     return wrap;
   }
 
@@ -1876,7 +1893,7 @@ export function createBoard(root, store, hooks) {
   const sigOf = (n) => {
     const k = effectiveKey(store.graph, n);
     const xs = n.params.cells ? n.params.cells.map((c) => c.x || '').join(',') : n.params.tracks ? n.params.tracks.map((t) => t.cells.map((c) => c.x || '').join(',')).join(';') : '';
-    return [n.type, n.params.steps, n.params.n, n.params.tracks?.length, k ? (SCALES[k.scale] || []).length : 0, xs, isCol(n) ? 1 : 0, n.params.cells || n.params.tracks ? beatsNow() : '', n.params.envop || ''].join('|');   // a sequencer is redrawn when the beats per cycle change
+    return [n.type, n.params.steps, n.nr || '', n.params.n, n.params.tracks?.length, k ? (SCALES[k.scale] || []).length : 0, xs, isCol(n) ? 1 : 0, n.params.cells || n.params.tracks ? beatsNow() : '', n.params.envop || ''].join('|');   // a sequencer is redrawn when the beats per cycle change
   };
 
   function syncNode(v, node) {
@@ -1885,8 +1902,7 @@ export function createBoard(root, store, hooks) {
     v.el.style.transform = `translate(${node.x}px,${node.y}px)`;
     v.el.classList.toggle('collapsed', isCol(node));
     v.el.classList.toggle('muted', !!node.muted);
-    v.el.style.width = node.w ? node.w + 'px' : '';
-    v.el.style.setProperty('--rowh', (node.rh || ROW_H) + 'px');
+    v.el.style.minWidth = node.w ? node.w + 'px' : '';   // the saved width is a minimum: more steps still widen the module
     const mb = v.el.querySelector('.n-mute');
     if (mb) mb.classList.toggle('on', !!node.muted);
     const g = store.graph;
@@ -2013,15 +2029,15 @@ export function createBoard(root, store, hooks) {
       const cellsData = node.params.cells;
       const key = s.pitched ? effectiveKey(g, node) : null;
       const deg = !!key;
-      const model = s.pitched ? pitchModel(key, node.params.octave) : null;
+      const model = s.pitched ? pitchModel(key, node.params.octave, node.nr) : null;
       const covered = heldSteps(cellsData, s.steps, deg, s.pitched);   // the compiler's reading: a held step is skipped whole
       const octave = node.params.octave;
       if (s.mm) {
-        const wantH = Math.round(model.rows * ((node.rh || ROW_H) + 2) - 2);   // the side map is as tall as the note rows
+        const wantH = s.grid.offsetHeight || Math.round(model.rows * (SQ + SEQ_GAP) - SEQ_GAP);   // the side map is as tall as the note grid
         if (s.mm.canvas.height !== wantH) { s.mm.canvas.height = wantH; s.mm.canvas.style.height = wantH + 'px'; }
         drawMinimap(s, node, key, deg);
         s.octLabel.textContent = deg ? (octave === 3 ? '±0' : (octave > 3 ? '+' : '') + (octave - 3)) : 'C' + octave;
-        s.labels.forEach((l, idx) => { l.textContent = model.label(idx); });
+        s.labels.forEach((l, idx) => { l.textContent = rowLabel(model, idx); });
       }
       const keyWired = !!key?.wired;
       for (const kk of ['root', 'scale']) {

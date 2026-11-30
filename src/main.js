@@ -597,7 +597,7 @@ const hooks = {
       n.params[key] = value;
       if (n.type === 'numpat' && key === 'text') growArrangeFor(g, n);
       if (key === 'steps' && n.params.tracks) n.params.tracks = resizeTracks(n.params.tracks, value);
-      if (key === 'steps' && n.params.cells) n.params.cells = resizeCells(n.type, n.params.cells, value);
+      if (key === 'steps' && n.params.cells) { n.params.cells = resizeCells(n.type, n.params.cells, value); delete n.w; }   // a dragged width no longer fits: the module follows its steps again
       if (key === 'steps' && ['melody', 'rhythm', 'drums', 'randnotes', 'randrhythm'].includes(n.type)) {   // more than 8 steps: keep the same pace and make the loop longer instead of squeezing it
         if (value > 8 && n.params.mode === 'steps') n.params.mode = 'pace';
         else if (value <= 8 && n.params.mode === 'pace') n.params.mode = 'steps';
@@ -623,7 +623,7 @@ const hooks = {
       const deg = !!key, f = deg ? 'd' : 'n';
       const leaf = op.sub !== undefined && op.sub >= 0 ? ((c.sub = c.sub || []), (c.sub[op.sub] = c.sub[op.sub] || {})) : c;
       if (op.row !== undefined) {
-        const model = pitchModel(key, n.params.octave);
+        const model = pitchModel(key, n.params.octave, n.nr);
         const v = model.pitchAt(op.row);
         const cur = cellNotes(leaf, deg);
         const next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v].sort((x, y) => model.rank(x) - model.rank(y));
@@ -667,8 +667,8 @@ const hooks = {
   setNodeWidth(id, w) {
     store.update((g) => { const n = nodeById(g, id); if (w) n.w = w; else delete n.w; }, { coalesce: 'resize:' + id });
   },
-  setNodeRowHeight(id, rh) {
-    store.update((g) => { const n = nodeById(g, id); if (rh) n.rh = rh; else delete n.rh; }, { coalesce: 'resize:' + id });
+  setNodeRows(id, nr) {
+    store.update((g) => { const n = nodeById(g, id); if (nr) n.nr = nr; else delete n.nr; }, { coalesce: 'resize:' + id });
   },
   groupNodes(ids) {
     if (ids.length < 2) return;

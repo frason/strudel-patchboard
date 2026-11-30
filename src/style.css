@@ -131,7 +131,7 @@ button { font: inherit; color: inherit; }
 .seq-grid { display: grid; grid-template-columns: var(--lab, 26px) repeat(var(--steps), 20px); gap: 2px; align-items: center; }
 .key-label { font-size: 9px; color: var(--dim); text-align: right; padding-right: 3px; }
 .key-label.black { color: #5d6a78; }
-.cell { height: var(--rowh, 14px); border: 0; padding: 0; border-radius: 3px; background: #11161b; cursor: pointer; position: relative; }
+.cell { height: 14px; border: 0; padding: 0; border-radius: 3px; background: #11161b; cursor: pointer; position: relative; }
 .cell.black { background: #0c1014; }
 .cell.beat { box-shadow: inset 2px 0 0 #2d3947; }
 .cell:hover { background: #26313c; }
@@ -211,7 +211,7 @@ button { font: inherit; color: inherit; }
 .key-label { white-space: nowrap; }
 
 .slot { display: flex; gap: 2px; min-width: 0; }
-.slot .cell { flex: 1; min-width: 0; font: 600 8px var(--mono); color: #1a1405; padding: 0; line-height: var(--rowh, 14px); }
+.slot .cell { flex: 1; min-width: 0; font: 600 8px var(--mono); color: #1a1405; padding: 0; line-height: 14px; }
 .trk-cells .slot .cell { line-height: 20px; }
 .xbtn { color: #6c7886; } .xbtn.active { color: #f2d78a; background: #2b2a1c; } .xbtn.covered { opacity: .4; }
 .trk-foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
@@ -1175,3 +1175,13 @@ html, body { overscroll-behavior: none; }
 .xpick-part b { font: 600 13px var(--mono); }
 .xpick-part.held { border-color: var(--accent); background: #2b2a1c; }
 .xpick-part:hover, .xpick-btn:focus-visible, .xpick-part:focus-visible { outline: 2px solid #78b4ff; outline-offset: 1px; }
+
+/* Melody Sequencer: notes are squares (20 x 20, the width of a step), octaves are marked by a gap under each C, a tint on every other octave, and the octave number on the C */
+.node[data-type=melody] .seq-grid .slot .cell { height: 20px; line-height: 20px; }
+.node[data-type=melody] .seq-grid .oct-line { grid-column: 1 / -1; height: 2px; border-radius: 1px; background: #7d8fa3; opacity: .85; }
+.node[data-type=melody] .seq-grid .slot.oct-odd .cell:not(.on):not(.tied) { background: #151c23; }
+.node[data-type=melody] .seq-grid .slot.oct-odd .cell.black:not(.on):not(.tied) { background: #10161b; }
+.node[data-type=melody] .seq-grid .key-label { line-height: 20px; }
+.node[data-type=melody] .seq-grid .key-label.oct-root { color: #b9c4d0; font-weight: 700; }
+.node[data-type=melody] .seq-grid .key-label.oct-odd { background: linear-gradient(90deg, transparent, #151c23); border-radius: 3px; }
+.node[data-type=melody] .seq-main { align-items: flex-start; }   /* the grid sets its own height; the side map follows it (stretching made each depend on the other) */
