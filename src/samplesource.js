@@ -38,14 +38,55 @@ export function parseSampleSpec(spec) {
 }
 
 // The name the compiled code uses for this file: pbsrc_ plus the full SHA-256 of the canonical spec (64 hex characters; 8 collided in Codex's test, 0013 F3).
-// A spec hash names a reference, not the bytes: a branch can return different bytes later.
-export async function sampleName(spec) {
-  const p = parseSampleSpec(spec);
-  if (!p.ok) return null;
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p.canonical)));
-  return 'pbsrc_' + [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
+// A spec hash names a reference, not the bytes: a branch can return different bytes later. The hash is computed here, synchronously, because the compiler is synchronous.
+const K = new Uint32Array([0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+export function sha256Hex(text) {
+  const msg = new TextEncoder().encode(text), len = msg.length, total = (((len + 9 + 63) >> 6) << 6), buf = new Uint8Array(total);
+  buf.set(msg); buf[len] = 0x80;
+  const dv = new DataView(buf.buffer); dv.setUint32(total - 8, Math.floor((len * 8) / 0x100000000)); dv.setUint32(total - 4, (len * 8) >>> 0);
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]), w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < total; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) { const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0; }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25), ch = (e & f) ^ (~e & g), t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = (S0 + mj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+  return [...H].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
+export function sampleNameSync(spec) {
+  const p = parseSampleSpec(spec);
+  return p.ok ? 'pbsrc_' + sha256Hex(p.canonical) : null;
+}
+export const sampleName = async (spec) => sampleNameSync(spec);
 export const isSampleName = (s) => typeof s === 'string' && /^pbsrc_[0-9a-f]{64}$/.test(s);
+
+// A web address the person pastes (a GitHub page link or a raw link) as the one reference the parser accepts. Only exact, plain forms:
+//   https://github.com/OWNER/REPO/blob/REF/PATH   (also /raw/REF/PATH, and the ?raw=true GitHub adds)
+//   https://raw.githubusercontent.com/OWNER/REPO/REF/PATH
+// A branch with a slash in its name cannot be told apart from the path in such a link, so only a one-part REF works. Nothing is fetched here.
+export function specFromUrl(text) {
+  const t = String(text || '').trim();
+  if (!t) return { ok: false, why: 'paste an address first' };
+  if (t.startsWith('github:')) { const p = parseSampleSpec(t); return p.ok ? { ok: true, spec: p.canonical } : { ok: false, why: p.why }; }
+  let u;
+  try { u = new URL(t); } catch { return { ok: false, why: 'that is not a web address or a github: reference' }; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return { ok: false, why: 'only plain https addresses are accepted' };
+  if (u.search && u.search !== '?raw=true') return { ok: false, why: 'the address has extra parts after a ?' };
+  const segs = u.pathname.split('/').slice(1);
+  let owner, repo, ref, path;
+  if (u.hostname === 'github.com' && (segs[2] === 'blob' || segs[2] === 'raw')) [owner, repo, , ref, ...path] = segs;
+  else if (u.hostname === 'raw.githubusercontent.com' && !u.search) [owner, repo, ref, ...path] = segs;
+  else return { ok: false, why: 'only github.com file links and raw.githubusercontent.com links are accepted' };
+  if (!owner || !repo || !ref || !path?.length) return { ok: false, why: 'the address does not name a file in a repository' };
+  const spec = `github:${owner}/${repo}@${ref}/${path.join('/')}`, p = parseSampleSpec(spec);
+  return p.ok ? { ok: true, spec: p.canonical } : { ok: false, why: p.why };
+}
 
 // ---- WAV header preflight (step 2) ----
 // Read ONLY the header, before anything is decoded or allocated, and refuse a file whose decoded audio could pass the caps. Decoding cannot be cancelled once
@@ -102,6 +143,7 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
   const entries = new Map();          // canonical -> { spec, state, why, gen, abort, name, bytes, decodedBytes, used }
   const names = new Map();            // registered name -> canonical (the registry owns names: a name never changes meaning)
   let boardBytes = 0, tick = 0, decodeChain = Promise.resolve(), decoding = 0, maxDecoding = 0;
+  const subs = new Set(), emit = () => { for (const f of subs) { try { f(); } catch { /* a listener must not break loading */ } } };
   const store = storage || (() => { try { return globalThis.localStorage; } catch { return null; } })();
 
   const remembered = () => { try { const a = JSON.parse(store?.getItem(APPROVED_KEY) || '[]'); return Array.isArray(a) ? a.filter((x) => parseSampleSpec(x).ok && parseSampleSpec(x).pinned).slice(0, limits.remembered) : []; } catch { return []; } };
@@ -123,7 +165,7 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     while (resident() > limits.residentBytes) {
       const victim = [...entries.values()].filter((e) => e.state === 'ready' && e !== except).sort((a, b) => a.used - b.used)[0];
       if (!victim) return false;
-      drop(victim, true); victim.state = 'new'; victim.why = 'Released to make room for another sound; allow it again to reload.';
+      drop(victim, true); victim.state = 'new'; victim.why = 'Released to make room for another sound; allow it again to reload.'; emit();
     }
     return true;
   }
@@ -145,8 +187,8 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
 
   async function load(e) {
     const gen = ++e.gen, stale = () => e.gen !== gen;
-    e.state = 'loading'; e.why = ''; e.abort = new AbortController();
-    const fail = (why) => { if (stale()) return view(e); drop(e, true); e.state = 'error'; e.why = why; return view(e); };
+    e.state = 'loading'; e.why = ''; e.abort = new AbortController(); emit();
+    const fail = (why) => { if (stale()) return view(e); drop(e, true); e.state = 'error'; e.why = why; emit(); return view(e); };
     if ([...entries.values()].filter((x) => x !== e && ['loading', 'ready'].includes(x.state)).length >= limits.files) return fail('A board can use at most ' + limits.files + ' downloaded sounds.');
     let bytes;
     try {
@@ -178,7 +220,7 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     names.set(name, e.spec.canonical);
     try { await register(name, decoded, e.spec.canonical); } catch (err) { names.delete(name); return fail('Could not register the sound: ' + (err?.message || 'failed') + '.'); }
     if (stale()) { names.delete(name); try { unregister(name); } catch { /* ignore */ } return view(e); }
-    e.name = name; e.why = '';
+    e.name = name; e.why = ''; emit();
     return view(e);
   }
 
@@ -199,10 +241,12 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
       return view(e);
     },
     // The person said no (or changed their mind): cancel, free, forget the approval, unregister.
-    decline(spec) { const e = entry(spec); if (!e) return; drop(e, true); e.state = 'declined'; e.why = 'Not allowed.'; forgetApproval(e.spec.canonical); return view(e); },
+    decline(spec) { const e = entry(spec); if (!e) return; drop(e, true); e.state = 'declined'; e.why = 'Not allowed.'; forgetApproval(e.spec.canonical); emit(); return view(e); },
     // The board changed or the module was edited: cancel anything running and free what it held (no approval is touched).
-    release(spec) { const e = entry(spec); if (!e) return; drop(e); e.why = ''; return view(e); },
-    releaseAll() { for (const e of entries.values()) drop(e); },
+    release(spec) { const e = entry(spec); if (!e) return; const was = e.state; drop(e); e.why = ''; if (was !== 'new') emit(); return view(e); },
+    releaseAll() { for (const e of entries.values()) drop(e); emit(); },
+    subscribe(f) { subs.add(f); return () => subs.delete(f); },
+    specs() { return [...entries.keys()]; },
     stats() { return { boardBytes, residentBytes: resident(), maxDecoding, names: [...names.keys()], remembered: remembered() }; },
   };
 }

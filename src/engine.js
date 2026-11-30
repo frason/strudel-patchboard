@@ -7,6 +7,7 @@ import { exclusive } from './evallock.js';
 import { getPrefs, onPrefs } from './prefs.js';
 import { makeSliderWithID, sliderValues } from './slider.js';
 import { registerSoundfonts } from './soundfonts.js';
+import { sweepSourceNames, ownedNames } from './sampleengine.js';
 import { guardCode, isTooDense } from './guard.js';
 import { bindPlayerClock } from './snapshot.js';
 
@@ -57,20 +58,47 @@ function ensureSafeOutput() {
     const shaper = ctx.createWaveShaper(); shaper.curve = softCurve(); shaper.oversample = '2x';
     const meter = ctx.createAnalyser(); meter.fftSize = 1024;
     shaper.connect(ctx.destination);
+    const gate = ctx.createGain();                // Stop closes this for a moment, so sounds that are still ringing out are cut at once (Strudel's own stop only stops new notes)
     const tap = ctx.createGain(); shaper.connect(tap);   // what the speakers get, for recording (a recording hears the limiter too)
-    safe = { ctx, dg, comp, trim, pre, shaper, tap, meter, buf: new Float32Array(meter.fftSize), on: null };
+    safe = { ctx, dg, gate, comp, trim, pre, shaper, tap, meter, buf: new Float32Array(meter.fftSize), on: null };
   } catch { safe = null; }
   return safe;
 }
+// Stop. Strudel's stop() only stops the clock: notes already started ring out to their end, which for a long sample (a pad, a break loop, a Sample Source file) is seconds.
+// So the sources the page starts are remembered, and Stop cuts them: the output gate closes within 30 ms and every running source is told to stop. Starting again sweeps
+// anything that arrived late and opens the gate.
+const runningSources = new Set();
+let trackingInstalled = false;
+function trackSources() {
+  if (trackingInstalled) return;
+  trackingInstalled = true;
+  for (const C of [globalThis.AudioBufferSourceNode, globalThis.OscillatorNode, globalThis.ConstantSourceNode]) {
+    if (!C?.prototype?.start) continue;
+    const orig = C.prototype.start;
+    C.prototype.start = function (...a) { runningSources.add(this); this.addEventListener('ended', () => runningSources.delete(this), { once: true }); return orig.apply(this, a); };
+  }
+}
+function stopRunningSources(ctx) {
+  const t = ctx.currentTime + 0.04;
+  for (const n of [...runningSources]) { if (n.context !== ctx) continue; try { n.stop(t); } catch { /* not started, or already stopping */ } runningSources.delete(n); }
+}
+function gateTo(value, seconds) {
+  const s = safe; if (!s) return;
+  const t = s.ctx.currentTime, g = s.gate.gain;
+  try { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(value, t + seconds); } catch { /* ignore */ }
+}
+export const _stopHelpers = { runningSources: () => runningSources.size };   // for the checks in the page
+
 function routeSafeOutput() {
   const s = ensureSafeOutput();
   if (!s) return;
   const on = getPrefs().safeOutput !== false;
   if (s.on === on) return;
   try {
-    s.dg.disconnect();
+    s.dg.disconnect(); s.gate.disconnect();
     s.dg.connect(s.meter);                       // the meter always listens to the signal as Strudel makes it
-    if (on) s.dg.connect(s.comp); else { s.dg.connect(s.ctx.destination); s.dg.connect(s.tap); }
+    s.dg.connect(s.gate);
+    if (on) s.gate.connect(s.comp); else { s.gate.connect(s.ctx.destination); s.gate.connect(s.tap); }
     s.pre.disconnect(); if (on) s.pre.connect(s.shaper);
     s.on = on;
   } catch { /* leave the output as it was */ }
@@ -180,6 +208,7 @@ export function createEngine() {
             ]);
             // short names for the drum machines (dr550_bd, tr808_cp, linn_sd ...), the same ones strudel.cc has: s("dr550_bd") plays BossDR550_bd. The list is kept in this app, because the page may only fetch from GitHub.
             try { await aliasBank({ ...DRUM_ALIASES }); } catch (e) { console.warn('[patchboard] drum machine names failed', String(e)); }
+            sweepSourceNames(ownedNames());   // no pack may take a Sample Source name
             const failed = results.filter((r) => r.status === 'rejected');
             if (failed.length) console.warn('[patchboard] sample maps failed to load', failed.map((f) => String(f.reason)));
           },
@@ -199,6 +228,7 @@ export function createEngine() {
     onStatus(f) { statusSubs.add(f); return () => statusSubs.delete(f); },
     // must be called from the click handler: initAudio has to run inside the user gesture
     async start(code, { prepare } = {}) {
+      trackSources();
       unlockAudioSession();                // inside the click: lets sound play with the iPhone silent switch on
       const audio = initAudio();           // inside the click, before any await that could lose the gesture
       await audio;
@@ -206,6 +236,8 @@ export function createEngine() {
       routeSafeOutput();
       // prepare() runs before the first note: it downloads the sounds the piece will use, so playing starts only once they are here. It may return false to cancel.
       if (prepare && (await prepare()) === false) { setStatus('ready', ''); return; }
+      try { stopRunningSources(getAudioContext()); } catch { /* no context yet */ }   // anything that arrived late after the last stop
+      gateTo(1, 0.01);
       playing = true;
       if ((await api.evaluate(code)) === false) playing = false;
     },
@@ -215,6 +247,7 @@ export function createEngine() {
       for (const spec of specs.map(cleanPack).filter(validPack)) {
         if (packsLoaded.has(spec)) continue;
         await samples(spec); packsLoaded.add(spec);
+        sweepSourceNames(ownedNames());   // a pack may not take over a Sample Source name
       }
     },
     // The sample files that playing these events needs and that are not in memory yet. events: { s, n, bank } from the offline query of the piece.
@@ -295,11 +328,12 @@ export function createEngine() {
       playing = false;
       try { keepAlive?.pause(); } catch { /* ignore */ }
       repl?.stop();
+      try { gateTo(0, 0.03); stopRunningSources(getAudioContext()); } catch { /* nothing was playing */ }
       setStatus('ready', '');
     },
     setSlider(id, value) { sliderValues[id] = value; },
     // Sound previews (hover in the pickers). warm() must run inside a click so the browser lets audio start.
-    warm() { unlockAudioSession(); try { initAudio(); } catch { /* already running */ } ensure().then(() => routeSafeOutput()).catch(() => {}); },
+    warm() { trackSources(); unlockAudioSession(); try { initAudio(); } catch { /* already running */ } ensure().then(() => routeSafeOutput()).catch(() => {}); },
     // the highest level of the last moment, as Strudel makes it (above 1 would have clipped without the limiter)
     peak() {
       const s = safe;

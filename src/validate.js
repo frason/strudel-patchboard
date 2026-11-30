@@ -2,6 +2,7 @@
 // module specifications: unknown keys are dropped, every value is checked for its type and range, and anything wrong falls back to the module's
 // default. The compiler writes these values into code that Strudel evaluates, so nothing that reaches it may be anything but a bounded number,
 // a bounded plain string, or one of the module's own options.
+import { parseSampleSpec } from './samplesource.js';
 import { MODULES, defaultParams } from './modules.js';
 
 export const LIMITS = { bytes: 1_500_000, nodes: 400, wires: 1500, groups: 100, cells: 64, tracks: 8, subs: 12, text: 400, pattern: 8000, name: 40, id: 64 };
@@ -148,6 +149,7 @@ export function cleanGraph(g) {
     ids.add(n.id);
     const hadScale = n.params && typeof n.params === 'object' && 'scale' in n.params;
     const params = cleanParams(n.type, n.params);
+    if (n.type === 'samplesource') { const t = String(params.src || '').trim(); params.src = parseSampleSpec(t).ok ? t : ''; }   // one parser everywhere: a reference that does not pass it is emptied, whatever the board file says
     if (n.type === 'melody' && !hadScale) params.scale = 'off';   // patches from before keys existed keep their note names
     const o = { id: n.id, type: n.type, x: num(n.x, -1e6, 1e6, 0), y: num(n.y, -1e6, 1e6, 0), params };
     if (isNum(n.w) && n.w >= 100 && n.w <= 2000) o.w = n.w;

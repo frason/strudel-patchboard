@@ -3,6 +3,7 @@
 // which is how highlighting, hover and "who made this event" work without any second representation of the sound.
 import { parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank } from './modules.js';
 import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
+import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
 import { takeToPattern } from './takecode.js';
 import { nodeById, wiresInto, wiresFrom, singleNoteSource, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
@@ -469,6 +470,19 @@ function compileBoard(g) {
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence. Each hit plays whichever sound sits at that point of the cycle.' }), ...trig, S(')', m)]);
         if (p.fit === 'on') calls.push([S('.fit()', { ...m, role: 'knob', key: 'fit', note: 'fit() stretches the sample so it lasts exactly as long as its step: a loop then fills the whole cycle.' })]);
         calls.push(...paramCalls(n, depth, ['name']));
+        return chain(base, calls, depth, inline);
+      }
+      case 'samplesource': {   // the code holds only the generated sound name, never an address: the address lives in the module, and the player only has the sound once it was allowed and loaded
+        const spec = String(p.src || '').trim();
+        if (!spec) return silent(n, 'GitHub file (none set)');
+        const ps = parseSampleSpec(spec);
+        if (!ps.ok) { issues.push({ node: n.id, msg: `Sample Source: ${ps.why}.` }); return silent(n, 'a valid GitHub file'); }
+        const trig = input(n, 'in', depth, true);
+        if (!trig && wiresInto(g, n.id, 'in').length) return silent(n, 'rhythm');
+        const sname = sampleNameSync(spec), calls = [];
+        const base = [S('s(', { ...m, role: 'fn', note: `s("${sname.slice(0, 14)}…") plays the file ${ps.canonical}. The long name is made from the address; the file only plays here once it has been allowed and downloaded in this module.` }), S(q(sname), { ...m, role: 'mini' }), S(')', m)];
+        if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence.' }), ...trig, S(')', m)]);
+        calls.push(...paramCalls(n, depth, ['src']));
         return chain(base, calls, depth, inline);
       }
       case 'fast': case 'slow': case 'ply': case 'late': case 'clip': case 'degrade': case 'transpose': {

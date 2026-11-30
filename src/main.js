@@ -7,6 +7,8 @@ import { createStore, storage } from './store.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
+import { sourceManager, ensurePlaceholders } from './sampleengine.js';
+import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { createViews } from './views.js';
 import { icon } from './icons.js';
 import { presetCells } from './chords.js';
@@ -402,7 +404,7 @@ function openChoice(c, rect) {
   a.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${Math.max(4, rect.right - rect.left)}px;height:${rect.bottom - rect.top}px;pointer-events:none`;
   document.body.append(a); choiceAnchor = a;
   if (c.kind === 'instrument') openSoundPicker({ anchor: a, items: INSTRUMENTS.map((i) => ({ ...i, pitched: true })), cats: INST_CATS, current: c.current, onPick: (id) => c.apply(id) });
-  else if (c.kind === 'sample') openSoundPicker({ anchor: a, items: sampleItems(nodeById(store.graph, c.node)?.params.bank || ''), cats: SAMPLE_CATS, current: c.current, onPick: (id) => c.apply(id) });
+  else if (c.kind === 'sample') openSoundPicker({ anchor: a, items: sampleItems(nodeById(store.graph, c.node)?.params.bank || ''), cats: SAMPLE_CATS, current: c.current, onPick: (id) => c.apply(id), onUrl: (spec) => hooks.sampleToSource(c.node, spec), checkUrl: (spec) => hooks.checkSource(spec) });
   else showPop(a, h('div', { class: 'menu' }, h('div', { class: 'menu-h' }, c.title || 'Choose'),
     c.options.map((o) => h('button', { class: 'menu-item' + (String(o.value) === String(c.current) ? ' on' : ''), onclick: () => { c.apply(o.value); closePop(); } }, o.label))));
 }
@@ -666,6 +668,26 @@ const hooks = {
   },
   setNodeWidth(id, w) {
     store.update((g) => { const n = nodeById(g, id); if (w) n.w = w; else delete n.w; }, { coalesce: 'resize:' + id });
+  },
+  // Sample Source: consent and downloads (the manager in src/samplesource.js decides; nothing downloads until the person adds or allows a file)
+  sourceStatus(spec) { return sourceManager().status(spec); },
+  allowSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().request(spec, { origin: 'own' }); },
+  confirmSource(id) { this.allowSource(id); },
+  declineSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().decline(spec); },
+  // the "+ URL" page of the Sample's sound list asks for the file first: the person pressed Add, so it downloads and is checked now, and the Sample only changes once it is ready
+  checkSource(spec) { return sourceManager().request(spec, { origin: 'own' }); },
+  // the Sample's sound list has an "add a GitHub address" page: the Sample becomes a Sample Source in place (same spot, same cables, same settings), and the file downloads because the person just added it
+  sampleToSource(id, spec) {
+    const p = parseSampleSpec(spec);
+    if (!p.ok) { toast('Not a usable address: ' + p.why + '.', [], 5000); return; }
+    let changed = false;
+    store.update((g) => {
+      const n = nodeById(g, id);
+      if (!n || n.type !== 'sample') return;
+      const keep = {}; for (const k of ['speed', 'attack', 'decay', 'release', 'lpf', 'gain', 'pan', 'begin', 'end']) if (n.params[k] !== undefined) keep[k] = n.params[k];
+      n.type = 'samplesource'; n.params = cleanParams('samplesource', { ...keep, src: p.canonical }); changed = true;
+    }, { label: 'Sample to Sample Source' });
+    if (changed) { sourceManager().request(p.canonical, { origin: 'own' }); toast('This Sample is now a Sample Source. Downloading the file from github.com/' + p.identity + '…', [undoAction], 5000); }
   },
   setNodeRows(id, nr) {
     store.update((g) => { const n = nodeById(g, id); if (nr) n.nr = nr; else delete n.nr; }, { coalesce: 'resize:' + id });
@@ -939,6 +961,20 @@ store.subscribe((g, meta) => {
   afterChange(meta);
   if (meta.removed?.length) meta.removed.forEach((r) => toast(`A cable was removed: ${r.reason}`, [undoAction]));
 });
+
+// Sample Source files: whatever is on the board arrives as "new" (an earlier approval of the exact same commit in this browser loads it; nothing else does), and files the board no longer names are let go
+function syncSources() {
+  const mgr = sourceManager(), want = new Set();
+  for (const n of store.graph.nodes) if (n.type === 'samplesource') { const p = parseSampleSpec(String(n.params.src || '').trim()); if (p.ok) { want.add(p.canonical); mgr.request(p.canonical); } }
+  for (const spec of mgr.specs()) if (!want.has(spec)) mgr.release(spec);
+  ensureSourceSounds(want);
+}
+// every address a module names has a sound entry (a silent placeholder until the real one is loaded), so a file that is not allowed yet never makes the player complain
+function ensureSourceSounds(want) { ensurePlaceholders([...want].map(sampleNameSync).filter(Boolean)); }
+store.subscribe(syncSources);
+syncSources();
+sourceManager().subscribe(() => { board.sync(); syncSourcesNames(); });
+function syncSourcesNames() { const want = new Set(); for (const n of store.graph.nodes) if (n.type === 'samplesource') { const p = parseSampleSpec(String(n.params.src || '').trim()); if (p.ok) want.add(p.canonical); } ensureSourceSounds(want); }
 
 // slider modules move the live value immediately; the re-evaluation that follows keeps the code identical
 function liveSlider() {
@@ -1283,7 +1319,7 @@ exportBtn.addEventListener('click', () => {
       const r = await makeShareFragment(store.graph);
       if (r.error) return toast(r.error, [], 9000);
       const url = location.origin + location.pathname + r.fragment;
-      try { await navigator.clipboard.writeText(url); toast('Link copied. The board is inside the link, nothing is uploaded; sample packs are not included.', [], 6000); }
+      try { await navigator.clipboard.writeText(url); toast('Link copied. The board is inside the link, nothing is uploaded; sample packs and audio files are not included, and a Sample Source asks for permission again.', [], 6000); }
       catch { toast('Could not copy to the clipboard.', [], 5000); }
     } }, 'Copy a share link — the board is inside the link'),
     h('button', { class: 'menu-item', id: 'export-ai', title: 'Copies a short account of how Patchboard works, the list of modules, and this board as Strudel code, ready to paste into an AI chat', onclick: async () => {

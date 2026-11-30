@@ -4,6 +4,7 @@ import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPL
 import { isFav, toggleFav, favCount } from './favorites.js';
 import { getPrefs, onPrefs, setPref } from './prefs.js';
 import { drawPreview } from './previews.js';
+import { parseSampleSpec, specFromUrl } from './samplesource.js';
 import { ROOT_NAMES, CHORD_QUALITIES, EXTENSIONS, chordSymbol, romanName, degreeCount, chordHas, chordSemis, chordNoteNames, PRESETS, presetRoman } from './chords.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS, instrumentOf } from './instruments.js';
 import { buildFmDiagram } from './fmdiagram.js';
@@ -230,7 +231,7 @@ function makeTypeahead({ options, valid, commit, onHover }) {
 // Sound picker (Instrument and Sample): search, category chips, stars, and a hover preview. Rows say what each sound is.
 let soundPop = null;
 let soundHooks = {};
-export function openSoundPicker({ anchor, items, cats, current, onPick }) {
+export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = null, checkUrl = null }) {
   soundPop?.remove();
   soundHooks.warm?.();
   const CAP = 240;   // a bank can hold hundreds of sounds: draw the first ones and ask for a search for the rest
@@ -239,13 +240,51 @@ export function openSoundPicker({ anchor, items, cats, current, onPick }) {
   const chips = h('div', { class: 'ip-chips' });
   const box = h('div', { class: 'ip-grid', role: 'listbox' });
   const foot = h('div', { class: 'ip-foot' });
+  // Sample only: a "+ URL" button opens a second page inside this window: Back, an address box with Add, and a status that follows the check
+  // (address understood, file downloaded and checked). The Sample is only turned into a Sample Source once the file is known to work.
+  let urlPage = null, listPage = null, addUrlBtn = null;
+  const showPage = (urlOn) => { if (!urlPage) return; listPage.style.display = urlOn ? 'none' : ''; urlPage.style.display = urlOn ? '' : 'none'; if (urlOn) urlPage.querySelector('.ip-url').focus(); else search.focus(); };
+  if (onUrl) {
+    const back = h('button', { class: 'btn', type: 'button', 'aria-label': 'Back to the sound list' }, '← Back');
+    const field = h('input', { class: 'txt ip-url', type: 'text', spellcheck: 'false', placeholder: 'github.com/OWNER/REPO/blob/COMMIT/file.wav', 'aria-label': 'GitHub address of a .wav file' });
+    const addBtn = h('button', { class: 'btn', type: 'button', title: 'Download that one file from GitHub and check it' }, 'Add');
+    const status = h('div', { class: 'ip-urlstatus', role: 'status', 'aria-live': 'polite' });
+    const say = (lines) => status.replaceChildren(...lines.map(([text, cls]) => h('div', { class: 'ip-urlstep ' + cls }, text)));
+    let busy = false;
+    const add = async () => {
+      if (busy) return;
+      const r = specFromUrl(field.value);
+      if (!r.ok) { say([['✗ Not usable: ' + r.why + '.', 'bad']]); return; }
+      const ps = parseSampleSpec(r.spec), steps = [['✓ Address understood: github.com/' + ps.identity + ' · ' + (ps.pinned ? 'a fixed commit' : 'a branch or tag, so the file can change later'), 'ok']];
+      busy = true; addBtn.disabled = true;
+      say([...steps, ['… Downloading the file and checking it (a .wav of at most 5 MB and 60 seconds)', 'wait']]);
+      let res;
+      try { res = await checkUrl(r.spec); } catch (e) { res = { state: 'error', why: String((e && e.message) || e) }; }
+      busy = false; addBtn.disabled = false;
+      if (res.state !== 'ready') { say([...steps, ['✗ ' + (res.why || 'The file could not be used.'), 'bad']]); return; }
+      say([...steps, ['✓ File downloaded and checked: ' + Math.max(1, Math.round((res.bytes || 0) / 1024)) + ' KB', 'ok'], ['✓ Turning this Sample into a Sample Source…', 'ok']]);
+      onUrl(r.spec); close();
+    };
+    back.addEventListener('click', () => showPage(false));
+    addBtn.addEventListener('click', add);
+    field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); add(); } else if (e.key === 'Escape') showPage(false); });
+    field.addEventListener('input', () => status.replaceChildren());
+    urlPage = h('div', { class: 'ip-urlpage', style: 'display:none' },
+      h('div', { class: 'ip-top' }, back, h('div', { class: 'ip-urltitle' }, 'Add a sound from a GitHub URL')),
+      h('div', { class: 'ip-urlline' }, field, addBtn),
+      h('div', { class: 'ip-urlhelp' }, 'Paste a link to one .wav file on GitHub: a page link or a raw link. Up to 5 MB and 60 seconds. Pressing Add downloads only that file, from GitHub, and checks it before anything on your board changes.'),
+      status);
+    addUrlBtn = h('button', { class: 'btn ip-addurl', type: 'button', title: 'Add a sound from a GitHub address' }, '+ URL');
+    addUrlBtn.addEventListener('click', () => showPage(true));
+  }
   const r = anchor.getBoundingClientRect();
   const width = Math.min(740, window.innerWidth - 16);
   const top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 560));
   const viewBtn = (v, label, title) => h('button', { class: 'ip-view', type: 'button', title, 'aria-label': title, 'aria-pressed': String(getPrefs().soundView === v), onclick: () => { setPref('soundView', v); viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === getPrefs().soundView))); render(); search.focus(); }, 'data-v': v }, label);
   const viewBtns = [viewBtn('cards', '▦', 'Show as cards'), viewBtn('list', '☰', 'Show as a list')];
   const closeBtn = h('button', { class: 'btn ip-close', type: 'button', 'aria-label': 'Close the sound list' }, 'Close');   // a keyboard can press Esc; a phone cannot
-  const pop = h('div', { class: 'ip-pop wide', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px;top:${top}px;width:${width}px;max-height:calc(100vh - ${top}px - 12px)` }, h('div', { class: 'ip-top' }, search, h('div', { class: 'ip-views', role: 'group', 'aria-label': 'Layout' }, viewBtns), closeBtn), chips, box, foot);
+  const pop = h('div', { class: 'ip-pop wide', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px;top:${top}px;width:${width}px;max-height:calc(100vh - ${top}px - 12px)` }, h('div', { class: 'ip-top' }, search, h('div', { class: 'ip-views', role: 'group', 'aria-label': 'Layout' }, viewBtns), ...(addUrlBtn ? [addUrlBtn] : []), closeBtn), chips, box, foot);
+  if (urlPage) { listPage = h('div', { class: 'ip-listpage' }); while (pop.firstChild) listPage.append(pop.firstChild); pop.append(listPage, urlPage); }
   closeBtn.addEventListener('click', () => close());
   const close = () => { clearTimeout(timer); pop.remove(); soundPop = null; document.removeEventListener('pointerdown', away, true); };
   const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
@@ -1371,7 +1410,8 @@ export function createBoard(root, store, hooks) {
             e.preventDefault();
             const cur = store.graph.nodes.find((x) => x.id === node.id)?.params;
             openSoundPicker({ anchor: card, items: sampleItems(cur?.bank || ''), cats: SAMPLE_CATS, current: soundNames(cur?.name)[0] || '',
-              onPick: (id) => { const t = String(cur?.name || '').trim(); hooks.setParam(node.id, 'name', !t || /^[\w:]+$/.test(t) ? id : t + ' ' + id); } });
+              onPick: (id) => { const t = String(cur?.name || '').trim(); hooks.setParam(node.id, 'name', !t || /^[\w:]+$/.test(t) ? id : t + ' ' + id); },
+              onUrl: (spec) => hooks.sampleToSource(node.id, spec), checkUrl: (spec) => hooks.checkSource(spec) });
           });
           ctl.sampleCard = card;
           ctl.toDrums = h('button', { class: 'btn sm to-drums', type: 'button', hidden: true, title: 'This pattern uses several different sounds: turn the module into a Drum Machine with one row per sound' }, '→ Drum Machine');
@@ -1405,6 +1445,14 @@ export function createBoard(root, store, hooks) {
       ctl.convert.addEventListener('pointerdown', (e) => e.stopPropagation());
       ctl.convert.addEventListener('click', () => hooks.convertSeq(node.id));
       body.append(h('div', { class: 'convert-row' }, ctl.convert));
+    }
+    if (node.type === 'samplesource' && ctl.inputs.src && !isCol(node)) {   // the consent and download state sits right under the address
+      const field = ctl.inputs.src.closest('.field') || ctl.inputs.src;
+      ctl.inputs.src.placeholder = 'github:OWNER/REPO@REF/PATH/file.wav';
+      ctl.inputs.src.addEventListener('change', () => hooks.confirmSource(node.id));   // typing the address and leaving the box is the person adding it: that is what allows it, not each keystroke
+      ctl.inputs.src.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ctl.inputs.src.blur(); } });
+      ctl.srcStatus = h('div', { class: 'srcstat', role: 'status' });
+      field.after(ctl.srcStatus);
     }
     if (node.type === 'sample' && ctl.soundField && ctl.inputs.bank) ctl.soundField.prepend(ctl.inputs.bank.closest('.field'));   // the bank decides which sounds exist, so it comes first, above the sound
     // order for a sound maker: the sound first, then the envelope, then (for a synth wave only) the wave buttons, then the knobs
@@ -1896,12 +1944,35 @@ export function createBoard(root, store, hooks) {
     return [n.type, n.params.steps, n.nr || '', n.params.n, n.params.tracks?.length, k ? (SCALES[k.scale] || []).length : 0, xs, isCol(n) ? 1 : 0, n.params.cells || n.params.tracks ? beatsNow() : '', n.params.envop || ''].join('|');   // a sequencer is redrawn when the beats per cycle change
   };
 
+  // Sample Source: what this module's file is doing (nothing downloads until Allow), and the buttons for it
+  function renderSourceStatus(v, node) {
+    const el = v.ctl.srcStatus;
+    if (!el) return;
+    const spec = String(node.params.src || '').trim(), ps = spec ? parseSampleSpec(spec) : null;
+    const line = (text, cls = '') => h('div', { class: 'srcline ' + cls }, text), btn = (label, title, fn) => { const b = h('button', { class: 'btn sm', type: 'button', title, onclick: fn }, label); b.addEventListener('pointerdown', (e) => e.stopPropagation()); return b; };
+    const kids = [];
+    if (!spec) kids.push(line('Paste the address of a .wav file on GitHub. Nothing downloads until you allow it.'));
+    else if (!ps.ok) kids.push(line('Not a usable address: ' + ps.why + '.', 'bad'));
+    else {
+      const st = hooks.sourceStatus(spec), what = `github.com/${ps.identity}`, ver = ps.pinned ? 'fixed commit' : 'branch or tag: this file can change later';
+      if (st.state === 'loading') kids.push(line('Downloading from ' + what + '…'));
+      else if (st.state === 'ready') kids.push(line(`Ready · ${(st.bytes / 1024).toFixed(0)} KB · ${ver}`, 'ok'), btn('Remove', 'Forget this file and its permission', () => hooks.declineSource(node.id)));
+      else if (st.state === 'declined') kids.push(line('Not allowed.', 'bad'), btn('Allow', 'Download this one file from ' + what, () => hooks.allowSource(node.id)));
+      else if (st.state === 'error') kids.push(line(st.why, 'bad'), btn('Try again', 'Download it again', () => hooks.allowSource(node.id)));
+      else kids.push(line(`Not downloaded. Allow ${what}? (${ver})`), btn('Allow', 'Download this one file from ' + what + '. GitHub sees the request; nothing else is sent.', () => hooks.allowSource(node.id)));
+    }
+    const sig = kids.map((k) => k.textContent).join('|');
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig; el.replaceChildren(...kids);
+  }
+
   function syncNode(v, node) {
     v.ctl.node = node;
     const def = MODULES[node.type];
     v.el.style.transform = `translate(${node.x}px,${node.y}px)`;
     v.el.classList.toggle('collapsed', isCol(node));
     v.el.classList.toggle('muted', !!node.muted);
+    if (node.type === 'samplesource') renderSourceStatus(v, node);
     v.el.style.minWidth = node.w ? node.w + 'px' : '';   // the saved width is a minimum: more steps still widen the module
     const mb = v.el.querySelector('.n-mute');
     if (mb) mb.classList.toggle('on', !!node.muted);

@@ -244,6 +244,23 @@ export const MODULES = {
       { key: 'end', label: 'end at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the sample it stops: 1 is the very end', fold: true },
     ],
   },
+  samplesource: {
+    title: 'Sample Source', cat: 'source', out: 'sound', data: { envelope: true },
+    blurb: 'Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code written for it holds only a generated sound name, so copying the code alone will not play the file elsewhere: the address lives in this module. You are responsible for the licence of any recording you use.',
+    inputs: [{ id: 'in', type: 'trigger', label: 'rhythm', required: false }],
+    params: [
+      { key: 'src', label: 'GitHub file', kind: 'text', def: '', tip: 'github:OWNER/REPO@REF/PATH/file.wav' },
+      { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
+      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0.001, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in', fold: true },
+      { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0.05, call: 'decay', unit: 's', tip: 'how long the sound takes to die away', fold: true },
+      { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0.01, call: 'release', unit: 's', tip: 'seconds to fade out', fold: true },
+      { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
+      { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
+      { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
+      { key: 'begin', label: 'start at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'begin', tip: 'where in the file it starts, as a fraction of the file: 0 is the very start, 0.5 halfway', fold: true },
+      { key: 'end', label: 'end at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the file it stops, as a fraction of the file: 1 is the very end', fold: true },
+    ],
+  },
 
   // ---------- transformers (keep the type of what comes in) ----------
   fast: {
@@ -1078,7 +1095,7 @@ export const slotWidth = (n) => (n <= 1 ? 20 : n * 14 + (n - 1) * 2);
 
 // What the speaker / power button on a module does: 'silence' mutes a source, 'bypass' lets the sound through untouched.
 export const MUTE_KIND = Object.fromEntries([
-  ...['melody', 'notetext', 'rhythm', 'hitpattern', 'chords', 'drums', 'synth', 'sample', 'randnotes', 'randrhythm', 'codesource', 'take'].map((t) => [t, 'silence']),
+  ...['melody', 'notetext', 'rhythm', 'hitpattern', 'chords', 'drums', 'synth', 'sample', 'samplesource', 'randnotes', 'randrhythm', 'codesource', 'take'].map((t) => [t, 'silence']),
   ...['fast', 'slow', 'rev', 'transpose', 'ply', 'late', 'swing', 'clip', 'degrade', 'euclid', 'every', 'arp', 'filter', 'delay', 'reverb', 'distortion', 'acid', 'vibrato', 'pulsewidth', 'vowel', 'djf', 'lofi', 'pitchenv', 'fm', 'pan', 'tremolo', 'phaser', 'compressor', 'orbit', 'fx', 'shuffle', 'sometimes', 'code', 'harmonics', 'notefilter', 'mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].map((t) => [t, 'bypass']),
 ]);
 

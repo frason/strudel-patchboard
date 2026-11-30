@@ -1185,3 +1185,20 @@ html, body { overscroll-behavior: none; }
 .node[data-type=melody] .seq-grid .key-label.oct-root { color: #b9c4d0; font-weight: 700; }
 .node[data-type=melody] .seq-grid .key-label.oct-odd { background: linear-gradient(90deg, transparent, #151c23); border-radius: 3px; }
 .node[data-type=melody] .seq-main { align-items: flex-start; }   /* the grid sets its own height; the side map follows it (stretching made each depend on the other) */
+
+/* Sample Source: the consent and download line under the address box */
+.srcstat { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; font-size: 11px; color: var(--dim); }
+.srcstat .srcline.ok { color: #78d68b; }
+.srcstat .srcline.bad { color: #ffb347; }
+
+/* the Sample sound list: "+ URL" opens a page to add a GitHub address */
+.ip-listpage { display: contents; }
+.ip-addurl { margin-right: 6px; white-space: nowrap; }
+.ip-urlpage { display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 8px; }
+.ip-urlpage .ip-top { display: flex; align-items: center; gap: 10px; }
+.ip-urltitle { font-weight: 600; font-size: 15px; }
+.ip-urlline { display: flex; gap: 8px; align-items: center; }
+.ip-urlline .ip-url { flex: 1; min-width: 0; }
+.ip-urlhelp { font-size: 12px; color: var(--dim); line-height: 1.45; }
+.ip-urlstatus { display: flex; flex-direction: column; gap: 4px; min-height: 40px; font-size: 13px; }
+.ip-urlstep.ok { color: #78d68b; } .ip-urlstep.bad { color: #ffb347; } .ip-urlstep.wait { color: var(--dim); }
