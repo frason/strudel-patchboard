@@ -998,11 +998,12 @@ export function createBoard(root, store, hooks) {
       let e = wireEls.get(w.id);
       if (!e) {
         const grp = svg('g', { class: 'wire' });
-        const hit = svg('path', { class: 'cable-hit' });
+        const hit = svg('path', { class: 'cable-hit', tabindex: '0', role: 'button' });   // reachable with Tab: Enter or Space selects it, which shows its plus and delete buttons
         const cab = svg('path', { class: 'cable' });
         hit.addEventListener('dblclick', () => hooks.removeWire(w.id));
         hit.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); selectWire(w.id); });
         hit.addEventListener('pointerenter', () => hooks.hoverWire?.(w.id));
+        hit.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); selectWire(w.id); wireEls.get(w.id)?.add.focus(); } else if (ev.key === 'Escape' && selectedWire === w.id) { selectedWire = null; drawCables(); } });
         const lab = svg('g', { class: 'wlabel' });
         const lr = svg('rect', { height: 14, rx: 7, y: -7 });
         const lt = svg('text', { 'text-anchor': 'middle', y: 3.5 });
@@ -1011,15 +1012,19 @@ export function createBoard(root, store, hooks) {
         const del = svg('g', { class: 'wdel', role: 'button', 'aria-label': 'Delete this connection' });
         del.append(svg('title', {}), svg('circle', { r: 13 }), svg('path', { d: 'M-4.5 -4.5L4.5 4.5M4.5 -4.5L-4.5 4.5' }));
         del.firstChild.textContent = 'Delete this connection';
+        del.setAttribute('tabindex', '0');
+        del.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); del.dispatchEvent(new MouseEvent('click', { bubbles: true })); } else if (ev.key === 'Escape') { ev.stopPropagation(); selectedWire = null; drawCables(); wireEls.get(w.id)?.hit.focus(); } });
         del.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
         del.addEventListener('click', (ev) => { ev.stopPropagation(); selectedWire = null; hooks.removeWire(w.id); });
         // the plus button beside it: opens the list of modules that may go into this cable (only ones that fit are listed)
         const add = svg('g', { class: 'wadd', role: 'button', 'aria-label': 'Add a module into this connection' });
         add.append(svg('title', {}), svg('circle', { r: 13 }), svg('path', { d: 'M-5 0H5M0 -5V5' }));
         add.firstChild.textContent = 'Add a module into this connection';
+        add.setAttribute('tabindex', '0');
+        add.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); add.dispatchEvent(new MouseEvent('click', { bubbles: true })); } else if (ev.key === 'Escape') { ev.stopPropagation(); selectedWire = null; drawCables(); wireEls.get(w.id)?.hit.focus(); } });
         add.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
         add.addEventListener('click', (ev) => { ev.stopPropagation(); hooks.openWireInsert?.(w.id, add); });
-        grp.append(cab, hit, lab, del, add);
+        grp.append(cab, hit, lab, add, del);   // plus first, then delete: the Tab order
         cableLayer.append(grp);
         e = { grp, cab, hit, lab, lr, lt, del, add };
         wireEls.set(w.id, e);
@@ -1029,7 +1034,8 @@ export function createBoard(root, store, hooks) {
       e.grp.dataset.type = outType(g, w.from.node) || 'sound';
       const label = w.to.port.startsWith('p:') ? 'number → ' + w.to.port.slice(2) : e.grp.dataset.type;
       if (e.lt.textContent !== label) { e.lt.textContent = label; e.lr.setAttribute('width', label.length * 5.6 + 12); e.lr.setAttribute('x', -(label.length * 5.6 + 12) / 2); }
-      try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x + 17},${pt.y})`); e.add.setAttribute('transform', `translate(${pt.x - 17},${pt.y})`); } catch { /* not laid out yet */ }
+      try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.add.setAttribute('transform', `translate(${pt.x},${pt.y})`); } catch { /* not laid out yet */ }
+      { const fa = nodeById(g, w.from.node), ta = nodeById(g, w.to.node); e.hit.setAttribute('aria-label', `Connection from ${MODULES[fa?.type]?.title || 'a module'} to ${MODULES[ta?.type]?.title || 'a module'}${w.to.port.startsWith('p:') ? ' (number for ' + w.to.port.slice(2) + ')' : ''}. Enter shows its add and delete buttons.`); }
       e.grp.classList.toggle('selwire', w.id === selectedWire);
     }
     for (const [id, e] of wireEls) if (!seen.has(id)) { e.grp.remove(); wireEls.delete(id); }
@@ -2429,11 +2435,15 @@ export function buildPalette(root, hooks, getGraph) {
     // a section heading opens and closes its section (remembered); a search opens every section that has a match
     const head = h('button', { type: 'button', class: 'pal-h', 'aria-expanded': shut.has(cat) ? 'false' : 'true' }, title);
     const sec = h('div', { class: 'pal-sec' + (shut.has(cat) ? ' shut' : '') }, head);
-    head.addEventListener('click', () => {
+    const flip = () => {
       const now = sec.classList.toggle('shut'); head.setAttribute('aria-expanded', now ? 'false' : 'true');
       now ? shut.add(cat) : shut.delete(cat);
       try { localStorage.setItem('pb.palShut', JSON.stringify([...shut])); } catch { /* private mode */ }
-    });
+    };
+    head.addEventListener('click', flip);
+    head.tabIndex = 0;   // Safari skips plain buttons when Tab is pressed unless told otherwise
+    head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); flip(); } });   // Space would otherwise start the music
+    head.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
     secs.push(sec);
     // the Write modules are shown in small groups (melody, rhythm, harmony); every other section keeps the module order
     const grouped = PALETTE_GROUPS[cat], order = [];

@@ -31,7 +31,10 @@ button { font: inherit; color: inherit; }
 .palette { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 8px 24px; user-select: none; }
 .pal-title { font-weight: 600; margin: 4px 4px 8px; }
 .pal-search { width: 100%; box-sizing: border-box; margin: 0 0 4px; }
-.pal-h { display: block; width: calc(100% - 8px); padding: 0; text-align: left; background: none; border: 0; cursor: pointer; font: inherit; font-size: 11px; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; margin: 12px 4px 4px; }
+.pal-h { display: flex; align-items: center; justify-content: space-between; width: 100%; box-sizing: border-box; padding: 7px 10px; margin: 10px 0 4px; text-align: left; background: #232c36; border: 1px solid #3a4756; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--fg, #e6ebf0); text-transform: uppercase; letter-spacing: .07em; }
+.pal-h:hover { background: #2c3744; border-color: #5a6c7e; }
+.pal-h:focus-visible { outline: 2px solid #78b4ff; outline-offset: 1px; }
+.pal-h::after { content: '▾'; font-size: 14px; color: #9fb0c0; }
 .pal-sub { color: #6f8290; font-size: 10px; letter-spacing: .06em; margin: 8px 6px 2px; padding-left: 2px; border-left: 2px solid #3a4756; text-transform: uppercase; }
 .pal-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin: 2px 0; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); cursor: grab; touch-action: none; }
 .pal-item:hover { border-color: #4a5a6a; }
@@ -743,7 +746,9 @@ html, body { overscroll-behavior: none; }
 .wdel, .wadd { display: none; cursor: pointer; pointer-events: all; }
 .wire.selwire .wdel, .wire.selwire .wadd { display: block; }
 .wire.selwire .wlabel { display: none; }
-.wdel circle, .wdel path, .wadd circle, .wadd path { transform: scale(var(--wk, 1)); }
+/* the delete and plus buttons sit either side of the middle of the cable; the side shift grows with the button size (--wk, when zoomed out) so they never touch */
+.wdel circle, .wdel path { transform: translateX(calc(var(--wk, 1) * var(--gap, 22) * 1px)) scale(var(--wk, 1)); }
+.wadd circle, .wadd path { transform: translateX(calc(var(--wk, 1) * var(--gap, 22) * -1px)) scale(var(--wk, 1)); }
 .wadd circle { fill: #2a2f36; stroke: var(--t, #888); stroke-width: 2; }
 .wadd path { stroke: #e6ebf0; stroke-width: 2; stroke-linecap: round; fill: none; }
 .wadd:hover circle { fill: #3a8f5a; stroke: #3a8f5a; }
@@ -752,10 +757,15 @@ html, body { overscroll-behavior: none; }
 .wins-list button { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; }
 .wins-list button:hover, .wins-list button:focus-visible { background: #2a3440; }
 .wins-list small { display: block; opacity: .65; }
+.wins-list.nodesc small { display: none; }
+.wins-list .wdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: baseline; background: var(--cat, #6b7886); box-shadow: inset 0 0 0 2px rgba(0,0,0,.3); }
+.wins-list .wdot.cat-sequencer { --cat: var(--accent); } .wins-list .wdot.cat-source { --cat: #78d68b; } .wins-list .wdot.cat-transform { --cat: #b48cf2; } .wins-list .wdot.cat-combine { --cat: #8fa0b3; }
+.wins-list .wdot.cat-effect { --cat: #ef8f5b; } .wins-list .wdot.cat-number { --cat: #4cc3f0; } .wins-list .wdot.cat-output { --cat: #e6ebf0; } .wins-list .wdot.cat-view { --cat: #7aa2ff; }
+.wins-opts { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 0 0 6px; }
 .wdel circle { fill: #2a2f36; stroke: var(--t, #888); stroke-width: 2; }
 .wdel path { stroke: #e6ebf0; stroke-width: 2; stroke-linecap: round; fill: none; }
 .wdel:hover circle { fill: #ef5b5b; stroke: #ef5b5b; }
-@media (pointer: coarse) { .wdel circle, .wadd circle { r: 18; } .wadd path { transform: scale(calc(var(--wk, 1) * 1.3)); } .wdel path { transform: scale(calc(var(--wk, 1) * 1.3)); } }
+@media (pointer: coarse) { .wdel, .wadd { --gap: 30; } .wdel circle, .wadd circle { r: 18; } .wdel path { transform: translateX(calc(var(--wk, 1) * 30px)) scale(calc(var(--wk, 1) * 1.3)); } .wadd path { transform: translateX(calc(var(--wk, 1) * -30px)) scale(calc(var(--wk, 1) * 1.3)); } }
 
 @media (max-width: 900px) { .learn-banner { max-height: 38vh; overflow-y: auto; flex: none; } }
 .brand { cursor: pointer; }
@@ -1144,7 +1154,12 @@ html, body { overscroll-behavior: none; }
 .xr-fine { opacity: .85; margin-top: 6px; }
 @media (max-width: 760px) { .xray { right: 12px; left: 12px; width: auto; bottom: 70px; } }
 
-.pal-h::before { content: '▾ '; }
-.pal-sec.shut > .pal-h::before { content: '▸ '; }
+.pal-sec.shut > .pal-h::after { content: '▸'; }
+.pal-sec.shut > .pal-h { background: #1b222a; }
 .pal-sec.shut:not(.searching) > :not(.pal-h) { display: none; }
 .pal-item[hidden], .pal-sub[hidden], .pal-sec[hidden] { display: none !important; }
+
+/* cables and their buttons can be reached with Tab: show where the focus is (the plain outline would be drawn around the whole invisible wide hit path) */
+.cable-hit:focus, .wdel:focus, .wadd:focus { outline: none; }
+.wire:has(.cable-hit:focus-visible) .cable { stroke: #78b4ff; stroke-width: 4; }
+.wdel:focus-visible circle, .wadd:focus-visible circle { stroke: #fff; stroke-width: 3; }

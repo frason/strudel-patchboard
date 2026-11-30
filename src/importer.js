@@ -473,9 +473,15 @@ export function importStrudel(code, { sounds = null } = {}) {
       const gone = new Set(nodes.slice(n0).map((x) => x.id));
       nodes.length = n0; wires.length = w0;
       for (const [k, v] of [...keys]) if (gone.has(v.id)) keys.delete(k);
+      // Strudel's own ._pianoroll() / ._scope() ... draw inside strudel.cc's editor and do not exist in the browser player (calling one stops the piece with "_pianoroll is not a function"):
+      // they come out of the text and become the board's view modules after the code, as they do for a pattern that is made of modules
+      const vizSeen = [];
+      for (let prev = null; prev !== text;) { prev = text; text = text.replace(/\.\s*(_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope))\(\s*\)/, (m, v) => { vizSeen.push(v); return ''; }); }
       const cn = add('codesource', { code: text.slice(0, 4000) }, stmt);
-      report.notes.push(`line ${expr.loc.start.line}: ${e.message}, so this pattern is kept as written in a Strudel Code (pattern) module.`);
-      return { head: cn, sources: [cn], meta: { orbit: null, duck: null, analyze: null }, extra: [] };
+      let tail = cn;
+      for (const v of vizSeen) { const kind = v.includes('scope') ? 'scope' : v.includes('punchcard') ? 'punchcard' : v.includes('spiral') ? 'spiral' : v.includes('pitchwheel') ? 'pitchwheel' : 'pianoroll'; const vn = add(kind, kind === 'scope' ? { style: 'wave' } : {}, stmt); wire(tail, vn, 'in'); tail = vn; }
+      report.notes.push(`line ${expr.loc.start.line}: ${e.message}, so this pattern is kept as written in a Strudel Code (pattern) module.${vizSeen.length ? ' Its drawing call (' + vizSeen.join(', ') + ') became a view module, because drawing calls do not run in the browser player.' : ''}`);
+      return { head: tail, sources: [cn], meta: { orbit: null, duck: null, analyze: null }, extra: [] };
     }
   }
 

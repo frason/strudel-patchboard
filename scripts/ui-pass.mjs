@@ -23,6 +23,24 @@ await js(`document.querySelector('[data-open="steps-vs-pace"]').click()`); await
 const code = await js(`document.getElementById('code-host').innerText`);
 check('opening "Steps vs steady pace" shows the clap rhythm and the melody in the code', /s\("cp"\)/.test(code) && /note\("c3 e3 g3 e3/.test(code) && !/rim/.test(code), code.slice(0, 200));
 check('the board has 10+ modules after opening it', (await js(`document.querySelectorAll('.node').length`)) >= 10);
+// keyboard: the module list headings and a cable's plus and delete buttons can be reached and used without a mouse (Chrome, desktop width only)
+if (!PHONE) {
+  const key = async (k, code, vk, text) => { for (const type of ['rawKeyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type: type === 'rawKeyDown' && text ? 'keyDown' : type, key: k, code, windowsVirtualKeyCode: vk, text: type === 'keyUp' ? undefined : text }); await sleep(120); };
+  await js(`document.querySelector('.pal-search').focus()`); await key('Tab', 'Tab', 9);
+  const was = await js(`document.activeElement.getAttribute('aria-expanded')`); await key('Enter', 'Enter', 13, '\r');
+  check('keyboard: Tab reaches a module-list heading and Enter opens or closes it', was !== null && (await js(`document.activeElement.getAttribute('aria-expanded')`)) !== was);
+  await key(' ', 'Space', 32, ' ');
+  check('keyboard: Space on that heading folds it back and does not start the music', (await js(`document.activeElement.getAttribute('aria-expanded')`)) === was && !/playing/.test(await js(`document.getElementById('status')?.innerText || ''`)));
+  const gap = JSON.parse(await js(`(() => { const g = document.querySelector('.wire'); g.classList.add('selwire'); const a = g.querySelector('.wdel circle').getBoundingClientRect(), b = g.querySelector('.wadd circle').getBoundingClientRect(); g.classList.remove('selwire'); return JSON.stringify({ gap: Math.max(a.left - b.right, b.left - a.right) }); })()`));
+  check('the plus and delete buttons on a cable do not touch', gap.gap > 4, JSON.stringify(gap));
+  const wires = await js(`document.querySelectorAll('.wire').length`);
+  await js(`document.querySelector('.wire .cable-hit').focus()`); await key('Enter', 'Enter', 13, '\r');
+  check('keyboard: Enter on a cable moves the focus to its plus button', /Add a module/.test(await js(`document.activeElement.getAttribute('aria-label') || ''`)));
+  await key('Tab', 'Tab', 9);
+  check('keyboard: the next Tab reaches the delete button', /Delete this connection/.test(await js(`document.activeElement.getAttribute('aria-label') || ''`)));
+  await key('Enter', 'Enter', 13, '\r');
+  check('keyboard: Enter on the delete button removes the cable', (await js(`document.querySelectorAll('.wire').length`)) === wires - 1, String(wires));
+}
 const errs = JSON.parse(await js(`JSON.stringify(window.__errs)`));
 check('no uncaught errors on the page', errs.length === 0, JSON.stringify(errs.slice(0, 3)));
 stopAll(); process.exit(fails ? 1 : 0);

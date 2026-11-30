@@ -496,12 +496,17 @@ const hooks = {
       for (const [cat, title] of CATEGORIES) {
         const here = fits.filter(([t, d]) => d.cat === cat && (!f || (d.title + ' ' + t).toLowerCase().includes(f)));
         if (!here.length) continue;
-        rows.push(h('div', { class: 'pal-sub' }, title), ...here.map(([t, d]) => h('button', { type: 'button', dataset: { type: t }, onclick: () => { closePop(); hooks.insertOnWire(wireId, { type: t }, cx, cy); } }, d.title, d.blurb ? h('small', {}, d.blurb) : null)));
+        rows.push(h('div', { class: 'pal-sub' }, title), ...here.map(([t, d]) => h('button', { type: 'button', dataset: { type: t }, onclick: () => { closePop(); hooks.insertOnWire(wireId, { type: t }, cx, cy); } }, h('span', { class: 'wdot cat-' + d.cat, 'aria-hidden': 'true' }), d.title, d.blurb ? h('small', {}, d.blurb) : null)));
       }
       list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'imp-hint' }, fits.length ? 'No module matches that.' : 'No module can go into this cable.')]));
     };
     q.addEventListener('input', draw); draw();
-    showPop(anchor, h('div', {}, fits.length > 8 ? q : null, list));
+    // descriptions are shown by default; the box hides them and the choice is remembered in this browser
+    let showDesc = true; try { showDesc = localStorage.getItem('pb.insDesc') !== '0'; } catch { /* private mode */ }
+    list.classList.toggle('nodesc', !showDesc);
+    const descBox = h('input', { type: 'checkbox', id: 'wins-desc', checked: showDesc, onchange: () => { list.classList.toggle('nodesc', !descBox.checked); try { localStorage.setItem('pb.insDesc', descBox.checked ? '1' : '0'); } catch { /* private mode */ } } });
+    showPop(anchor, h('div', {}, h('label', { class: 'wins-opts' }, descBox, 'Show descriptions'), fits.length > 8 ? q : null, list));
+    if (!isNarrow()) (fits.length > 8 ? q : list.querySelector('button'))?.focus();   // a keyboard user lands in the list; on a phone the keyboard would cover it
   },
   dropFromPalette(type, cx, cy) {
     const target = cx === undefined ? null : board.insertHighlight;
@@ -1312,7 +1317,7 @@ function reportDialog(r, label, back) {
     still.length ? h('div', { class: 'ai-left' }, h('b', {}, 'Still not right after a rewrite: '), still.join(' ')) : null) : null;
   const body = h('div', {},
     aiBox,
-    h('p', { class: 'imp-sum' }, r.empty ? 'Nothing in this code could be turned into modules.' : `Built ${r.graph.nodes.filter((n) => n.type !== 'output').length} modules from ${rep.done.length} pattern${rep.done.length === 1 ? '' : 's'}.`, rep.skipped.length ? ` ${rep.skipped.length} part${rep.skipped.length === 1 ? '' : 's'} could not be shown as modules:` : ' Everything was converted.'),
+    h('p', { class: 'imp-sum' }, r.empty ? 'Nothing in this code could be turned into modules.' : `Built ${r.graph.nodes.filter((n) => n.type !== 'output').length} modules (plus the Output, ${r.graph.nodes.length} on the board) from ${rep.done.length} pattern${rep.done.length === 1 ? '' : 's'}.`, rep.skipped.length ? ` ${rep.skipped.length} part${rep.skipped.length === 1 ? '' : 's'} could not be shown as modules:` : ' Everything was converted.'),
     list, notes, packRow,
     h('p', { class: 'imp-hint' }, 'Skipped parts are left out, not guessed. Importing replaces the board (Undo brings it back).'),
     h('div', { class: 'modal-btns' }, r.empty ? null : go, copySkipped, h('button', { class: 'btn ghost', onclick: back }, 'Back')));
@@ -1487,6 +1492,7 @@ function openImport() {
     h('div', { class: 'modal-btns' },
       h('button', { class: 'btn', id: 'import-paste-go', onclick: () => importText(area.value, 'pasted code', openImport) }, 'Import this code'),
       h('button', { class: 'btn ghost', id: 'import-choose', onclick: () => fileInput.click() }, 'Choose a file…'),
+      h('button', { class: 'btn ghost', id: 'import-library', title: 'Boards that come with the app, each with a button that runs the read-back check', onclick: () => { closeModal(); openLibrary(); } }, 'Library of boards…'),
       h('button', { class: 'btn ghost', id: 'import-record', title: 'Play a MIDI keyboard (or the computer keyboard) and add what you play to the board', onclick: () => { closeModal(); openRecord(); } }, 'Record notes…'),
       h('button', { class: 'btn ghost', id: 'import-rebuild', title: 'Read the code this board writes and build the board again from it, the way an import would make it now. Useful for a board made by an older import.', onclick: () => { closeModal(); rebuildFromCode(); } }, 'Rebuild this board'),
       h('button', { class: 'btn ghost', onclick: closeModal }, 'Cancel')));
@@ -1692,6 +1698,7 @@ window.addEventListener('keydown', (e) => {
     if (board.tool !== (sel ? 'select' : 'hand')) { board.setTool(sel ? 'select' : 'hand'); toast(sel ? 'Select tool: drag on empty canvas to box-select. H for the hand, or hold Space.' : 'Hand tool: drag the canvas to move it. V to select.', [], 2600); }
     return;
   }
+  if (e.key === ' ' && e.target.closest?.('button, a[href], [role=button], [role=switch], [role=menuitem], summary')) return;   // Space presses the focused button; it does not start the music
   if (e.key === ' ') {
     e.preventDefault();
     if (board.tool === 'select') { if (!e.repeat && !spaceTimer) spaceTimer = setTimeout(() => { spaceTimer = null; board.holdHand(true); }, 220); return; }   // in the Select tool a quick tap still plays; holding Space is the hand

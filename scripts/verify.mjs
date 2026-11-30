@@ -1736,6 +1736,19 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
 }
 
 
+// ---------- a pattern kept as code that ends in a drawing call (found by importing a public example, 2026-11-29): ._pianoroll() does not exist in the browser player and stopped the piece ----------
+{
+  const { importStrudel: imp } = await import('../src/importer.js');
+  const { queryEvents: qe } = await import('../src/snapshot.js');
+  const { onsets: ons } = await import('../src/events.js');
+  const src = 'setcpm(100/4)\n$arp: n("0 1 2 3 2 1").fast(2)\n  .chord("<Am7 Fmaj7 C G>").voicing()\n  .s("triangle").clip(.6).delay(.3).gain(.45)\n  ._pianoroll()\n';
+  const r = imp(src, { sounds: () => true }), code = compile(r.graph).code;
+  const sig = (rec) => ons(rec).map((e) => `${e.at[0]}/${e.at[1]}|${e.dur[0]}/${e.dur[1]}|${Object.keys(e.controls).sort().map((k) => k + '=' + JSON.stringify(e.controls[k])).join(',')}`).sort();
+  const want = sig(await qe(src.replace('._pianoroll()', ''), { from: 0, to: 8 })), got = sig(await qe(code, { from: 0, to: 8 }));
+  check('Drawing call after code kept as written: the call is gone from the code and becomes a Piano Roll module', !/_pianoroll/.test(code) && r.graph.nodes.some((n) => n.type === 'pianoroll') && r.graph.nodes.some((n) => n.type === 'codesource'));
+  check('Drawing call after code kept as written: the board plays the same events as the original without the drawing call', want.length > 0 && want.length === got.length && want.every((x, i) => x === got[i]));
+}
+
 // ---------- Corporeal (Codex's recording-guided study): arrange/cat sections, .late, three $: lines ----------
 {
   const { readFileSync } = await import('node:fs');
