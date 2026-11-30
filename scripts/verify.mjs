@@ -2045,6 +2045,47 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
     { const { importStrudel } = await import('../src/importer.js'); const hintFor = (src) => { const r = importStrudel(src), c = compile(r.graph); return { note: r.report.notes.some((t) => /one note at a time/.test(t)), issue: c.issues.some((i) => /nothing to spread/.test(i.msg)) }; };
       const one = hintFor('$: note("<g3@4 d3@4>").arp("0 [1 2]").s("gm_cello")'), chordY = hintFor('$: note("<[g3,b3,d4]@4 [d3,f#3,a3]@4>").arp("0 [1 2]").s("gm_cello")'), voic = hintFor('$: chord("<C Am7>").voicing().arp("0 1 2 1").s("piano")');
       check('Arpeggiate on a single-note melody gets a hint on import and from the compiler; on a chord line or a voiced Chord Sequencer it does not ' + JSON.stringify([one, chordY, voic]), one.note && one.issue && !chordY.note && !chordY.issue && !voic.note && !voic.issue); }
+    // Sample Source, step 1: the shared parser for github:OWNER/REPO@REF/PATH/FILE.wav (design revision 2, 0013 F1/F3)
+    { const { parseSampleSpec, sampleName, isSampleName } = await import('../src/samplesource.js'), C = 'a'.repeat(40);
+      const good = ['github:owner/repo@main/tone.wav', `github:owner/repo@${C}/sounds/kick.WAV`, 'github:a-b/c_d@v1.2/x/y/z/a/b/c.wav'];
+      const hostile = ['github:allowed/repo@../evil/main/tone.wav', 'github:owner/repo@./tone.wav', 'github:owner/repo@main/../tone.wav', 'github:trusted/..@attacker/repo/main/tone.wav', 'github:../repo@main/tone.wav', 'github:owner/repo@main/%2e%2e/tone.wav',
+        'github:owner/repo@main//tone.wav', 'github:owner/repo@main/tone.wav?x=1', 'github:owner/repo@main/tone.wav#a', 'github:owner/repo@main/' + 'a'.repeat(61) + '.wav', 'github:owner/repo@main/a/b/c/d/e/f/g.wav',
+        'github:owner/repo@main/tоne.wav', 'github:owner/repo@main/tone.wav.', 'github:owner/repo@main/tone.mp3', 'github:owner/repo@main/tone', 'github:owner/repo/main/tone.wav', 'github:owner/repo@a@b/tone.wav',
+        'github:user@evil.com/repo@main/tone.wav', 'github:owner/repo@main/a\\b.wav', 'https://raw.githubusercontent.com/owner/repo/main/tone.wav', 'github:owner/repo', 'github:owner/repo@main', ' github:owner/repo@main/tone.wav', 'github:owner/repo@main/tone.wav ', 'github:owner\u0000/repo@main/tone.wav', 'github:owner/repo@main/' + 'a/'.repeat(5) + 'b.wav' + 'x'.repeat(300), 42, null];
+      const okAll = good.every((x) => parseSampleSpec(x).ok), badOnes = hostile.filter((x) => parseSampleSpec(x).ok);
+      check('Sample Source parser accepts the three valid forms and rejects ' + hostile.length + ' hostile ones' + (badOnes.length ? ' [accepted: ' + badOnes.join(' | ') + ']' : ''), okAll && badOnes.length === 0);
+      const pr = parseSampleSpec(good[1]);
+      check('Sample Source parser builds exactly the address the pieces name, marks a 40-hex ref as pinned and a branch as can-change', pr.url === `https://raw.githubusercontent.com/owner/repo/${C}/sounds/kick.WAV` && pr.pinned && !parseSampleSpec(good[0]).pinned && parseSampleSpec(good[0]).identity === 'owner/repo');
+      check('Sample Source: a pack form (github:user/repo[/branch]) fails the file parser, and a file form fails the pack parser', !parseSampleSpec('github:user/repo').ok && !parseSampleSpec('github:user/repo/main').ok && !(await import('../src/packs.js')).validPack(good[0]));
+      const n1 = await sampleName(good[0]), n2 = await sampleName(good[1]);
+      check('Sample Source names are pbsrc_ plus 64 hex, differ per spec, are stable, and a bad spec has none', isSampleName(n1) && isSampleName(n2) && n1 !== n2 && n1 === await sampleName(good[0]) && (await sampleName('github:x/../y')) === null && !isSampleName('pbsrc_deadbeef')); }
+    // Sample Source, step 2: the WAV header is read and judged before any decoding (0013 F2)
+    { const { wavPreflight } = await import('../src/samplesource.js');
+      const wav = ({ ch = 1, rate = 44100, bits = 16, seconds = 1, format = 1, dataSize = null, extra = 0 } = {}) => { const ba = ch * bits / 8, n = Math.round(seconds * rate) * ba, real = Math.min(n, 4096), b = new Uint8Array(44 + real + extra), dv = new DataView(b.buffer); const w4 = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
+        w4(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w4(8, 'WAVE'); w4(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, format, true); dv.setUint16(22, ch, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * ba, true); dv.setUint16(32, ba, true); dv.setUint16(34, bits, true); w4(36, 'data'); dv.setUint32(40, dataSize ?? n, true); return b; };
+      // a header can claim more audio than the file holds: only the bytes that are there count, and a claim beyond the caps is judged on what is present
+      const r1 = wavPreflight(wav({ seconds: 4096 / 2 / 44100 })), long = wavPreflight(Object.assign(wav({ seconds: 120 }), {})), big = wavPreflight(wav({ ch: 2, rate: 96000, seconds: 59 }));
+      const full = (o) => { const h = wav(o), n = Math.round((o.seconds || 1) * (o.rate || 44100)) * (o.ch || 1) * ((o.bits || 16) / 8); const b = new Uint8Array(44 + Math.min(n, 5 * 1024 * 1024 - 100)); b.set(h.subarray(0, 44)); return b; };
+      const fits = wavPreflight(full({ seconds: 5 })), tooLong = wavPreflight(full({ seconds: 61, rate: 8000, bits: 8 })), tooBig = wavPreflight(full({ ch: 2, rate: 8000, bits: 16, seconds: 59 }));
+      check('WAV preflight: a short mono file passes with its size worked out; a 61 s file, a file too large once decoded, a 3-channel file, a compressed format, a bad header and a truncated header are refused before decoding' + ' ' + JSON.stringify([r1.ok, fits.ok && fits.decodedBytes, tooLong.why, tooBig.why, wavPreflight(wav({ ch: 3 })).why, wavPreflight(wav({ format: 2 })).why, wavPreflight(new Uint8Array(10)).why]),
+        r1.ok && fits.ok && fits.seconds === 5 && !tooLong.ok && /60 seconds|larger/.test(tooLong.why) && !tooBig.ok && !wavPreflight(wav({ ch: 3 })).ok && !wavPreflight(wav({ format: 2 })).ok && !wavPreflight(new Uint8Array(10)).ok && !wavPreflight(new Uint8Array(100)).ok && !wavPreflight(new Uint8Array(6 * 1024 * 1024)).ok);
+      check('WAV preflight: a header that claims a huge data size in a tiny file is judged on the bytes present, not the claim', wavPreflight(wav({ seconds: 0.05, dataSize: 0xffffffff })).ok); }
+    // The Melody Sequencer's side map drew notes the grid and the sound do not have (a note held under an earlier step's length, parts held inside a split step)
+    { const { playedNotes, heldSteps } = await import('../src/modules.js'), E = (n, len = 1, extra = {}) => ({ n, d: null, len, ...extra });
+      const node = (cells) => ({ params: { cells, steps: cells.length } });
+      const held = node([E('c4', 4), E('d3'), E('d3'), E('g3'), E('e3')]);
+      const pn = playedNotes(held, false).map((a) => a.join('+')).join(' ');
+      check('side map: step 1 holds c4 for 4 steps, so the d3 d3 g3 under it are not drawn, and e3 after it is [' + pn + ']', pn === 'c4    e3' && [...heldSteps(held.params.cells, 5, false, true)].join() === '1,2,3');
+      const restLen = node([E(null, 4), E('d3'), E('d3')]);
+      check('side map: a rest with a length is still one step, so the notes after it are drawn (the compiler writes them)', playedNotes(restLen, false).map((a) => a.join('+')).join(' ') === ' d3 d3');
+      const split = node([E(null, 1, { x: 'sub4', sub: [E('c3', 2), E('e3'), E('g3'), E('b3')] })]);
+      check('side map: in a split step a part held over the next part hides that part', playedNotes(split, false)[0].join() === 'c3,g3,b3');
+      const full = node([E('c3'), E('d3'), E('e3')]); full.params.steps = 2;
+      check('side map: steps past the step count are not drawn', playedNotes(full, false).length === 2); }
+    // Melody Sequencer: a module can be dragged taller (rh = pixels per note row); the board file keeps it only for a melody and only inside 10 to 40
+    { const { cleanGraph } = await import('../src/validate.js'), mel = (rh, type = 'melody') => { const n = mn(type, 0, 0, {}); n.rh = rh; const g = { v: 1, nodes: [n], wires: [] }; return cleanGraph(g).graph?.nodes?.[0] ?? cleanGraph(g).nodes?.[0]; };
+      const r = [mel(22)?.rh, mel(22.3)?.rh, mel(9)?.rh, mel(41)?.rh, mel('x')?.rh, mel(22, 'rhythm')?.rh];
+      check('row height rh: kept for a melody inside 10 to 40 (rounded to half pixels), dropped when outside, not a number, or on another module [' + r.join(',') + ']', r[0] === 22 && r[1] === 22.5 && r[2] === undefined && r[3] === undefined && r[4] === undefined && r[5] === undefined); }
     // Melody Sequencer: a new one keeps a steady pace, so going from 4 to 8 to 16 steps lengthens the loop and never speeds the steps up
     { const len = async (steps) => { const g = eg(), mel = mn('melody', 0, 0, { scale: 'off', steps }), sy = mn('synth', 0, 0, { wave: 'sawtooth' }), o = mn('output', 0, 0, {}); g.nodes.push(mel, sy, o);
         mel.params.cells = mel.params.cells.map((c, i) => ({ ...c, n: ['c3', 'e3', 'g3', 'b3'][i % 4] })); const W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } }); W(mel, sy); W(sy, o); normalize(g);

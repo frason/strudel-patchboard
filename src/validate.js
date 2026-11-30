@@ -151,6 +151,7 @@ export function cleanGraph(g) {
     if (n.type === 'melody' && !hadScale) params.scale = 'off';   // patches from before keys existed keep their note names
     const o = { id: n.id, type: n.type, x: num(n.x, -1e6, 1e6, 0), y: num(n.y, -1e6, 1e6, 0), params };
     if (isNum(n.w) && n.w >= 100 && n.w <= 2000) o.w = n.w;
+    if (n.type === 'melody' && isNum(n.rh) && n.rh >= 10 && n.rh <= 40) o.rh = Math.round(n.rh * 2) / 2;   // row height of the note grid, dragged from the corner
     if (n.collapsed === true) o.collapsed = true;
     if (n.muted === true) o.muted = true;
     nodes.push(o);

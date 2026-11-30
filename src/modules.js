@@ -1042,6 +1042,31 @@ export function stepHas(c, deg, pitched) {
   if (x.type === 'sub') return Array.from({ length: x.n }, (_, k) => leafHas(leafAt(c, k), deg, pitched)).some(Boolean);
   return leafHas(c, deg, pitched);
 }
+// The steps a sequencer actually plays, the way the compiler reads them (stepTokens): a note with a length holds the steps after it, and a held step is skipped whole
+// (its own note and its own length are ignored). A rest is one step. Returns the set of step numbers that are held under an earlier note.
+export function heldSteps(cells, steps, deg, pitched) {
+  const held = new Set();
+  for (let i = 0; i < steps && i < cells.length; i++) {
+    const c = cells[i], len = Math.max(1, Math.min(c.len || 1, steps - i)), rest = !stepHas(c, deg, pitched), run = rest ? 1 : len;
+    for (let k = 1; k < run; k++) held.add(i + k);
+    i += run - 1;
+  }
+  return held;
+}
+// The notes a melody really plays, per step: none from a held step, none from a part of a split step that an earlier part holds, none from parts past the split.
+// The side map of the Melody Sequencer draws exactly these, so it never shows a note the grid and the sound do not have.
+export function playedNotes(node, deg) {
+  const { cells, steps } = node.params, held = heldSteps(cells, steps, deg, true), out = [];
+  for (let i = 0; i < steps && i < cells.length; i++) {
+    if (held.has(i)) { out.push([]); continue; }
+    const c = cells[i], x = parseX(c), pitches = [];
+    if (x.type === 'sub') {
+      for (let j = 0; j < x.n; j++) { const lj = leafAt(c, j), ns = cellNotes(lj, deg); if (ns.length) { pitches.push(...ns); j += Math.max(1, Math.min(lj.len || 1, x.n - j)) - 1; } }
+    } else pitches.push(...cellNotes(c, deg));
+    out.push(pitches);
+  }
+  return out;
+}
 // width in px of a step slot that holds n sub-buttons
 export const slotWidth = (n) => (n <= 1 ? 20 : n * 14 + (n - 1) * 2);
 

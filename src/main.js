@@ -667,6 +667,9 @@ const hooks = {
   setNodeWidth(id, w) {
     store.update((g) => { const n = nodeById(g, id); if (w) n.w = w; else delete n.w; }, { coalesce: 'resize:' + id });
   },
+  setNodeRowHeight(id, rh) {
+    store.update((g) => { const n = nodeById(g, id); if (rh) n.rh = rh; else delete n.rh; }, { coalesce: 'resize:' + id });
+  },
   groupNodes(ids) {
     if (ids.length < 2) return;
     store.update((g) => { g.groups = (g.groups || []).map((gr) => ({ ...gr, nodes: gr.nodes.filter((i) => !ids.includes(i)) })); g.groups.push({ id: uid('g'), name: 'Group', nodes: [...ids], collapsed: false }); }, { label: 'group' });
