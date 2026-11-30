@@ -1033,7 +1033,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       S.pre.push({ type: 'iter', params: { n: v, mode: n } }); return;
     }
     if (n === 'every') { const k = num(a[0]); if (k === null) throw new Skip('every() with something other than a number'); S.pre.push({ type: 'every', params: { n: k, fn: everyFn(a[1]) } }); return; }
-    if (n === 'arp') { const t = str(a[0]); if (t === null) throw new Skip('arp() with something other than a pattern string'); const st = ARP_STYLES.find(([v]) => v === t); S.pre.push({ type: 'arp', params: st ? { style: t } : { style: 'custom', custom: t } }); return; }
+    if (n === 'arp') { const t = str(a[0]); if (t === null) throw new Skip('arp() with something other than a pattern string'); const st = ARP_STYLES.find(([v]) => v === t); S.pre.push({ type: 'arp', params: st ? { style: t, tones: 'voicing' } : { style: 'custom', custom: t, tones: 'voicing' } }); return; }
     // routing and views
     if (n === 'orbit' || n === 'o') { const v = num(a[0]); if (v === null) throw new Skip('orbit with something other than a number'); if (!Number.isInteger(v) || v < 1 || v > 8) throw new Skip('orbit ' + v + ' (the Orbit module holds 1 to 8)'); S.meta.orbit = v; return; }
     if (n === 'duck' || n === 'duckorbit') { const t = a[0] ? (num(a[0]) !== null ? String(num(a[0])) : str(a[0])) : null; if (!t) throw new Skip('duck() with something other than orbit numbers'); S.meta.duck = S.meta.duck || {}; S.meta.duck.targets = t.split(/[:,\s]+/).map(Number).filter(Number.isFinite); return; }

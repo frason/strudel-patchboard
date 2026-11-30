@@ -2,10 +2,10 @@
 // Alongside the code we return `segments`: which character ranges belong to which module (and which knob / step),
 // which is how highlighting, hover and "who made this event" work without any second representation of the sound.
 import { parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank } from './modules.js';
-import { chordSymbol } from './chords.js';
+import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
 import { takeToPattern } from './takecode.js';
-import { nodeById, wiresInto, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
+import { nodeById, wiresInto, wiresFrom, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
 const FM_WAVES = new Set(['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'pulse', 'sin', 'saw', 'sqr', 'tri', 'z_sine', 'z_sawtooth', 'z_square', 'z_triangle']);   // oscillators FM can modulate
 
 let spent = 0, cap = Infinity;   // characters written so far in this compile, and the most the guard would accept: writing stops there instead of building megabytes the guard then refuses
@@ -97,6 +97,22 @@ function compileBoard(g) {
   const nodeLabel = (n) => MODULES[n.type].title;
 
   // compile whatever is wired into one input port (first wire). null = nothing / silent.
+  // The chord each cycle of a Chord Sequencer plays ('turns' mode: one chord per cycle, a held chord fills its cycles), as the same symbols the chords case writes.
+  function chordCycles(cn) {
+    const p = cn.params || {}, key = effectiveKey(g, cn), out = [];
+    for (let i = 0; i < p.steps; i++) {
+      const c = (p.cells || [])[i] || {}, sym = key ? chordSymbol(key, c.d) : c.sym, len = sym ? Math.max(1, Math.min(c.len || 1, p.steps - i)) : 1;
+      for (let k = 0; k < len; k++) out.push(sym || null);
+      i += len - 1;
+    }
+    return out;
+  }
+  // "The chord only": an Arpeggiate right after a Chord Sequencer, every chord of which is in the legacy voicing list (that list has no sus, 6, 9 chords: they would be silent).
+  function ownArpChords(cn, an) {
+    if (!cn || cn.type !== 'chords' || (cn.params || {}).dict || !an || an.type !== 'arp' || (an.params || {}).tones === 'voicing') return null;
+    const syms = chordCycles(cn).filter(Boolean);
+    return syms.length && syms.every((sym) => { const c = parseChord(sym); return c && LEGACY_NOTES[c.q] }) ? chordCycles(cn) : null;
+  }
   function input(n, portId, depth, inline) {
     const ws = wiresInto(g, n.id, portId);
     if (!ws.length) return null;
@@ -333,7 +349,10 @@ function compileBoard(g) {
         const base = [S('chord(', { ...m, role: 'fn', note: `chord("…") is a progression written as chord names${key ? ', worked out from the Key you plugged in' : ''}: C is C major, Am is A minor, G7 is G seventh, ^7 is major seventh.${p.mode === 'turns' ? ' <> plays one chord per cycle.' : ''}` }), ...str, S(')', m)];
         const calls = [];
         const VMODE = /^(above|below|duck|root):[a-g][#b]?\d$/, vmode = VMODE.test(String(p.voice || '')) ? p.voice : p.register, anchor = /^[a-g][#b]?\d$/.test(String(p.anchor || '')) ? p.anchor : '', off = Math.round(Number(p.offset) || 0), oct = Math.round(Number(p.octaves) || 1);
-        if (['ireal-ext', 'lefthand', 'legacy'].includes(p.dict)) calls.push([S(`.dict(${q(p.dict)})`, { ...m, role: 'knob', key: 'dict', note: `dict("${p.dict}") picks the list of chord shapes the voicing chooses from.` })]);
+        // An Arpeggiate straight after this module that plays "the chord only" needs a voicing list whose notes are the chord's own notes (3 for a triad, 4 for a seventh). The default list stacks 4 or 5 notes with octave doublings (C is E3 C4 E4 G4 C5), so "up" would repeat E and never reach G.
+        const ownArp = wiresFrom(g, n.id).some((w) => ownArpChords(n, nodeById(g, w.to.node)));
+        const dictName = ownArp ? 'legacy' : p.dict;
+        if (['ireal-ext', 'lefthand', 'legacy'].includes(dictName)) calls.push([S(`.dict(${q(dictName)})`, { ...m, role: 'knob', key: 'dict', note: ownArp ? `dict("legacy") uses the chord's own notes only (three for a triad, four for a seventh), so the Arpeggiate after it plays every note of the chord once.` : `dict("${p.dict}") picks the list of chord shapes the voicing chooses from.` })]);
         if (anchor) calls.push([S(`.anchor(${q(anchor)})`, { ...m, role: 'knob', key: 'anchor', note: `anchor("${anchor}") places the chords around ${anchor}.` })]);
         if (off) calls.push([S(`.offset(${off})`, { ...m, role: 'knob', key: 'offset', note: `offset(${off}) uses the chord shape ${Math.abs(off)} ${off > 0 ? 'above' : 'below'} the usual one in the voicing list.` })]);
         if (vmode) calls.push([S(`.mode(${q(vmode)})`, { ...m, role: 'knob', key: VMODE.test(String(p.voice || '')) ? 'voice' : 'register', note: `mode("${vmode}") places the chords ${vmode.startsWith('root') ? 'with their root note at' : vmode.startsWith('below') ? 'below' : vmode.startsWith('duck') ? 'out of the way of' : 'above'} ${vmode.split(':')[1]}.` })]);
@@ -344,9 +363,14 @@ function compileBoard(g) {
       case 'arp': {
         const up = input(n, 'in', depth, inline);
         if (!up) return silent(n, 'notes');
-        const k = Math.max(2, Math.min(6, Math.round(Number(p.size) || 3))), ramp = Array.from({ length: k }, (_, i) => i);   // up and down for a chord of k notes (k = 3 writes the same text as before)
-        const sized = k === 3 ? null : p.style === '0 1 2' ? ramp.join(' ') : p.style === '2 1 0' ? [...ramp].reverse().join(' ') : p.style === '0 1 2 1' ? [...ramp, ...ramp.slice(1, -1).reverse()].join(' ') : null;
-        const pat = p.style === 'custom' ? p.custom || '0 1 2' : sized || p.style;
+        const k = Math.max(2, Math.min(6, Math.round(Number(p.size) || 3)));
+        const sizedFor = (kk) => { const ramp = Array.from({ length: kk }, (_, i) => i); return p.style === '0 1 2' ? ramp.join(' ') : p.style === '2 1 0' ? [...ramp].reverse().join(' ') : p.style === '0 1 2 1' ? [...ramp, ...ramp.slice(1, -1).reverse()].join(' ') : null; };   // up and down for a chord of kk notes (kk = 3 writes the same text as the preset)
+        let pat;
+        const wi = wiresInto(g, n.id, 'in')[0], cn = wi && nodeById(g, wi.from.node), cyc = ownArpChords(cn, n);
+        if (p.style !== 'custom' && cyc && cn.params.mode === 'turns' && sizedFor(3)) {   // the knob follows each chord: a triad gets 3 notes, a seventh 4, one entry per cycle
+          const per = cyc.map((sym) => { const c = sym && parseChord(sym); return sizedFor(c && LEGACY_NOTES[c.q] || 3); });
+          pat = new Set(per).size === 1 ? per[0] : '<' + per.map((x) => '[' + x + ']').join(' ') + '>';
+        } else pat = p.style === 'custom' ? p.custom || '0 1 2' : (k === 3 ? null : sizedFor(k)) || p.style;
         return chain(up, [[S('.arp(', { ...m, role: 'fn', note: `arp("${pat}") plays the chord's notes one at a time: 0 is the lowest note, 1 the next one up, and so on.` }), S(q(pat), { ...m, role: 'mini' }), S(')', m)]], depth, inline);
       }
       case 'rhythm': {

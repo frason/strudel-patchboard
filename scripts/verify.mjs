@@ -395,7 +395,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   const g2 = { v: 1, nodes: [ch, ar, ep, o], wires: [{ id: 'a', from: { node: ch.id, port: 'out' }, to: { node: ar.id, port: 'in' } }, { id: 'a2', from: { node: ar.id, port: 'out' }, to: { node: ep.id, port: 'in' } }, { id: 'b', from: { node: ep.id, port: 'out' }, to: { node: o.id, port: 'in' } }] };
   const r2 = compile(g2);
   const e2 = (await evaluate(r2.code, false)).queryArc(0, 1).filter((h) => h.hasOnset());
-  check('Arpeggiate turns the chord into 4 one-at-a-time notes', r2.code.includes('.arp("0 1 2 1")') && e2.length === 4 && new Set(e2.map((h) => h.whole.begin.valueOf())).size === 4);
+  check('Arpeggiate turns the chord into 4 one-at-a-time notes', r2.code.includes('.arp("<[0 1 2 1] [0 1 2 3 2 1]') && e2.length === 4 && new Set(e2.map((h) => h.whole.begin.valueOf())).size === 4);
   // with a Key plugged in, steps are degrees
   const ky = makeNode('key', 0, 0, { root: 'A', scale: 'minor' });
   ch.params.cells = [[0, ''], [5, ''], [2, '7'], [6, '7']].map(([i, ext]) => ({ sym: null, d: { i, ext }, len: 1 }));
@@ -1778,6 +1778,15 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Melody Sequencer: a bracket of 13 parts stays as text (the limit is 12) and still plays the same', tooMany.kind === 'text' && await same(line('[c3 e3 g3 b3 d4 f4 a4 c5 e5 g5 b5 d6 f6] c3'), tooMany.code));
   const weightsTooMany = await viaBoard('[c3@7 e3@6] g3');
   check('Melody Sequencer: weights that add up to 13 parts stay as text and still play the same', weightsTooMany.kind === 'text' && await same(line('[c3@7 e3@6] g3'), weightsTooMany.code));
+  // the Rhythm Sequencer shares the reader and writer: weights and long brackets in a struct("...") hold there too
+  for (const st of ['x [x@2 ~ x] x x', 'x [x x x x x x] ~ x', 'x@3 [x@2 x]', '[x@2 ~ x@3 x] x', 'x [~@2 x x]', 'x - [x x@ x]']) {
+    const src = `$: s("bd").struct("${st}")\n`, r = imp(src, { sounds: () => true }), code = compile(r.graph).code;
+    check(`Rhythm Sequencer: struct("${st}") is held by the grid and plays the same hits`, r.graph.nodes.some((n) => n.type === 'rhythm') && !r.report.skipped.length && await same(src, code, 2));
+  }
+  {
+    const src = '$: s("bd").struct("[x x x x x x x x x x x x x] x")\n', r = imp(src, { sounds: () => true });
+    check('Rhythm Sequencer: a bracket of 13 hits stays in a Hit Pattern module and plays the same', r.graph.nodes.some((n) => n.type === 'hitpattern') && await same(src, compile(r.graph).code, 2));
+  }
   // a property test: generated melodies with brackets, weights and rests go text -> board -> text and must keep every event (the module chosen does not matter, the sound does)
   let seed = 20261129; const rnd = (n) => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };
   const NOTES = ['c3', 'd3', 'e3', 'f3', 'g3', 'a3', 'b3', 'c4'];
@@ -2008,6 +2017,30 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const notes = async (code) => String(await evs(code)).split('|').length;
       const four = [await notes(mk('0 1 2', 4)), await notes(mk('2 1 0', 4)), await notes(mk('0 1 2 1', 4))], three = await notes(mk('0 1 2', 3));
       check('Arpeggiate: with the chord-notes knob at 4, up and down play all four notes (and up and down plays six), at 3 the text is the same as before', four[0] === 4 * 8 && four[1] === 4 * 8 && four[2] === 6 * 8 && /\.arp\("0 1 2"\)/.test(mk('0 1 2', 3)) && three === 3 * 8); }
+    // Arpeggiate after a Chord Sequencer: Strudel's default voicing is 4 or 5 notes with doublings (C = E3 C4 E4 G4 C5), so "up" repeated E and never played G
+    { const build = (tones, syms) => { const g = eg(), N = (ty, p = {}) => { const n = mn(ty, 0, 0, p); g.nodes.push(n); return n; }, W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+        const ch = N('chords', { mode: 'turns', steps: syms.length }); ch.params.cells = syms.map((sym) => ({ sym, d: null, len: 1 })); const a = N('arp', cleanParams('arp', { style: '0 1 2', size: 3, tones })), sy = N('synth', { wave: 'sawtooth' }), o = N('output'); W(ch, a); W(a, sy); W(sy, o); normalize(g); return compile(g).code; };
+      const own = build('own', ['C']), full = build('voicing', ['C']);
+      check('Arpeggiate after a Chord Sequencer uses the chord\'s own notes (dict legacy); "the full voicing" keeps the default list', /\.dict\("legacy"\)/.test(own) && !/\.dict\(/.test(full));
+      const ownNotes = String(await evs(own)), fullNotes = String(await evs(full));
+      const firstCycle = (t) => t.split('|').filter((x) => /^0-/.test(x) || /^1\/3-|^2\/3-/.test(x)).map((x) => (x.match(/"note":"([^"]+)"/) || [])[1]);
+      check('Arpeggiate "up" on a C chord plays E, G, C (the chord\'s own notes) where the full voicing plays E3 C4 E4 and misses G: ' + firstCycle(ownNotes) + ' / ' + firstCycle(fullNotes), /^E.,G.,C.$/.test(String(firstCycle(ownNotes))) && /^E.,C.,E.$/.test(String(firstCycle(fullNotes))));
+      const { importStrudel } = await import('../src/importer.js');
+      const imp = importStrudel('chord("C").voicing().arp("0 1 2")');
+      check('importing chord().voicing().arp() keeps the default list (so the imported board plays what the code played)', imp.graph.nodes.find((n) => n.type === 'arp')?.params.tones === 'voicing' && !/\.dict\(/.test(compile(imp.graph).code)); }
+    // Arpeggiate: the notes follow each chord (a triad gets 3, a seventh 4), and chords the legacy list does not have keep the default list so they are never silent
+    { const buildSyms = (style, syms, tones = 'own') => { const g = eg(), N = (ty, p = {}) => { const n = mn(ty, 0, 0, p); g.nodes.push(n); return n; }, W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+        const ch = N('chords', { mode: 'turns', steps: syms.length }); ch.params.cells = syms.map((sym) => ({ sym, d: null, len: 1 })); const a = N('arp', cleanParams('arp', { style, size: 3, tones })), sy = N('synth', { wave: 'sawtooth' }), o = N('output'); W(ch, a); W(a, sy); W(sy, o); normalize(g); return compile(g).code; };
+      const perCycle = async (code) => { const c = {}; String(await evs(code)).split('|').filter(Boolean).forEach((x) => { const b = x.split('-')[0].split('/'); const cy = Math.floor(Number(b[0]) / Number(b[1] || 1) + 1e-9); c[cy] = (c[cy] || 0) + 1; }); return [0, 1, 2, 3].map((i) => c[i] || 0).join(','); };
+      const mixed = buildSyms('0 1 2', ['C', 'Am7', 'F', 'G7']), ud = buildSyms('0 1 2 1', ['C', 'Am7', 'F', 'G7']), dn = buildSyms('2 1 0', ['C', 'Am7']), same = buildSyms('0 1 2', ['C', 'Am', 'F', 'G']);
+      const counts = [await perCycle(mixed), await perCycle(ud), await perCycle(dn)];
+      check('Arpeggiate "chord notes from the chord": up plays 3, 4, 3, 4 notes over C, Am7, F, G7; up and down plays 4, 6, 4, 6 [' + counts.join(' | ') + ']', counts[0] === '3,4,3,4' && counts[1] === '4,6,4,6' && counts[2].startsWith('3,4,'));
+      check('Arpeggiate: chords that are all triads write the plain pattern (no <...> list), mixed chords write one entry per cycle', /\.arp\("0 1 2"\)/.test(same) && /\.arp\("<\[0 1 2\] \[0 1 2 3\] \[0 1 2\] \[0 1 2 3\]>"\)/.test(mixed));
+      const sus = buildSyms('0 1 2', ['Csus', 'F6']);
+      check('Arpeggiate: a progression with sus or 6 chords keeps the default list (the legacy list has none, so those chords would be silent) and still plays', !/\.dict\(/.test(sus) && String(await evs(sus)).split('|').filter(Boolean).length >= 3);
+      const { LEGACY_NOTES } = await import('../src/chords.js'); const odd = [];
+      for (const q of Object.keys(LEGACY_NOTES)) { const n = String(await evs(`$: chord("C${q}").dict("legacy").voicing().s("sawtooth")`)).split('|').filter(Boolean).length; if (n / 1 !== LEGACY_NOTES[q] * 1 && n !== LEGACY_NOTES[q] * 8) odd.push(q + ':' + n); }
+      check('the legacy note counts used by Arpeggiate match real Strudel' + (odd.length ? ' [' + odd.join(' ') + ']' : ''), odd.length === 0); }
     // Melody Sequencer: a new one keeps a steady pace, so going from 4 to 8 to 16 steps lengthens the loop and never speeds the steps up
     { const len = async (steps) => { const g = eg(), mel = mn('melody', 0, 0, { scale: 'off', steps }), sy = mn('synth', 0, 0, { wave: 'sawtooth' }), o = mn('output', 0, 0, {}); g.nodes.push(mel, sy, o);
         mel.params.cells = mel.params.cells.map((c, i) => ({ ...c, n: ['c3', 'e3', 'g3', 'b3'][i % 4] })); const W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } }); W(mel, sy); W(sy, o); normalize(g);

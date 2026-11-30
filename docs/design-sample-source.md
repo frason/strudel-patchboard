@@ -83,7 +83,7 @@ Codex answered all eight questions; the outcome is in sections 2 to 5. In short:
 - Real-Strudel reference: a valid native sample mapping to the same audio, compared on events and on audio boundaries, not events alone.
 - Playback: a board with `new` modules plays the rest with no fetch and no console error; the performance harness with one decoded file shows no new skipped notes.
 
-## 10. Open questions for the owner
+## 10. Questions for the owner (answered 2026-11-30, see D30: WAV only, local files out, both branch and commit, caps as listed)
 
 1. **WAV only first?** It is the only format with a bound on memory before decoding. MP3, OGG and FLAC would come later, after a separate decision. (Recommended: WAV only.)
 2. **Local files** stay out until GitHub files work (D25). (Recommended: out.)

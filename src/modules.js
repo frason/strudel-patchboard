@@ -182,11 +182,12 @@ export const MODULES = {
   arp: {
     title: 'Arpeggiate', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
-    blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the lowest, middle, top, middle note. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have, or the top ones are left out. On a single note it does nothing useful and can drop notes.',
+    blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the first, second, third, second note of the chord. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer (in "one per cycle" mode, with chords that are not sus, 6 or 9) it uses each chord\'s own notes and up, down and up and down follow the chord: 3 notes for a triad, 4 for a seventh, so the knob is not needed there. On a single note it does nothing useful and can drop notes.',
     params: [
       { key: 'style', label: 'pattern', kind: 'select', def: '0 1 2 1', options: [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']] },
       { key: 'size', label: 'chord notes', kind: 'knob', min: 2, max: 6, step: 1, def: 3, hard: true, tip: 'how many notes each chord has: 3 for a triad, 4 for a seventh chord. Up, down and up and down use all of them; with too few, the top notes are never played' },
       { key: 'custom', label: 'custom', kind: 'text', def: '0 1 2 3' },
+      { key: 'tones', label: 'chord notes from', kind: 'select', def: 'own', options: [['own', 'the chord only'], ['voicing', 'the full voicing']], fold: true, tip: 'the chord only: a Chord Sequencer right before this module gives just the chord\'s own notes, and up, down and up and down follow each chord (3 notes for a triad, 4 for a seventh). Chords the chord-only list lacks (sus, 6, 9) keep the full voicing. The full voicing: Strudel\'s default list, which has 4 or 5 notes with octave doublings (a C chord is E3 C4 E4 G4 C5), so the numbers pick positions in that list. Imported code that was written that way keeps this setting' },
     ],
   },
   rhythm: {

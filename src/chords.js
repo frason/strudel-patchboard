@@ -60,6 +60,8 @@ export const chordHas = (c, deg) => (deg ? !!c.d : !!c.sym);
 export const ARP_STYLES = [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']];
 
 // ---- chord shapes (which notes a chord uses) ----
+// How many notes Strudel's legacy voicing list gives each chord quality (measured in real Strudel; it has no sus, 6, 9, ^9 or m9, and those chords would be silent). Used by the Arpeggiate's "the chord only" setting.
+export const LEGACY_NOTES = { '': 3, m: 3, 7: 4, '^7': 4, m7: 4, m7b5: 4, o: 3, o7: 4, aug: 3, '7b9': 4 };
 export const QUALITY_INTERVALS = {
   '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], '^7': [0, 4, 7, 11], m7: [0, 3, 7, 10], m7b5: [0, 3, 6, 10], o: [0, 3, 6], o7: [0, 3, 6, 9],
   aug: [0, 4, 8], sus: [0, 5, 7], 6: [0, 4, 7, 9], 9: [0, 4, 7, 10, 14], '^9': [0, 4, 7, 11, 14], m9: [0, 3, 7, 10, 14], '7b9': [0, 4, 7, 10, 13],
