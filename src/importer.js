@@ -2,7 +2,7 @@
 // what the module list can express. Anything else is reported with its line number and a reason: never silently dropped.
 import { validPack } from './packs.js';
 import { parse } from 'acorn';
-import { makeNode, normalize, validateShape } from './graph.js';
+import { makeNode, normalize, validateShape, wiresInto, singleNoteSource } from './graph.js';
 import { parseMini, Unsupported } from './mini.js';
 import { fmt, MODULES, SUB_MAX, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES } from './modules.js';
 import { parseChord, sharpSym, QUALITY_INTERVALS, ARP_STYLES } from './chords.js';
@@ -1358,5 +1358,6 @@ export function importStrudel(code, { sounds = null } = {}) {
   }
   report.done = finalHeads.map((h) => ({ line: h.line, text: h.text }));
   const playable = g.nodes.filter((n) => n.type !== 'output').length;
+  for (const n of g.nodes) if (n.type === 'arp') { const w0 = wiresInto(g, n.id, 'in')[0]; if (w0 && singleNoteSource(g, w0.from.node)) report.notes.push('the arp() call in this code receives one note at a time, so it repeats that note and only changes the rhythm (it plays the same in Strudel). To hear it arpeggiate, give it a chord, such as note("[g3,b3,d4]").'); }
   return { graph: g, report, empty: playable === 0 };
 }

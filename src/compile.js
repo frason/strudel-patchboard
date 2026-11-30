@@ -5,7 +5,7 @@ import { parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, S
 import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
 import { takeToPattern } from './takecode.js';
-import { nodeById, wiresInto, wiresFrom, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
+import { nodeById, wiresInto, wiresFrom, singleNoteSource, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
 const FM_WAVES = new Set(['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'pulse', 'sin', 'saw', 'sqr', 'tri', 'z_sine', 'z_sawtooth', 'z_square', 'z_triangle']);   // oscillators FM can modulate
 
 let spent = 0, cap = Infinity;   // characters written so far in this compile, and the most the guard would accept: writing stops there instead of building megabytes the guard then refuses
@@ -363,6 +363,7 @@ function compileBoard(g) {
       case 'arp': {
         const up = input(n, 'in', depth, inline);
         if (!up) return silent(n, 'notes');
+        { const w0 = wiresInto(g, n.id, 'in')[0]; if (w0 && singleNoteSource(g, w0.from.node)) issues.push({ node: n.id, msg: 'Arpeggiate has nothing to spread: it receives one note at a time, so every arp step plays that same note (only the rhythm changes). Plug in a chord (a Chord Sequencer, or a Note Pattern like [c3,e3,g3]) to hear it arpeggiate.' }); }
         const k = Math.max(2, Math.min(6, Math.round(Number(p.size) || 3)));
         const sizedFor = (kk) => { const ramp = Array.from({ length: kk }, (_, i) => i); return p.style === '0 1 2' ? ramp.join(' ') : p.style === '2 1 0' ? [...ramp].reverse().join(' ') : p.style === '0 1 2 1' ? [...ramp, ...ramp.slice(1, -1).reverse()].join(' ') : null; };   // up and down for a chord of kk notes (kk = 3 writes the same text as the preset)
         let pat;

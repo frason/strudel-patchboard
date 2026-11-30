@@ -2041,6 +2041,10 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const { LEGACY_NOTES } = await import('../src/chords.js'); const odd = [];
       for (const q of Object.keys(LEGACY_NOTES)) { const n = String(await evs(`$: chord("C${q}").dict("legacy").voicing().s("sawtooth")`)).split('|').filter(Boolean).length; if (n / 1 !== LEGACY_NOTES[q] * 1 && n !== LEGACY_NOTES[q] * 8) odd.push(q + ':' + n); }
       check('the legacy note counts used by Arpeggiate match real Strudel' + (odd.length ? ' [' + odd.join(' ') + ']' : ''), odd.length === 0); }
+    // Arpeggiate on a source that gives one note at a time repeats that note: say so (compile issue and import note), and stay quiet when it is a chord
+    { const { importStrudel } = await import('../src/importer.js'); const hintFor = (src) => { const r = importStrudel(src), c = compile(r.graph); return { note: r.report.notes.some((t) => /one note at a time/.test(t)), issue: c.issues.some((i) => /nothing to spread/.test(i.msg)) }; };
+      const one = hintFor('$: note("<g3@4 d3@4>").arp("0 [1 2]").s("gm_cello")'), chordY = hintFor('$: note("<[g3,b3,d4]@4 [d3,f#3,a3]@4>").arp("0 [1 2]").s("gm_cello")'), voic = hintFor('$: chord("<C Am7>").voicing().arp("0 1 2 1").s("piano")');
+      check('Arpeggiate on a single-note melody gets a hint on import and from the compiler; on a chord line or a voiced Chord Sequencer it does not ' + JSON.stringify([one, chordY, voic]), one.note && one.issue && !chordY.note && !chordY.issue && !voic.note && !voic.issue); }
     // Melody Sequencer: a new one keeps a steady pace, so going from 4 to 8 to 16 steps lengthens the loop and never speeds the steps up
     { const len = async (steps) => { const g = eg(), mel = mn('melody', 0, 0, { scale: 'off', steps }), sy = mn('synth', 0, 0, { wave: 'sawtooth' }), o = mn('output', 0, 0, {}); g.nodes.push(mel, sy, o);
         mel.params.cells = mel.params.cells.map((c, i) => ({ ...c, n: ['c3', 'e3', 'g3', 'b3'][i % 4] })); const W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } }); W(mel, sy); W(sy, o); normalize(g);

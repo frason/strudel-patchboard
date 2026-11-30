@@ -24,6 +24,19 @@ export const portOf = (g, nodeId, portId) => {
 export const wiresInto = (g, nodeId, portId) => g.wires.filter((w) => w.to.node === nodeId && w.to.port === portId);
 export const wiresFrom = (g, nodeId) => g.wires.filter((w) => w.from.node === nodeId);
 
+// Does every event coming out of this node carry exactly one note? True only where that is certain (a Melody Sequencer, a Random Notes module, a Note Pattern with no comma, through the few modules that never add notes); anything else is false. An Arpeggiate on such a source has nothing to spread: it repeats the one note.
+const KEEPS_ONE_NOTE = new Set(['fast', 'slow', 'rev', 'transpose', 'clip', 'late', 'swing']);
+export function singleNoteSource(g, nodeId, seen = new Set()) {
+  const n = nodeById(g, nodeId);
+  if (!n || seen.has(nodeId)) return false;
+  seen.add(nodeId);
+  if (n.type === 'randnotes') return true;
+  if (n.type === 'melody') { const multi = (c) => !!c && (Array.isArray(c.n) && c.n.length > 1 || (c.sub || []).some(multi)); return !(n.params?.cells || []).some(multi); }
+  if (n.type === 'notetext') return typeof n.params?.text === 'string' && !n.params.text.includes(',') && !/chord|\bn\(|:/.test(n.params.text);
+  if (KEEPS_ONE_NOTE.has(n.type)) { const w = wiresInto(g, nodeId, 'in'); return w.length === 1 && singleNoteSource(g, w[0].from.node, seen); }
+  return false;
+}
+
 // What kind of cable does this node's output carry? null = not known yet (a pass-through with nothing plugged in).
 export function outType(g, nodeId, seen = new Set()) {
   const n = nodeById(g, nodeId);
