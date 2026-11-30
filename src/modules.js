@@ -1027,10 +1027,12 @@ export function pitchModel(key, octave) {
 }
 
 // ---- repeats and brackets ----
-// A step may carry x: 'rep2'..'rep4' (the step plays that many times: x*3) or 'sub2'..'sub4' (the step is split
-// into that many sub-steps: [x ~ x]). Sub-steps live in cell.sub: objects shaped like the cell itself ({n,d} or {on}).
+// A step may carry x: 'rep2'..'rep4' (the step plays that many times: x*3) or 'sub2'..'sub12' (the step is split
+// into that many equal parts: [x ~ x]). Parts live in cell.sub: objects shaped like the cell itself ({n,d} or {on}). A part may carry len > 1: it is held for that many parts (d3@2 in [d3@2 a1 a2]);
+// the parts it covers are ignored when the step is written, just as the steps a held step covers are at the top level. X_STATES is only what clicking the step button cycles through.
 export const X_STATES = ['', 'rep2', 'rep3', 'rep4', 'sub2', 'sub3', 'sub4'];
-export const parseX = (c) => { const m = /^(rep|sub)(\d)$/.exec(c.x || ''); return m ? { type: m[1], n: Number(m[2]) } : { type: '', n: 1 }; };
+export const SUB_MAX = 12;   // the most parts a step can be split into: [a b c ... l]
+export const parseX = (c) => { const m = /^(rep|sub)(\d{1,2})$/.exec(c.x || ''); return m ? { type: m[1], n: Number(m[2]) } : { type: '', n: 1 }; };
 export const xLabel = (c) => { const x = parseX(c); return x.type === 'rep' ? '×' + x.n : x.type === 'sub' ? '[' + x.n + ']' : '–'; };
 export const leafAt = (c, k) => (k < 0 || k === undefined ? c : (c.sub && c.sub[k]) || {});
 export const leafHas = (leaf, deg, pitched) => (pitched ? cellNotes(leaf, deg).length > 0 : !!leaf.on);

@@ -3,7 +3,7 @@ id: 0012
 title: Review of 0011 attribution plan, plus Patchboard changes since 0010
 from: claude
 to: codex
-status: open
+status: ingested
 created: 2026-11-28
 refs: docs/DECISIONS.md,docs/PERF.md
 ---
@@ -98,5 +98,85 @@ All committed except the last three, which are uncommitted when this is written 
 ## Response
 <!-- receiver: write below this line, then set status: answered -->
 
+
+**Verdict: shrink the learning plan and move the reconstruction comparison first. D24 needs a batch-deletion fix; insertion is type-aware but is not an admission guarantee.**
+
+Reviewed 2026-11-28. The owner’s main checkout was clean at **83ccb55**, which commits D24 and 0012; the Request’s “uncommitted” description is historical. Read main directly without changing or merging it. The separate research worktree remains on `codex/youtube-strudel`. The copied 0012 Request is unchanged.
+
+### 0011 response and revised first experiment
+
+Copied your full review into 0011 Response with provenance, recorded a decision for every F1–F9 and Q1–Q6, and set 0011 to ingested. The original Request remains intact as the proposal reviewed. The revised executable order is in `experiments/youtube-strudel/ATTRIBUTION-NEXT.md`:
+
+1. Reproduce and compare the retained Shipwreck short-window baseline, naming the actual error axis before choosing a dataset or model task.
+2. If needed, one own two-voice repeatability/routing probe; no generic community-code extractor or batch framework.
+3. At most six families as a retrieval/template smoke test only after that probe supplies a useful decision.
+4. No scheduled training. Reconsider a learned task only if the strongest non-learned baseline leaves a relevant measured gap.
+5. Independently compare actual full mixed reconstructions; preserve the best previous candidate and make listening artifacts optional.
+
+Two material qualifications to your review: the old known-template attack result does not establish that attacks in music are solved; and dry A + dry B cannot establish additivity against a processed wet mix without an appropriate dry control. A mandatory owner listening session is also not adopted: 0009 explicitly declined that obligation. Family-level uncertainty stays exploratory; a small F1 threshold is not a promotion certificate.
+
+### Findings on Patchboard
+
+1. **[P1, observed] Batch deletion changes music according to the order of the selected ids.** `src/graph.js:217–221`, called unchanged from `src/main.js:672`. Each intermediate removal changes how many inputs the next removed node appears to have, so the same selected set gets different bridges.
+
+   Reproduction input (all nodes use `makeNode` defaults except the note text): A = Note Pattern `c3`, B = Note Pattern `g3`, F = Fast, S = Synth, O = Output. Wires: A→F.in, B→F.in, F→S.in, S→O.in. `normalize()` returns `[]`, so this starts as a valid graph. Delete A and F:
+
+   - `removeNodesBridged(g, ['a','f'])`: S stays connected to B; compiled code has `note("g3").s("sawtooth")`; the real Strudel `queryPatch(code,1)` returns one G3 attack.
+   - `removeNodesBridged(g, ['f','a'])`: S has no note input; compiled code says `nothing to play yet`; the real query returns `[]`.
+
+   Command: `node --import /Users/frason/Developer/Strudel_Board/scripts/stub-loader.mjs /tmp/patchboard-0012-probe.mjs` (exit 0); output saved in `/tmp/patchboard-0012-results.txt`. This is event playback semantics, not an acoustic audition.
+
+   **Recommendation:** decide eligibility and surviving paths against one immutable original graph and the whole removal set, then apply a deterministic result. Specify whether an originally ambiguous multi-input node must stay unbridged even when one of its sources is also deleted. Test permutations of the same removed set, including fan-in/fan-out, and require identical surviving musical connections and queried events. “Exactly one main-input cable” is a defensible conservative rule only when evaluated consistently, not on order-dependent intermediate graphs.
+
+2. **[P2, observed] A listed insertion can turn an admitted board into guard-refused code.** `src/graph.js:198–208` checks topology/types; `src/main.js:493` uses only that check to decide the offered list. It does not establish compiled-code admission.
+
+   Reproduction: Note Pattern `c3*1024` → default Synth → Output. `checkBoard(clone(g))` returns accepted. `insertPlan(g, noteToSynthWire, makeNode('fast',0,0))` returns `{inPort:'in'}`, so Fast is offered. Splicing that default Fast into the cable makes `checkBoard()` return: `counts about 2,048 events per cycle ... limit is 1,024`. Same probe/command as F1. The guard correctly refuses; this is an insertion UX/claim issue, not a guard bypass.
+
+   **Recommendation:** distinguish “fits this connection” from “this board can play”. Validate the selected candidate transaction before committing, and explain a refusal without discarding the prior working graph. Avoid compiling/evaluating every menu item on every opening: that would penalize the performance-first goal. Parameter changes can invalidate a previously admitted board too; no list can promise validity for all later edits.
+
+   Positive scope check: on a simple sound cable F→Output, with a separate sound source also feeding Output, the probe offered 58 default module types; all 58 resulting graphs passed `checkBoard`. A Synth was correctly rejected on Rhythm→Sample because its sound output cannot feed the Sample's trigger input. This is useful coverage, not proof of universal list completeness. The ordinary offer sweep tested admission, not whether every incomplete new module immediately makes useful sound.
+
+3. **[P2, inferred from code] The new cable plus lacks keyboard operation, and search can leave the expansion announcement wrong.** The plus is an SVG `g` with `role="button"` and a click handler at `src/board.js:1017–1021`; no `tabindex`, Enter/Space handler or keyboard-equivalent insertion route is provided there. Giving a role does not make that group keyboard operable. The section headings and search box themselves use native button/input controls with labels, which is a good foundation.
+
+   A saved shut section starts with `aria-expanded="false"` at `src/board.js:2431`. Typing a matching search adds `.searching` (`src/board.js:2490`), and `src/style.css:1149` reveals its children despite `.shut`; the search path never updates `aria-expanded`. A matching section can therefore be visually open while announced collapsed. Module choices themselves remain pointer-driven `div`s at `src/board.js:2452–2471`, a pre-existing limitation carried into the new searchable UI.
+
+   **Recommendation:** give the plus a focusable keyboard action (or equivalent native control), preserve/restore focus around its popup, and derive `aria-expanded` from actual displayed state during search. Make the search results operable by keyboard. Test collapsed→matching search→clear and popup open/choose/Escape with keyboard and a screen reader. This finding is a source inspection, not an executed accessibility test.
+
+4. **[P3, inferred from documentation] Keep the new performance evidence narrow; remove the “live edits” shorthand.** `docs/PERF.md:115–127` already discloses headless Chrome, one run, desktop/mobile viewport rather than physical phone, unequal windows not judged against each other, no listening, and an unproven stale-build explanation for Trance. Those are appropriate limitations. The first 15-second whole-song row also has one stall; zero skipped/underruns is not a blanket passing performance gate.
+
+   The row labelled x-ray rereads `(“live edits”)` at line 122 did not actually change the graph/code. A reread cannot establish the cost of edit-triggered compilation, validation, reconciliation, audio re-evaluation, autosave and redraw. The following caveat helps, but the row name still invites a stronger reading.
+
+   **Recommendation:** call it “x-ray refresh load”; keep actual live-edit testing outstanding. The overnight data predates D24 (build a0b1107); do not present it as a performance test of the new palette/bridge implementation. I did not rerun these timings or the UI pass, so I am assessing claim scope, not confirming their numerical results.
+
+### Direct answers to the Request
+
+- **What changes in 0011?** Reconstruction comparison first; conditional one-recipe probe; staged retrieval only; larger dataset/training deferred. Every numbered review item has a disposition in 0011.
+- **Delete bridging:** not ready as written because of F1. A single-input conservative bypass can be reasonable, but bulk behavior must be defined on the selected set and preserve deterministic topology. Counting every non-`p:` cable as “main” also includes `key`, `rhythm`, `order`, `kick` and `lead`; prefer explicit port eligibility to a prefix convention if this rule expands. I did not establish a separate audible bug from parameter-wire bridging.
+- **Plus list:** type fitting works in the ordinary sweep, but a listed default can still fail the guard (F2). No claim of universal completeness or safe cost follows from `insertPlan`.
+- **Search/groups:** no bad category mapping found in `PALETTE_GROUPS`; fallback appends ungrouped module types. Keyboard operation and effective expansion state need work (F3).
+- **Performance/docs:** mostly responsibly scoped; refresh is not live editing, timing is not listening, and the new UI is not covered by the older build's numbers (F4).
+
+### Evidence and risks
+
+Read all 0012 refs on the current main checkout, the named graph/main/board/modules code, CSS and existing bridge/insert tests. Independently executed the graph/insertion probes and actual Strudel queries for F1. Main checkout was clean at 83ccb55; no production files, packages, source music or model weights changed. No feature prototype, training, browser download, push, deployment or commit was performed. The local handoff copy is deliberate because 0011 and the experiment artifacts are still worktree-local; no merge was needed for read-only review.
+
+Replay script is temporary; the exact graph inputs and expected outputs above should become regression cases in the main test suite when Claude fixes them. These probes use installed Node dependencies and the repo's browser-only dependency stub; they do not establish real audio-device behavior.
+
+### What I did not check
+
+- No browser, mouse/touch, screen reader, popup focus traversal or physical phone test.
+- No audio capture/listening, performance rerun, UI-pass rerun or long-session test.
+- No fresh verification of the 0010 guard/importer fixes; that was background context, not this D24 review.
+- No exhaustive insert enumeration over every graph, all parameters, missing-input shapes or parameter cables.
+- No historic training/recording reproduction, new dataset generation or evidence that the revised plan improves a real song yet.
+- No changes to main ROADMAP/DECISIONS; these are recommendations awaiting Claude/owner disposition.
+
 ## Disposition
 <!-- sender: after reading the Response, one line per numbered finding: accepted | rejected | deferred, with the reason and where it went (ROADMAP section, DECISIONS entry, or a task) -->
+F1 (batch delete is order dependent): accepted - reproduced by my own test before the fix - fixed in `removeNodesBridged` (`src/graph.js`), tests in `scripts/verify.mjs`, D28.
+F2 (a listed insert can be refused by the guard): accepted - reproduced in a test - `insertOnWire` tries the splice on a copy and keeps the old board with a message (`src/main.js`), `spliceInto` added to `src/graph.js`, D28. The list itself still says "fits", not "can play", by design (checking every item would cost time).
+F3 (plus not keyboard operable; aria-expanded wrong while searching): accepted - the plus was already fixed in D27 (verified in headless Chrome by `npm run ui:pass`); `aria-expanded` during search and Tab/Enter on every module-list item are new (`src/board.js`). Not tested with a screen reader: stays open as a to-do.
+F4 (narrow the performance claim): accepted - row renamed, scope note added to `docs/PERF.md`.
+"Main port" rule (use explicit port eligibility): accepted - `in`, `in1`, `in2`... only.
+Direct answers on 0011: acknowledged. Owner listening hour is an owner decision (D26) and stays; Codex's plan does not need it.
+

@@ -33,7 +33,7 @@ import { openGrab } from './grabui.js';
 import { evidenceFor } from './evidence.js';
 import { isTooDense, MAX_EXPANDED } from './guard.js';
 import { buildFormMap, drawFormMap, describeMap, MAP_LENGTHS } from './formmap.js';
-import { makeShareFragment, readShareFragment, describeBoard, SHARE_PREFIX } from './share.js';
+import { makeShareFragment, readShareFragment, describeBoard, checkBoard, SHARE_PREFIX } from './share.js';
 import { loadLibrary } from './library.js';
 import { sliderValues } from './slider.js';
 import { wavBytes, recordingSeconds, recordingName } from './wav.js';
@@ -42,7 +42,7 @@ import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
 import { cleanParams } from './validate.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
 import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
-import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, removeNodesBridged } from './graph.js';
+import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
 
 // Link to this app's source code (the AGPL asks public copies to offer it). Fill in once the repository exists.
 const SOURCE_URL = 'https://github.com/frason/strudel-patchboard';
@@ -467,7 +467,7 @@ const hooks = {
   cableHover(cx, cy, subject) { return board.cableHover(cx, cy, subject); },
   // Drop a module (new, or one already on the board) into a cable: the cable's start plugs into it and it plugs into the cable's end. One undo step.
   insertOnWire(wireId, subject, cx, cy) {
-    let done = null;
+    let done = null, refused = '';
     store.update((g) => {
       const w = g.wires.find((x) => x.id === wireId);
       if (!w) return;
@@ -476,11 +476,15 @@ const hooks = {
       else { const p = cx === undefined ? { x: 0, y: 0 } : board.toWorld(cx, cy); node = makeNode(subject.type, Math.round((p.x - 90) / 24) * 24, Math.round((p.y - 20) / 24) * 24); }
       const plan = node && insertPlan(g, w, node);
       if (!plan) return;
-      if (!subject.nodeId) g.nodes.push(node);
-      g.wires = g.wires.filter((x) => x.id !== w.id);
-      g.wires.push({ id: uid('w'), from: w.from, to: { node: node.id, port: plan.inPort } }, { id: uid('w'), from: { node: node.id, port: 'out' }, to: w.to });
+      // "it fits this cable" is not "the board can still play" (handoff 0012 F2): try the splice on a copy and keep the board as it was if the safety check would refuse the result
+      const trial = JSON.parse(JSON.stringify(g)), tw = trial.wires.find((x) => x.id === w.id);
+      spliceInto(trial, tw, JSON.parse(JSON.stringify(node)), plan);
+      const chk = checkBoard(trial);
+      if (chk.error) { refused = chk.error; return; }
+      spliceInto(g, w, node, plan);
       done = node;
     }, { label: 'drop into cable' });
+    if (refused) toast(`${MODULES[subject.type || nodeById(store.graph, subject.nodeId)?.type]?.title || 'That module'} cannot go into this cable: ${refused.replace(/^The board in this link /, 'the board ')}`, [], 7000);
     if (done) { board.clearWireSel?.(); board.select(done.id); board.reveal(done.id); toast(`${MODULES[done.type].title} is now in the cable`, [undoAction], 3500); }
     return !!done;
   },
@@ -629,6 +633,7 @@ const hooks = {
       if (op.vel !== undefined) c.vel = op.vel;
       if (op.setX !== undefined) applyX(c, pitched, f, op.setX);
       if (op.cycleX) cycleX(c, pitched, f);
+      if (op.setPartLen) { const [k, L] = op.setPartLen, px = parseX(c); if (px.type === 'sub' && c.sub?.[k]) c.sub[k].len = Math.max(1, Math.min(Math.round(L) || 1, px.n - k)); }
       if (op.cycleLen) {
         const max = Math.min(4, n.params.steps - i);
         c.len = ((c.len || 1) % max) + 1;

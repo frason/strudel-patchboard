@@ -210,21 +210,39 @@ export function insertPlan(g, wire, node) {
   return null;
 }
 
+// Put a module into a cable: the cable is replaced by one into the module (on plan.inPort) and one out of it. Changes g; the caller decides whether the result may stay (see insertOnWire).
+export function spliceInto(g, wire, node, plan) {
+  if (!g.nodes.some((n) => n.id === node.id)) g.nodes.push(node);
+  g.wires = g.wires.filter((x) => x.id !== wire.id);
+  g.wires.push({ id: uid('w'), from: wire.from, to: { node: node.id, port: plan.inPort } }, { id: uid('w'), from: { node: node.id, port: 'out' }, to: wire.to });
+}
+
 // Remove modules and, where it is allowed, close the gap: the cable that fed a removed module is joined to each cable that left it, so a chain stays a chain.
-// Only a module with exactly one cable into its main input is bridged; each new cable must pass the same rules as one drawn by hand, otherwise that gap stays open. Modules go one at a time, so a removed run of modules closes up from end to end. Mutates g; returns how many cables were joined.
+// The result is decided on the board as it was BEFORE anything is removed and on the whole set at once, so the same set gives the same board in any order (handoff 0012 F1).
+// Only a module with exactly one cable into its main input (a port called in, in1, in2...) is bridged; a module that had two such cables stays open even when one of its sources
+// is removed too. Several removed modules in a row close up to one cable. Each new cable must pass the same rules as one drawn by hand (whyNot), otherwise that gap stays open.
+const isMainPort = (p) => p === 'in' || /^in\d+$/.test(p);
 export function removeNodesBridged(g, ids) {
+  const gone = new Set(ids.filter((id) => nodeById(g, id)));
+  const orig = g.wires.slice();
+  const mainsOf = (id) => orig.filter((w) => w.to.node === id && isMainPort(w.to.port));
+  const upstream = (from) => {   // the first source that is not itself being removed, or null when a removed module on the way had no single main input
+    let u = from; const seen = new Set();
+    while (gone.has(u.node)) { if (seen.has(u.node)) return null; seen.add(u.node); const m = mainsOf(u.node); if (m.length !== 1) return null; u = m[0].from; }
+    return u;
+  };
+  const adds = [];
+  for (const w of orig) {
+    if (!gone.has(w.from.node) || gone.has(w.to.node)) continue;   // only cables that leave the removed set for a module that stays
+    const up = upstream(w.from);
+    if (up) adds.push({ from: { ...up }, to: { ...w.to } });
+  }
+  g.nodes = g.nodes.filter((x) => !gone.has(x.id)); g.wires = g.wires.filter((w) => !gone.has(w.from.node) && !gone.has(w.to.node));
   let joined = 0;
-  for (const id of ids) {
-    const n = nodeById(g, id); if (!n) continue;
-    const mains = g.wires.filter((w) => w.to.node === id && !w.to.port.startsWith('p:')), outs = g.wires.filter((w) => w.from.node === id);
-    g.nodes = g.nodes.filter((x) => x.id !== id); g.wires = g.wires.filter((w) => w.from.node !== id && w.to.node !== id);
-    if (mains.length !== 1) continue;
-    const up = mains[0].from;
-    for (const o of outs) {
-      if (up.node === o.to.node || g.wires.some((w) => w.from.node === up.node && w.from.port === up.port && w.to.node === o.to.node && w.to.port === o.to.port)) continue;
-      if (whyNot(g, up.node, o.to.node, o.to.port)) continue;
-      g.wires.push({ id: uid('w'), from: { ...up }, to: { ...o.to } }); joined++;
-    }
+  for (const a of adds) {
+    if (a.from.node === a.to.node || g.wires.some((w) => w.from.node === a.from.node && w.from.port === a.from.port && w.to.node === a.to.node && w.to.port === a.to.port)) continue;
+    if (whyNot(g, a.from.node, a.to.node, a.to.port)) continue;
+    g.wires.push({ id: uid('w'), from: a.from, to: a.to }); joined++;
   }
   return joined;
 }

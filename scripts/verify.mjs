@@ -627,6 +627,28 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
     check('delete bridges: a removed run of modules closes up where the kinds allow it (a Melody cannot plug into an Output, so nothing is joined)', n === 0 || g.wires.every((w) => !(w.from.node === mel.id && w.to.node === out.id))); }
   { const { g, mel, tr, syn } = mk(); const n = removeNodesBridged(g, [mel.id]);
     check('delete bridges: a module with nothing plugged into it leaves no new cable', n === 0 && g.wires.length === 3); }
+  // handoff 0012 F1 (Codex): the same set of deleted modules must give the same board in any order; eligibility is decided on the original board and the whole set
+  {
+    const { checkBoard: cb } = await import('../src/share.js');
+    const build = () => { const g = emptyGraph(), a = N('notetext'), b = N('notetext'), f = N('fast'), sy = N('synth'), o = N('output'); a.params.text = 'c3'; b.params.text = 'g3'; g.nodes.push(a, b, f, sy, o); g.wires.push(W(a, f), W(b, f), W(f, sy), W(sy, o)); return { g, a, b, f, sy, o }; };
+    const sigOf = (g) => g.wires.map((w) => `${g.nodes.find((x) => x.id === w.from.node).type}>${g.nodes.find((x) => x.id === w.to.node).type}.${w.to.port}`).sort().join('|');
+    const r1 = build(), r2 = build(); removeNodesBridged(r1.g, [r1.a.id, r1.f.id]); removeNodesBridged(r2.g, [r2.f.id, r2.a.id]);
+    check('delete bridges: deleting the same modules in either order gives the same cables (Codex 0012 F1: Note Pattern + Fast with a second Note Pattern feeding Fast)', sigOf(r1.g) === sigOf(r2.g), sigOf(r1.g) + ' vs ' + sigOf(r2.g));
+    check('delete bridges: a module that had two cables into its main input is not bridged, even when one of those sources is deleted too', !r1.g.wires.some((w) => w.to.node === r1.sy.id), sigOf(r1.g));
+    const chain = () => { const g = emptyGraph(), m = N('melody'), t1 = N('transpose'), t2 = N('transpose'), sy = N('synth'), o = N('output'); g.nodes.push(m, t1, t2, sy, o); g.wires.push(W(m, t1), W(t1, t2), W(t2, sy), W(sy, o)); return { g, m, t1, t2, sy }; };
+    const c1 = chain(), c2 = chain(); removeNodesBridged(c1.g, [c1.t1.id, c1.t2.id]); removeNodesBridged(c2.g, [c2.t2.id, c2.t1.id]);
+    check('delete bridges: two modules in a row removed together close up to one cable, in either order', sigOf(c1.g) === sigOf(c2.g) && c1.g.wires.some((w) => w.from.node === c1.m.id && w.to.node === c1.sy.id), sigOf(c1.g) + ' vs ' + sigOf(c2.g));
+  }
+  // handoff 0012 F2 (Codex): a module can fit a cable and still make a board the safety check refuses (a Note Pattern c3*1024 into a default Fast asks for 2,048 events a cycle)
+  {
+    const { checkBoard: cb } = await import('../src/share.js');
+    const { insertPlan: ip, spliceInto: sp } = await import('../src/graph.js');
+    const g = emptyGraph(), a = N('notetext'), sy = N('synth'), o = N('output'); a.params.text = 'c3*1024'; g.nodes.push(a, sy, o); g.wires.push(W(a, sy), W(sy, o));
+    const fast = N('fast'), wire = g.wires[0], plan = ip(g, wire, fast);
+    check('insert on a cable: the board before the splice is accepted and the module is offered (it fits the cable)', !cb(JSON.parse(JSON.stringify(g))).error && !!plan);
+    const trial = JSON.parse(JSON.stringify(g)); sp(trial, trial.wires[0], fast, plan);
+    check('insert on a cable: the spliced copy is refused by the safety check (so the app keeps the old board and says why)', !!cb(trial).error && trial.wires.length === 3 && g.wires.length === 2, String(cb(trial).error || '').slice(0, 80));
+  }
   { const { g, tr, syn } = mk(); const before = g.wires.length; g.wires.push({ id: 'wx', from: { node: tr.id, port: 'out' }, to: { node: g.nodes[3].id, port: 'in' } });
     removeNodesBridged(g, [tr.id]); const dup = g.wires.filter((w) => w.to.node === syn.id).length;
     check('delete bridges: a new cable is not added twice and every cable left points at a module that exists', dup === 1 && g.wires.every((w) => g.nodes.some((x) => x.id === w.from.node) && g.nodes.some((x) => x.id === w.to.node))); }
@@ -1735,6 +1757,45 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Oleander: the imported board plays what the original plays over 16 cycles (drums, rests, a bass with sweeping filter and random resonance)', a.length > 100 && a.length === b.length && a.every((x, i) => x === b[i]));
 }
 
+
+// ---------- Melody Sequencer: weights inside brackets, brackets up to 12 equal parts, a bare @ (owner decision 2026-11-29; design: docs/design-melody-brackets.md) ----------
+{
+  const { importStrudel: imp } = await import('../src/importer.js');
+  const { queryEvents: qe } = await import('../src/snapshot.js');
+  const { onsets: ons } = await import('../src/events.js');
+  const { parseMini: pm } = await import('../src/mini.js');
+  const sig = (rec) => ons(rec).map((e) => `${e.at[0]}/${e.at[1]}|${e.dur[0]}/${e.dur[1]}|${Object.keys(e.controls).sort().map((k) => k + '=' + JSON.stringify(e.controls[k])).join(',')}`).sort();
+  const same = async (a, b, to = 4) => { const x = sig(await qe(a, { from: 0, to })), y = sig(await qe(b, { from: 0, to })); return x.length > 0 && x.length === y.length && x.every((v, i) => v === y[i]); };
+  const line = (str) => `$: note("${str}").s("sawtooth")\n`;
+  const viaBoard = async (str) => { const r = imp(line(str), { sounds: () => true }); return { r, code: compile(r.graph).code, kind: r.graph.nodes.some((n) => n.type === 'melody') ? 'melody' : r.graph.nodes.some((n) => n.type === 'notetext') ? 'text' : 'other' }; };
+  check('bare @: note("[d3@ a1 a2]") plays exactly what [d3@2 a1 a2] plays in real Strudel, and the reader says weight 2', await same(line('[d3@ a1 a2]'), line('[d3@2 a1 a2]')) && (() => { const m = pm('d3@ a1'); return (m.items || m)[0].len === 2; })());
+  const wanted = ['[d3@2 a1 a2] [a1 e1@2 d1] [- c#2 a1 d#1] [a2 c1@3]', 'c3 [e3 g3 b3 d4 f4 a4] c3 e3', '[c3 e3 g3 b3 d4 f4 a4 c5 e5 g5 b5 d6] c3', '[c3@3 e3] [g3 b3@2 ~]', '[c3 ~ e3@2 ~ g3 b3 d4 f4] ~ c3 e3'];
+  for (const str of wanted) {
+    const { r, code, kind } = await viaBoard(str);
+    check(`Melody Sequencer: "${str}" is held by the grid (not kept as text), nothing is skipped, and the board plays the same events as the original`, kind === 'melody' && !r.report.skipped.length && await same(line(str), code), `${kind}: ${r.report.notes.slice(0, 2).join(' | ').slice(0, 160)}`);
+  }
+  const tooMany = await viaBoard('[c3 e3 g3 b3 d4 f4 a4 c5 e5 g5 b5 d6 f6] c3');
+  check('Melody Sequencer: a bracket of 13 parts stays as text (the limit is 12) and still plays the same', tooMany.kind === 'text' && await same(line('[c3 e3 g3 b3 d4 f4 a4 c5 e5 g5 b5 d6 f6] c3'), tooMany.code));
+  const weightsTooMany = await viaBoard('[c3@7 e3@6] g3');
+  check('Melody Sequencer: weights that add up to 13 parts stay as text and still play the same', weightsTooMany.kind === 'text' && await same(line('[c3@7 e3@6] g3'), weightsTooMany.code));
+  // a property test: generated melodies with brackets, weights and rests go text -> board -> text and must keep every event (the module chosen does not matter, the sound does)
+  let seed = 20261129; const rnd = (n) => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };
+  const NOTES = ['c3', 'd3', 'e3', 'f3', 'g3', 'a3', 'b3', 'c4'];
+  const item = () => { const r = rnd(10); return r < 6 ? NOTES[rnd(NOTES.length)] : r < 8 ? '~' : '-'; };
+  let melodyN = 0, bad = '';
+  for (let k = 0; k < 90 && !bad; k++) {
+    const top = Array.from({ length: 2 + rnd(3) }, () => {
+      if (rnd(3)) { const a = item(), w = rnd(4) === 0 ? '@' + (2 + rnd(2)) : ''; return a + w; }
+      const parts = Array.from({ length: 2 + rnd(5) }, () => item() + (rnd(3) === 0 ? '@' + (2 + rnd(2)) : ''));
+      return '[' + parts.join(' ') + ']' + (rnd(5) === 0 ? '@2' : '');
+    });
+    const str = top.join(' '), { r, code, kind } = await viaBoard(str);
+    if (kind === 'melody') melodyN++;
+    if (r.error || !(await same(line(str), code, 2))) bad = str + ' -> ' + code.replace(/\s+/g, ' ').slice(0, 120);
+  }
+  check('Melody Sequencer: 90 generated melodies with brackets, weights and rests play the same events after going through the board and back', !bad, bad);
+  check('Melody Sequencer: most of the generated melodies were held by the grid, not by text (so the property test really exercised it)', melodyN >= 55, String(melodyN));
+}
 
 // ---------- a pattern kept as code that ends in a drawing call (found by importing a public example, 2026-11-29): ._pianoroll() does not exist in the browser player and stopped the piece ----------
 {

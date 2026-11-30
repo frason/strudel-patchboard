@@ -4,7 +4,7 @@ import { validPack } from './packs.js';
 import { parse } from 'acorn';
 import { makeNode, normalize, validateShape } from './graph.js';
 import { parseMini, Unsupported } from './mini.js';
-import { fmt, MODULES, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES } from './modules.js';
+import { fmt, MODULES, SUB_MAX, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES } from './modules.js';
 import { parseChord, sharpSym, QUALITY_INTERVALS, ARP_STYLES } from './chords.js';
 import { melodyToNotes } from './convert.js';
 import { guardCalls, guardCode } from './guard.js';
@@ -97,12 +97,18 @@ function cellsFromItems(items, kind, conv) {
     let cell;
     if (it.t === 'sub') {
       const subs = expand(it.items);
-      if (subs.length < 2 || subs.length > 4) throw new Skip('brackets with more than 4 steps inside are not supported');
-      if (it.rep && subs.length * it.rep > 4) throw new Skip('a repeated bracket ([a b]*n) with more than 4 steps in all');
-      const reps = it.rep || 1;
-      const base = subs.map((s) => { if (s.rep || s.len || s.t === 'sub' || s.t === 'turns') throw new Skip('nested brackets or modifiers inside a bracket'); return conv(leafOf(s, kind)); });
+      if (subs.length < 2) throw new Skip('a bracket with a single step');
+      const reps = it.rep || 1, empty = () => (kind === 'melody' ? { n: null, d: null } : { on: false });
+      // a part with a weight ([d3@2 a1 a2]) is a part held for that many equal parts: the bracket is split into as many equal parts as the weights add up to
+      const base = [];
+      for (const sp of subs) {
+        if (sp.rep || sp.t === 'sub' || sp.t === 'turns' || sp.slow) throw new Skip('nested brackets, repeats or <...> inside a bracket');
+        const w = sp.len || 1, lf = conv(leafOf(sp, kind));
+        base.push(w > 1 ? { ...lf, len: w } : lf);
+        for (let k = 1; k < w; k++) base.push(empty());
+      }
+      if (base.length * reps > SUB_MAX) throw new Skip(`a bracket that adds up to more than ${SUB_MAX} equal parts`);
       const leaves = Array.from({ length: reps }, () => base).flat();
-      if (leaves.length < 2) throw new Skip('a bracket with a single step');
       cell = { ...(kind === 'melody' ? { n: null, d: null } : { on: false }), len: weight, x: 'sub' + leaves.length, sub: leaves };
     } else {
       if (it.t === 'turns') throw new Skip('<...> inside a sequence');

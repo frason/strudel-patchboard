@@ -36,7 +36,15 @@ export function degreeName(key, d) {
 export function stepText(t, leaf) {
   if (t.rest) return '~';
   const x = parseX(t.cell);
-  let out = x.type === 'sub' ? '[' + Array.from({ length: x.n }, (_, k) => leaf(leafAt(t.cell, k), t)).join(' ') + ']' : leaf(t.cell, t);
+  let out;
+  if (x.type === 'sub') {   // a part with len > 1 is held for that many parts (d3@2); the parts it covers are not written (the same rule as a held step at the top level)
+    const parts = [];
+    for (let k = 0; k < x.n;) {
+      const lf = leafAt(t.cell, k), w = Math.max(1, Math.min(lf.len || 1, x.n - k)), txt = leaf(lf, t);
+      if (txt === '~') { parts.push('~'); k += 1; } else { parts.push(w > 1 ? txt + '@' + w : txt); k += w; }
+    }
+    out = '[' + parts.join(' ') + ']';
+  } else out = leaf(t.cell, t);
   if (x.type === 'rep') out += '*' + x.n;
   if (t.len > 1) out += '@' + t.len;
   return out;

@@ -135,10 +135,10 @@ function makeKnob(spec, onChange) {
 }
 
 // ---------- repeat / bracket picker (icons, like the retrig rate on a hardware drum machine) ----------
-const X_PICK = ['', 'rep2', 'rep3', 'rep4', 'sub2', 'sub3', 'sub4'];
+const X_PICK = ['', 'rep2', 'rep3', 'rep4', ...Array.from({ length: 11 }, (_, k) => 'sub' + (k + 2))];   // plain, play 2-4 times, split in 2 to 12 equal parts
 const X_NAME = { '': 'plain', rep2: 'play twice', rep3: 'play 3 times', rep4: 'play 4 times', sub2: 'split in 2', sub3: 'split in 3', sub4: 'split in 4' };
 export function xIcon(state) {
-  const m = /^(rep|sub)(\d)$/.exec(state || '');
+  const m = /^(rep|sub)(\d{1,2})$/.exec(state || '');
   const t = m ? m[1] : '', n = m ? Number(m[2]) : 1;
   const el = svg('svg', { viewBox: '0 0 24 14', width: 24, height: 14, class: 'xicon' });
   if (t === 'sub') {
@@ -159,16 +159,33 @@ export function xIcon(state) {
   return el;
 }
 let openPicker = null;
-export function openXPicker(anchor, current, pick) {
+export function openXPicker(anchor, current, pick, parts = null) {
   openPicker?.remove();
   const r = anchor.getBoundingClientRect();
-  const pop = h('div', { class: 'xpick', style: `left:${Math.max(8, Math.min(r.left - 8, window.innerWidth - 330))}px;top:${r.bottom + 6}px` },
-    X_PICK.map((st) => h('button', { class: 'xpick-btn' + ((current || '') === st ? ' cur' : ''), title: X_NAME[st], onclick: () => { pick(st); pop.remove(); openPicker = null; } },
-      xIcon(st), h('span', {}, st === '' ? 'plain' : st.startsWith('rep') ? '×' + st[3] : '[' + st[3] + ']'))));
+  const label = (st) => (st === '' ? 'plain' : st.startsWith('rep') ? '×' + st.slice(3) : '[' + st.slice(3) + ']');
+  const partRow = parts && parts.n >= 2 ? h('div', { class: 'xpick-parts' },
+    h('div', { class: 'xpick-h' }, 'How long each part is held (click a number to change it). A held part carries on over the parts after it.'),
+    h('div', { class: 'xpick-row' }, Array.from({ length: parts.n }, (_, k) => {
+      let len = parts.lens[k] || 1;
+      const btn = h('button', { class: 'xpick-part' + (len > 1 ? ' held' : ''), type: 'button', 'aria-label': `Part ${k + 1} of ${parts.n}: held for ${len} part${len > 1 ? 's' : ''}. Press to change.`, title: `part ${k + 1}` },
+        h('small', {}, String(k + 1)), h('b', {}, String(len)));
+      btn.addEventListener('click', () => {
+        len = (len % (parts.n - k)) + 1; parts.set(k, len);
+        btn.lastChild.textContent = String(len); btn.classList.toggle('held', len > 1);
+        btn.setAttribute('aria-label', `Part ${k + 1} of ${parts.n}: held for ${len} part${len > 1 ? 's' : ''}. Press to change.`);
+      });
+      return btn;
+    }))) : null;
+  const pop = h('div', { class: 'xpick', role: 'dialog', 'aria-label': 'Repeat or split this step', style: `left:${Math.max(8, Math.min(r.left - 8, window.innerWidth - 340))}px;top:${Math.min(r.bottom + 6, Math.max(8, window.innerHeight - 260))}px` },
+    h('div', { class: 'xpick-grid' }, X_PICK.map((st) => h('button', { class: 'xpick-btn' + ((current || '') === st ? ' cur' : ''), type: 'button', title: X_NAME[st] || (st.startsWith('sub') ? 'split in ' + st.slice(3) : st), onclick: () => { pick(st); pop.remove(); openPicker = null; } },
+      xIcon(st), h('span', {}, label(st))))),
+    partRow);
   document.body.append(pop);
   openPicker = pop;
+  pop.querySelector('.cur, .xpick-btn')?.focus();
   const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) { pop.remove(); openPicker = null; document.removeEventListener('pointerdown', away, true); } };
   document.addEventListener('pointerdown', away, true);
+  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); pop.remove(); openPicker = null; anchor.focus?.(); } });
 }
 // A text box that only accepts what is on its list: suggestions as you type, arrows and Enter to choose, and anything
 // else snaps back to the last valid value when you leave the box.
@@ -1470,7 +1487,11 @@ export function createBoard(root, store, hooks) {
       lb.addEventListener('pointerdown', (e) => e.stopPropagation());
       lb.style.gridColumn = L0.col(i); lenBtns.push(lb); lenRow.append(lb);
       const xb = h('button', { class: 'len xbtn', title: 'repeat or split this step (click to choose)' });
-      xb.addEventListener('click', () => openXPicker(xb, store.graph.nodes.find((x) => x.id === node.id)?.params.cells[i]?.x, (st) => hooks.setCell(node.id, i, { setX: st })));
+      xb.addEventListener('click', () => {
+        const cell = store.graph.nodes.find((x) => x.id === node.id)?.params.cells[i], px = parseX(cell || {});
+        const parts = px.type === 'sub' ? { n: px.n, lens: Array.from({ length: px.n }, (_, k) => cell.sub?.[k]?.len || 1), set: (k, L) => hooks.setCell(node.id, i, { setPartLen: [k, L] }) } : null;
+        openXPicker(xb, cell?.x, (st) => hooks.setCell(node.id, i, { setX: st }), parts);
+      });
       xb.addEventListener('pointerdown', (e) => e.stopPropagation());
       xb.style.gridColumn = L0.col(i); xBtns.push(xb); xRow.append(xb);
     }
@@ -2008,6 +2029,7 @@ export function createBoard(root, store, hooks) {
         }
       }
       const ownsLeaf = (leaf, row) => (s.pitched ? cellNotes(leaf, deg).includes(model.pitchAt(row)) : !!leaf.on);
+      const ownsLeafCovered = (c, sub, row) => { for (let j = 0; j < sub; j++) { const lj = leafAt(c, j); if (ownsLeaf(lj, row) && j + (lj.len || 1) > sub) return true; } return false; };
       const ownsStep = (c, row) => { const x = parseX(c); return x.type === 'sub' ? Array.from({ length: x.n }, (_, k) => ownsLeaf(leafAt(c, k), row)).some(Boolean) : ownsLeaf(c, row); };
       const lo = s.pitched ? model.rank(model.pitchAt(0)) : 0, hi = s.pitched ? model.rank(model.pitchAt(model.rows - 1)) : 0;
       s.cells.forEach((el) => {
@@ -2022,7 +2044,13 @@ export function createBoard(root, store, hooks) {
           for (let k = i - 1; k >= 0 && owner < 0; k--) if (stepHas(cellsData[k], deg, true) && k + (cellsData[k].len || 1) > i) owner = k;
           tied = owner >= 0 && ownsStep(cellsData[owner], row);
         }
-        el.classList.toggle('tied', tied);
+        // a part held over the parts after it (d3@2 in [d3@2 a1 a2]) shows as tied, and what is under it is not played
+        let subCovered = false;
+        if (x.type === 'sub' && Number.isFinite(sub) && sub >= 0) {
+          for (let j = 0; j < sub && !subCovered; j++) { const lj = leafAt(c, j); if ((s.pitched ? cellNotes(lj, deg).length > 0 : !!lj.on) && j + (lj.len || 1) > sub) subCovered = true; }
+        }
+        el.classList.toggle('on', active && !subCovered);
+        el.classList.toggle('tied', tied || (subCovered && ownsLeafCovered(c, sub, row)));
         const barsN = active && x.type === 'rep' ? x.n : 0;
         let hidden = [];
         if (s.pitched && (row === 0 || row === model.rows - 1)) hidden = cellNotes(leaf, deg).filter((nn) => (row === 0 ? model.rank(nn) < lo : model.rank(nn) > hi));
@@ -2480,6 +2508,9 @@ export function buildPalette(root, hooks, getGraph) {
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
       });
+      // a keyboard can use the list too: Tab to a module, Enter or Space puts it on the board (the same as a click, without a drag)
+      item.tabIndex = 0; item.setAttribute('role', 'button');
+      item.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !item.classList.contains('disabled')) { e.preventDefault(); e.stopPropagation(); hooks.dropFromPalette(type); } });
       items.set(type, item);
       sec.append(item);
     }
@@ -2497,6 +2528,8 @@ export function buildPalette(root, hooks, getGraph) {
       }
       closeSub();
       sec.hidden = !!f && !any; sec.classList.toggle('searching', !!f);
+      // what a screen reader is told must match what is drawn: while searching a section with a match is open, whatever was saved
+      sec.firstElementChild?.setAttribute('aria-expanded', f ? (any ? 'true' : 'false') : (sec.classList.contains('shut') ? 'false' : 'true'));
     }
   });
   return {

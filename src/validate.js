@@ -4,13 +4,13 @@
 // a bounded plain string, or one of the module's own options.
 import { MODULES, defaultParams } from './modules.js';
 
-export const LIMITS = { bytes: 1_500_000, nodes: 400, wires: 1500, groups: 100, cells: 64, tracks: 8, subs: 8, text: 400, pattern: 8000, name: 40, id: 64 };
+export const LIMITS = { bytes: 1_500_000, nodes: 400, wires: 1500, groups: 100, cells: 64, tracks: 8, subs: 12, text: 400, pattern: 8000, name: 40, id: 64 };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const NOTE = /^[a-gA-G][#bs]{0,2}-?\d{1,2}$/;
 const SOUND = /^[A-Za-z0-9_:.\-]{1,80}$/;
 const SYM = /^[A-Ga-g][#b]?[A-Za-z0-9#^+°ø\-/()]{0,14}$/;
-const X_OK = new Set(['', 'rep2', 'rep3', 'rep4', 'sub2', 'sub3', 'sub4', 'rep5', 'rep6', 'rep7', 'rep8', 'rep9']);
+const X_OK = new Set(['', 'rep2', 'rep3', 'rep4', 'sub2', 'sub3', 'sub4', 'sub5', 'sub6', 'sub7', 'sub8', 'sub9', 'sub10', 'sub11', 'sub12', 'rep5', 'rep6', 'rep7', 'rep8', 'rep9']);
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
