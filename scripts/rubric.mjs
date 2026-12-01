@@ -8,6 +8,7 @@
 //   2. Coverage   how many parts of the code the importer could not turn into modules (fewer is better; each is listed with its reason)
 //   3. Economy    as few modules as will do: no effect repeated with the same settings, and few modules for the amount of code
 //   4. Readability  a long run of one-note lines is one pattern, not dozens of modules (the module count shows this)
+const FLAT = { db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#' };   // the importer writes sharps (Eb2 as d#2): the same pitch, so the comparison reads both spellings alike
 import fs from 'fs';
 import path from 'path';
 import { importStrudel } from '../src/importer.js';
@@ -25,7 +26,7 @@ if (doEval) {
   const { evalScope, repl, ref } = await import('@strudel/core'), { transpiler } = await import('@strudel/transpiler'), { makeSliderWithID } = await import('../src/slider.js');
   await evalScope(import('@strudel/core'), import('@strudel/mini'), import('@strudel/tonal'), { sliderWithID: makeSliderWithID(ref) });
   evaluate = async (code) => { const r = repl({ defaultOutput() {}, getTime: () => 0, transpiler, setInterval, clearInterval, onEvalError: (e) => { throw e; } }); const p = await r.evaluate(code, false);
-    return p.queryArc(0, 8).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()}-${h.whole.end.toFraction()} ${JSON.stringify(Object.entries(h.value).filter(([k]) => k !== 'color').sort())}`).sort().join('|'); };   // color only changes how a piano roll is drawn
+    return p.queryArc(0, 8).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()}-${h.whole.end.toFraction()} ${JSON.stringify(Object.entries(h.value).filter(([k]) => k !== 'color').map(([k, v]) => [k, typeof v === 'string' ? v.replace(/^(db|eb|gb|ab|bb)(-?\d)$/i, (m, n, o) => FLAT[n.toLowerCase()] + o) : v]).sort())}`).sort().join('|'); };   // color only changes how a piano roll is drawn
 }
 
 const rows = [];

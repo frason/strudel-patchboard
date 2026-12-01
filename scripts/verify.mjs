@@ -2481,6 +2481,28 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const spl = build('sample', { name: 'bev' }, { n: 4, order: '0 1', mode: 'splice', cuts: '0.1 0.35 0.6' });
       check('Slice cuts: a Splice cannot take cuts, writes equal parts and says to use Slice', /\.splice\(4, "0 1"\)/.test(spl.code) && spl.issues.some((i) => /Splice cannot take cuts/.test(i.msg)));
       check('Slice cuts: sliceCuts reads exactly parts - 1 rising numbers inside the range and nothing else', JSON.stringify(sliceCuts({ cuts: '0.2 0.4' }, 3, [0, 1])) === '{"cuts":[0.2,0.4],"valid":true}' && sliceCuts({ cuts: '' }, 3, [0, 1]).cuts === null && sliceCuts({ cuts: '' }, 3, [0, 1]).valid && !sliceCuts({ cuts: '0.2 0.2' }, 3, [0, 1]).valid && !sliceCuts({ cuts: '0.2 0.4 0.6' }, 3, [0, 1]).valid && !sliceCuts({ cuts: '0 0.4' }, 3, [0, 1]).valid); }
+    // Audio to pattern, spike (roadmap D, src/onsets.js): synthetic drum loops with known hits (nothing real: no file here is a recording)
+    { const { detectOnsets, estimateBpm, loopToPattern } = await import('../src/onsets.js'); const sr = 44100;
+      let seed = 11; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+      const BD = 'x.....x...x.....', SD = '....x.......x...', HH = 'x.x.x.x.x.x.x.x.';
+      const make = (bpm, bars, noise) => { const step = 60 / bpm / 4, n = Math.round(sr * step * 16 * bars) + 2000, x = new Float32Array(n);
+        const kick = (s) => { for (let i = 0; i < 0.25 * sr && s + i < n; i++) { const t = i / sr; x[s + i] += 0.9 * Math.sin(2 * Math.PI * (50 * t + (120 * (1 - Math.exp(-t * 25))) / 25)) * Math.exp(-t * 14); } };
+        const snare = (s) => { for (let i = 0; i < 0.2 * sr && s + i < n; i++) { const t = i / sr; x[s + i] += (0.55 * rnd() + 0.3 * Math.sin(2 * Math.PI * 190 * t)) * Math.exp(-t * 22); } };
+        const hat = (s) => { let p = 0; for (let i = 0; i < 0.05 * sr && s + i < n; i++) { const t = i / sr, r = rnd(); x[s + i] += 0.3 * (r - p * 0.95) * Math.exp(-t * 90); p = r; } };
+        for (let b = 0; b < bars; b++) for (let k = 0; k < 16; k++) { const s0 = Math.round(((b * 16 + k) * step + 0.02) * sr); if (BD[k] === 'x') kick(s0); if (SD[k] === 'x') snare(s0); if (HH[k] === 'x') hat(s0); }
+        if (noise) for (let i = 0; i < n; i++) x[i] += noise * rnd();
+        return { x, step }; };
+      const score = (bpm, noise) => { const { x, step } = make(bpm, 2, noise), o = detectOnsets(x, sr), truth = { bd: BD, sd: SD, hh: HH }, res = {};
+        for (const kind of ['bd', 'sd', 'hh']) { const t = []; for (let b = 0; b < 2; b++) for (let k = 0; k < 16; k++) if (truth[kind][k] === 'x') t.push((b * 16 + k) * step + 0.02); const mine = o.filter((q) => q.kind === kind).map((q) => q.t); res[kind] = { hit: t.filter((v) => mine.some((m) => Math.abs(m - v) < 0.02)).length, of: t.length, extra: mine.filter((m) => !t.some((v) => Math.abs(m - v) < 0.02)).length }; }
+        return res; };
+      const runs = [score(120, 0), score(96, 0), score(120, 0.03), score(140, 0)];
+      check('Onsets (spike): on synthetic loops at 96, 120 and 140 bpm, also with noise, every kick is found at its place and none is invented [' + runs.map((r) => `${r.bd.hit}/${r.bd.of}+${r.bd.extra}`).join(' ') + ']', runs.every((r) => r.bd.hit === r.bd.of && r.bd.extra === 0));
+      check('Onsets (spike): every snare is found, with at most three extra snare hits per loop (a kick or a hat leaking into the snare band); hats are found about half the time or better and none is invented [' + runs.map((r) => `sd ${r.sd.hit}/${r.sd.of}+${r.sd.extra} hh ${r.hh.hit}/${r.hh.of}+${r.hh.extra}`).join(' ') + ']', runs.every((r) => r.sd.hit === r.sd.of && r.sd.extra <= 3 && r.hh.hit >= r.hh.of * 0.5 && r.hh.extra === 0));
+      const tempi = [120, 96, 140].map((b) => { const { x } = make(b, 2, 0); return loopToPattern(x, sr); });
+      check('Onsets (spike): the tempo comes out within 1 bpm for 120, 96 and 140 and the hits sit on the 16th grid within 8 ms [' + tempi.map((t) => `${t.bpm} (${t.errMs} ms)`).join(', ') + ']', [120, 96, 140].every((b, i) => Math.abs(tempi[i].bpm - b) <= 1 && tempi[i].errMs < 8));
+      const lay = tempi[0], one = (row) => row.split(' ').join('');
+      check('Onsets (spike): the kick row is laid on the grid exactly as played (two bars of x.....x...x.....)', one(lay.rows.bd) === (BD + BD).replace(/\./g, '~') && lay.steps === 32);
+      check('Onsets (spike): silence and very short audio give no hits, and the tempo of fewer than three hits is not guessed', detectOnsets(new Float32Array(sr), sr).length === 0 && detectOnsets(new Float32Array(100), sr).length === 0 && estimateBpm([{ t: 0, strength: 1 }, { t: 0.5, strength: 1 }]).bpm === 0 && loopToPattern(new Float32Array(sr), sr).hits === 0); }
     // Rooms, presence: names are cleaned, positions are validated, the sender is rate limited, colours are handed out in turn, a still pointer fades, a ninth person is refused
     { const P = await import('../src/presence.js'); let t = 0; const now = () => t;
       check('Presence: names lose markup and control marks, are cut to 24 characters and never come out empty', P.cleanName('<b>Sam</b>') === 'bSamb' && P.cleanName('  A   B ') === 'A B' && P.cleanName('x'.repeat(60)).length === 24 && P.cleanName('\u0000\u202e') === 'Guest' && P.cleanName(null) === 'Guest');
