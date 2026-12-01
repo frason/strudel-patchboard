@@ -79,15 +79,41 @@ export function audibleLimit(g, n, picked = null) {
   return { cutoff, lowestHz: Math.round(lowestHz * 10) / 10, maxHarmonic: upTo(lowestHz), pickedHz: lowestPickedHz && Math.round(lowestPickedHz * 10) / 10, maxHarmonicPicked: lowestPickedHz ? upTo(lowestPickedHz) : upTo(lowestHz) };
 }
 
+// Every Bank sample or Source whose sound reaches module `id`, through any cable and any module in between (a Stack, a Mixer, a Fast with two inputs ...).
+export function soundsUpstream(g, id) {
+  const seen = new Set(), out = [], todo = [id];
+  while (todo.length && seen.size < 400) { const c = todo.pop(); if (seen.has(c)) continue; seen.add(c); for (const w of g.wires) if (w.to.node === c) { const u = nodeById(g, w.from.node); if (u) { if (u.type === 'sample' || u.type === 'samplesource') out.push(u); else todo.push(u.id); } } }
+  return out;
+}
+// What a Slice really cuts, in one place for the compiler and the picture. Strudel's slice lets a begin or end already on the sound win over its own, so a trimmed sound cannot simply be sliced:
+//   plain   - no sound upstream is trimmed: the whole file, `slice(n, order)`
+//   bounds  - every sound upstream has the same start and end (and it is a slice): the parts are laid inside it, `slice([b0, ..., bn], order)`
+//   dropped - the sounds disagree (some trimmed, some not, or different trims), or it is a splice (it cannot take boundaries): the trim is not used, each whole file is cut
+export function sliceCut(g, node) {
+  const sources = soundsUpstream(g, node.id), trimOf = (u) => [Number(u.params.begin) || 0, u.params.end === undefined ? 1 : Number(u.params.end)];
+  const ranges = sources.map(trimOf), trimmed = sources.filter((u, i) => ranges[i][0] !== 0 || ranges[i][1] !== 1);
+  const fn = node.params.mode === 'splice' ? 'splice' : 'slice';
+  if (!trimmed.length) return { mode: 'plain', range: [0, 1], trimmed, fn };
+  const allSame = ranges.every((r) => r[0] === ranges[0][0] && r[1] === ranges[0][1]);
+  if (fn === 'slice' && allSame) return { mode: 'bounds', range: [ranges[0][0], ranges[0][1]], trimmed, fn };
+  return { mode: 'dropped', range: [0, 1], trimmed, fn, why: fn === 'splice' ? 'splice' : 'different' };
+}
+
 export const EMPTY_NOTE = '// Add an Output module and wire a sound into it';
 export function compile(g) {
   spent = 0; cap = MAX_CHARS;
-  try { return compileBoard(g); } catch (e) {
+  try {
+    const r = compileBoard(g, null);
+    if (r.code === r.run) return r;   // no Source: nothing was renamed
+    // a Source's readable name must not be a sound name something else on the board uses (a synth wave, a drum, a Strudel Code source ...): written again with every name in the first run's strings set aside
+    const words = new Set(); for (const m of r.run.matchAll(/"((?:[^"\\]|\\.)*)"/g)) for (const w of m[1].split(/[^A-Za-z0-9_]+/)) if (w) words.add(w);
+    spent = 0; return compileBoard(g, words);
+  } catch (e) {
     if (e !== OVER) throw e;
     return { code: 'setcpm(120/4)\n\n// this board is too large to write: it would produce more code than the safety check accepts', run: 'setcpm(120/4)\n\n// this board is too large to write: it would produce more code than the safety check accepts', segments: [], lines: [{ from: 0, to: 0, text: '', notes: [] }], issues: [{ msg: `This board would write more than ${MAX_CHARS.toLocaleString('en')} characters of code (cables that fan out repeat modules, and a Take repeats all its notes each time): nothing is written. Plug fewer cables into the same module, or bake the part into one.` }], played: 0, refused: true };
   } finally { cap = Infinity; }
 }
-function compileBoard(g) {
+function compileBoard(g, reserved) {
   const issues = [];
   // the compiler writes a module once for every path that reaches it: a board whose cables fan out so that this is past the limit is not written at all (a few modules can ask for gigabytes), on every route a board takes in
   const cost = expansionCost(g);
@@ -126,11 +152,11 @@ function compileBoard(g) {
     if (sourceAlias.has(ps.canonical)) return sourceAlias.get(ps.canonical);
     const file = ps.path.split('/').pop(), stem = file.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
     let base = stem || 'sample'; if (/^[0-9]/.test(base)) base = 'src_' + base;
-    let a = base, i = 2; while (aliasTaken.has(a) || bankWords.has(a)) a = base + '_' + i++;
+    let a = base, i = 2; while (aliasTaken.has(a) || bankWords.has(a) || (reserved && reserved.has(a))) a = base + '_' + i++;
     aliasTaken.add(a); sourceAlias.set(ps.canonical, a); return a;
   };
   const sliceTrim = new Set();
-  const upstreamSounds = (id) => { const seen = new Set(), out = [], todo = [id]; while (todo.length && seen.size < 300) { const c = todo.pop(); if (seen.has(c)) continue; seen.add(c); for (const w of g.wires) if (w.to.node === c && w.to.port === 'in') { const u = nodeById(g, w.from.node); if (u) { if (u.type === 'sample' || u.type === 'samplesource') out.push(u); else todo.push(u.id); } } } return out; };
+  const upstreamSounds = (id) => soundsUpstream(g, id);
   function input(n, portId, depth, inline) {
     const ws = wiresInto(g, n.id, portId);
     if (!ws.length) return null;
@@ -582,21 +608,21 @@ function compileBoard(g) {
         return chain(up, calls, depth, inline);
       }
       case 'slice': {
-        const srcs = upstreamSounds(n.id), trimOf = (u) => [Number(u.params.begin) || 0, u.params.end === undefined ? 1 : Number(u.params.end)], trimmed = srcs.filter((u) => { const [b, e] = trimOf(u); return b !== 0 || e !== 1; });
-        trimmed.forEach((u) => sliceTrim.add(u.id));
-        let up; try { up = input(n, 'in', depth, inline); } finally { trimmed.forEach((u) => sliceTrim.delete(u.id)); }
-        if (!up) return silent(n, 'sound');
         const k = Math.max(2, Math.min(32, Math.round(Number(p.n)) || 4)), ord = String(p.order || '').replace(/[\r\n"\\]+/g, ' ').trim().slice(0, 500);
-        if (!ord || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(ord)) { issues.push({ node: n.id, msg: `Slice: the order "${ord}" should be numbers and ~ in mini-notation, for example 0 2 1 3. The sound plays uncut until it is.` }); return up; }
-        const fn = p.mode === 'splice' ? 'splice' : 'slice';
-        let first = String(k), cutsNote = '';
-        if (trimmed.length) {
-          const [b, e] = trimOf(trimmed[0]);
-          if (fn === 'slice' && trimmed.every((u) => trimOf(u)[0] === b && trimOf(u)[1] === e)) {   // the parts are laid inside the trim: the boundaries are written out
-            first = '[' + Array.from({ length: k + 1 }, (_, i) => String(Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5)).join(', ') + ']';
-            cutsNote = ` The ${k} parts are laid between the Source's start (${fmt(b)}) and end (${fmt(e)}), so the list holds the ${k + 1} boundaries.`;
-          } else issues.push({ node: n.id, msg: fn === 'splice' ? 'Splice cuts the whole file, so the Source\'s start and end are not used (Strudel\'s splice cannot take part boundaries). Use Slice to cut only the part between the handles.' : 'Two sounds with different start and end points feed this Slice, so their start and end are not used: it cuts each whole file.' });
+        if (!ord || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(ord)) {   // the order is checked first: a Slice that cannot be written leaves the sound it was given exactly as it was, trim included
+          const plain = input(n, 'in', depth, inline); if (!plain) return silent(n, 'sound');
+          issues.push({ node: n.id, msg: `Slice: the order "${ord}" should be numbers and ~ in mini-notation, for example 0 2 1 3. The sound plays uncut until it is.` }); return plain;
         }
+        const cut = sliceCut(g, n), fn = cut.fn;
+        cut.trimmed.forEach((u) => sliceTrim.add(u.id));
+        let up; try { up = input(n, 'in', depth, inline); } finally { cut.trimmed.forEach((u) => sliceTrim.delete(u.id)); }
+        if (!up) return silent(n, 'sound');
+        let first = String(k), cutsNote = '';
+        if (cut.mode === 'bounds') {   // the parts are laid inside the trim: the boundaries are written out
+          const [b, e] = cut.range;
+          first = '[' + Array.from({ length: k + 1 }, (_, i) => String(Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5)).join(', ') + ']';
+          cutsNote = ` The ${k} parts are laid between the Source's start (${fmt(b)}) and end (${fmt(e)}), so the list holds the ${k + 1} boundaries.`;
+        } else if (cut.mode === 'dropped') issues.push({ node: n.id, msg: cut.why === 'splice' ? 'Splice cuts the whole file, so the Source\'s start and end are not used (Strudel\'s splice cannot take part boundaries). Use Slice to cut only the part between the handles.' : 'The sounds that feed this Slice do not share one start and end (some are trimmed and some are not, or the trims differ), so their start and end are not used: it cuts each whole file.' });
         return chain(up, [[S(`.${fn}(${first}, ${q(ord)})`, { ...m, role: 'knob', key: 'order', note: (fn === 'splice' ? `splice(${first}, "${ord}") cuts the sound into ${k} equal parts and plays the ones the order names, each sped up or slowed down to fill its step. Parts are counted from 0.` : `slice(${first}, "${ord}") cuts the sound into ${k} equal parts and plays the ones the order names, at their own length. Parts are counted from 0.`) + cutsNote })]], depth, inline);
       }
       case 'mask': case 'chop': case 'loopat': case 'when': case 'superimpose': case 'off': case 'jux': case 'echo': case 'iter': case 'addnotes': case 'segment': case 'linger': case 'hurry': case 'chunk': case 'inside': case 'press': case 'palindrome': {
@@ -1052,9 +1078,10 @@ function flatten(parts, issues, played) {
       if (!p.runSkip) run += '\n' + '  '.repeat(p.nl);
       continue;
     }
-    const from = code.length;
+    const from = code.length, rfrom = run.length;
     code += p.t; run += p.run !== undefined ? p.run : p.t;
-    if (p.node) segments.push({ from, to: code.length, node: p.node, role: p.role, key: p.key, step: p.step, track: p.track });
+    // rfrom/rto are the same place in `run` (what Strudel really evaluates and reports event positions in); from/to are the place in the text shown
+    if (p.node) segments.push({ from, to: code.length, rfrom, rto: run.length, node: p.node, role: p.role, key: p.key, step: p.step, track: p.track });
     if (p.note) notes.push({ at: from, node: p.node, key: p.key, text: p.note });
   }
   // collapse runs of 3+ newlines produced by empty indents, trim trailing whitespace

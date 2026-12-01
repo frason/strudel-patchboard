@@ -259,3 +259,7 @@ A Sample Source from a local WAV or a GitHub audio-file link: replay, waveform, 
 - 2026-11-27 (handoff 0008, ingested): all eight findings reproduced and fixed with tests (D21): importer order barriers and exact numbers, UTF-8 byte counts and a raw library size test, late admission checks, value ranges for the new transforms, Segment counted as a sampling grid, chord octaves knob removed, descriptions corrected.
 
 - **Source switch (D46):** one Source module with Bank | GitHub file; `samples({...}, 'github:...')` maps import as Sources. Next: reword lesson and blurb text that says "Sample module"; make the code panel's text/board mismatch for `pbsrc_` names friendlier.
+
+- **Rooms (G2) design and phase 0 (D54):** `docs/design-rooms.md` written after the owner's choices (co-edit first, Durable Object, edit and watch links, 24-hour life); `src/roomops.js` (pure operations, convergence and undo tests) built. Next, after Codex's review of the design (handoff 0017): phase 1, the server logic as plain code (`worker/roomlogic.js`) with the hostile-message table, then the Worker and the Pages Function run locally, then the client.
+
+- **Changes from review (2026-11-30, handoff 0016, D55):** eight fixes to the Source switch, the Strudel-valid code, the trimmed Slice and the envelope switch; helper scripts use `.run`; evidence labels say "the code the app runs". Still open: the on-screen check of playing highlights with a Source, and handoffs 0014 and 0015.

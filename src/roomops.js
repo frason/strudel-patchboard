@@ -1,0 +1,243 @@
+// Rooms (G2), phase 0: the pure part. A change to the board, written as a short list of operations that can be sent, checked, applied in a fixed order, undone for one person
+// and replayed on top of a newer board. No network, no DOM. See docs/design-rooms.md (sections 5 to 7) and D54.
+//
+//   diffGraph(before, after)  -> the operations that turn `before` into `after` (what the room layer sends after every store.update)
+//   applyOps(graph, ops)      -> a new graph with the operations applied, and the ones that could not be ({ graph, applied, dropped })
+//   checkOps(ops)             -> null, or a plain reason: the shape and size check a server runs on a message BEFORE it applies anything
+//   settle(graph)             -> the board as the app itself would keep it (cleanGraph, normalize, validateShape): what a server stores
+//   invertOps(ops, before)    -> the operations that undo them; guardedInverse also leaves out what somebody else has changed since
+//   createSync(graph)         -> a client's confirmed board plus its own pending operations, replayed on top (section 7)
+//   createRoomCore(graph)     -> the server's rule in a few lines, used by the tests and by worker/roomlogic.js later
+import { clone, normalize, validateShape, uid } from './graph.js';
+import { cleanGraph, LIMITS } from './validate.js';
+import { MODULES } from './modules.js';
+
+export const OP_LIMITS = { ops: 500, bytes: 256 * 1024, value: 200 * 1024, key: 64, id: 64 };
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const KEY = /^[A-Za-z0-9_]{1,64}$/;
+const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+export const FIELD_KEYS = ['x', 'y', 'w', 'nr', 'collapsed', 'muted', 'alt'];
+
+const same = (a, b) => {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => same(a[k], b[k]));
+};
+const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const setOp = (kind, id, key, v) => (v === undefined ? { op: kind, id, key, del: true } : { op: kind, id, key, value: copy(v) });
+
+// ---------- the difference between two boards ----------
+export function diffGraph(a, b) {
+  const ops = [];
+  const an = new Map(a.nodes.map((n) => [n.id, n])), bn = new Map(b.nodes.map((n) => [n.id, n]));
+  const aw = new Map(a.wires.map((w) => [w.id, w])), bw = new Map(b.wires.map((w) => [w.id, w]));
+  for (const w of a.wires) if (!w.id) throw new Error('every cable needs an id');
+  for (const w of b.wires) if (!w.id) throw new Error('every cable needs an id');
+  const wireSame = (x, y) => x.from.node === y.from.node && x.from.port === y.from.port && x.to.node === y.to.node && x.to.port === y.to.port;
+  // cables first: one that is gone, or changed, then modules that are gone (their other cables go with them)
+  for (const w of a.wires) { const n = bw.get(w.id); if (!n || !wireSame(w, n)) if (an.has(w.from.node) && an.has(w.to.node)) ops.push({ op: 'removeWire', id: w.id }); }
+  for (const n of a.nodes) if (!bn.has(n.id)) ops.push({ op: 'removeNode', id: n.id });
+  for (const n of b.nodes) if (!an.has(n.id)) ops.push({ op: 'addNode', node: copy(n) });
+  for (const n of b.nodes) {
+    const o = an.get(n.id); if (!o) continue;
+    if (o.type !== n.type) { ops.push({ op: 'replaceNode', node: copy(n) }); continue; }
+    for (const k of FIELD_KEYS) if (!same(o[k], n[k])) ops.push(setOp('setField', n.id, k, n[k]));
+    const keys = new Set([...Object.keys(o.params || {}), ...Object.keys(n.params || {})]);
+    for (const k of keys) if (!same((o.params || {})[k], (n.params || {})[k])) ops.push(setOp('setParam', n.id, k, (n.params || {})[k]));
+  }
+  for (const w of b.wires) { const o = aw.get(w.id); if (!o || !wireSame(o, w)) ops.push({ op: 'addWire', wire: copy(w) }); }
+  if (!same(a.groups, b.groups)) ops.push({ op: 'setGroups', groups: copy(b.groups || []) });
+  return ops;
+}
+
+// ---------- the shape and size of a message ----------
+export function checkOps(ops) {
+  if (!Array.isArray(ops)) return 'the changes are not a list';
+  if (!ops.length) return 'the list of changes is empty';
+  if (ops.length > OP_LIMITS.ops) return `too many changes at once (${ops.length}; the limit is ${OP_LIMITS.ops})`;
+  let bytes = 0;
+  try { bytes = JSON.stringify(ops).length; } catch { return 'the changes cannot be read'; }
+  if (bytes > OP_LIMITS.bytes) return 'the changes are too large';
+  for (const o of ops) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return 'a change is not an object';
+    const idOk = (v) => typeof v === 'string' && ID.test(v);
+    switch (o.op) {
+      case 'addNode': case 'replaceNode':
+        if (!o.node || typeof o.node !== 'object' || !idOk(o.node.id)) return 'a module has no valid id';
+        if (typeof o.node.type !== 'string' || !Object.prototype.hasOwnProperty.call(MODULES, o.node.type)) return 'a module has an unknown type';
+        if (JSON.stringify(o.node).length > OP_LIMITS.value) return 'a module is too large';
+        break;
+      case 'removeNode': case 'removeWire': if (!idOk(o.id)) return 'a change names something with no valid id'; break;
+      case 'setField': case 'setParam':
+        if (!idOk(o.id)) return 'a change names a module with no valid id';
+        if (typeof o.key !== 'string' || !KEY.test(o.key) || BAD_KEY.has(o.key)) return 'a change names a setting with an unusable name';
+        if (o.op === 'setField' && !FIELD_KEYS.includes(o.key)) return 'a change names a field a module does not have';
+        if (!o.del && o.value === undefined) return 'a change has no value';
+        if (o.value !== undefined && JSON.stringify(o.value).length > OP_LIMITS.value) return 'a value is too large';
+        break;
+      case 'addWire':
+        if (!o.wire || !idOk(o.wire.id) || !o.wire.from || !o.wire.to || !idOk(o.wire.from.node) || !idOk(o.wire.to.node) || typeof o.wire.from.port !== 'string' || typeof o.wire.to.port !== 'string' || o.wire.to.port.length > 40 || o.wire.from.port.length > 40) return 'a cable is not valid';
+        break;
+      case 'setGroups':
+        if (!Array.isArray(o.groups) || o.groups.length > LIMITS.groups) return 'the groups are not valid';
+        break;
+      default: return 'an unknown kind of change';
+    }
+  }
+  return null;
+}
+
+// ---------- applying them ----------
+// Whole-field, last-one-wins; a change that names something that is not there is dropped, not guessed at. The result still goes through settle() on a server.
+export function applyOps(graph, ops) {
+  const g = clone(graph), applied = [], dropped = [];
+  const node = (id) => g.nodes.find((n) => n.id === id);
+  const drop = (op, why) => dropped.push({ op, why });
+  for (const o of ops) {
+    switch (o.op) {
+      case 'addNode':
+        if (node(o.node.id)) drop(o, 'a module with that id exists');
+        else if (g.nodes.length >= LIMITS.nodes) drop(o, 'too many modules');
+        else { g.nodes.push(copy(o.node)); applied.push(o); }
+        break;
+      case 'removeNode':
+        if (!node(o.id)) drop(o, 'already gone');
+        else { g.nodes = g.nodes.filter((n) => n.id !== o.id); g.wires = g.wires.filter((w) => w.from.node !== o.id && w.to.node !== o.id); applied.push(o); }
+        break;
+      case 'replaceNode': {
+        const i = g.nodes.findIndex((n) => n.id === o.node.id);
+        if (i < 0) drop(o, 'that module is gone'); else { g.nodes[i] = copy(o.node); applied.push(o); }
+        break;
+      }
+      case 'setField': case 'setParam': {
+        const n = node(o.id);
+        if (!n) { drop(o, 'that module is gone'); break; }
+        const target = o.op === 'setField' ? n : (n.params = n.params || {});
+        if (o.del) delete target[o.key]; else target[o.key] = copy(o.value);
+        applied.push(o);
+        break;
+      }
+      case 'addWire':
+        if (g.wires.some((w) => w.id === o.wire.id)) drop(o, 'a cable with that id exists');
+        else if (!node(o.wire.from.node) || !node(o.wire.to.node)) drop(o, 'an end of the cable is gone');
+        else if (g.wires.length >= LIMITS.wires) drop(o, 'too many cables');
+        else { g.wires.push(copy(o.wire)); applied.push(o); }
+        break;
+      case 'removeWire':
+        if (!g.wires.some((w) => w.id === o.id)) drop(o, 'already gone');
+        else { g.wires = g.wires.filter((w) => w.id !== o.id); applied.push(o); }
+        break;
+      case 'setGroups':
+        if (o.groups.length) g.groups = copy(o.groups); else delete g.groups;
+        applied.push(o);
+        break;
+      default: drop(o, 'unknown');
+    }
+  }
+  return { graph: g, applied, dropped };
+}
+
+// The board as the app keeps it: rebuilt from the module specifications, bad cables removed, and checked. Throws when it cannot be kept.
+export function settle(graph) {
+  const c = cleanGraph(clone(graph));
+  normalize(c);
+  c.wires.forEach((w) => { if (!w.id) w.id = uid('w'); });
+  const out = JSON.parse(JSON.stringify(c));   // a plain copy: cleanGraph's result carries hidden fields that validateShape would try to set again
+  validateShape(out);
+  return JSON.parse(JSON.stringify(out));
+}
+
+// ---------- undo for one person ----------
+// The operations that put back what `ops` changed, last first. `before` is the board the operations were applied to.
+export function invertOps(ops, before) {
+  const g = clone(before), inv = [];
+  const node = (id) => g.nodes.find((n) => n.id === id);
+  for (const o of ops) {
+    switch (o.op) {
+      case 'addNode': inv.push({ op: 'removeNode', id: o.node.id }); break;
+      case 'removeNode': { const n = node(o.id); if (n) { inv.push({ op: 'addNode', node: copy(n) }); for (const w of g.wires) if (w.from.node === o.id || w.to.node === o.id) inv.push({ op: 'addWire', wire: copy(w) }); } break; }
+      case 'replaceNode': { const n = node(o.node.id); if (n) inv.push({ op: 'replaceNode', node: copy(n) }); break; }
+      case 'setField': case 'setParam': { const n = node(o.id); if (n) inv.push(setOp(o.op, o.id, o.key, o.op === 'setField' ? n[o.key] : (n.params || {})[o.key])); break; }
+      case 'addWire': inv.push({ op: 'removeWire', id: o.wire.id }); break;
+      case 'removeWire': { const w = g.wires.find((x) => x.id === o.id); if (w) inv.push({ op: 'addWire', wire: copy(w) }); break; }
+      case 'setGroups': inv.push({ op: 'setGroups', groups: copy(g.groups || []) }); break;
+      default: break;
+    }
+    const r = applyOps(g, [o]).graph; g.nodes = r.nodes; g.wires = r.wires; if (r.groups) g.groups = r.groups; else delete g.groups;   // walk the board forward as the operations are undone in reverse
+  }
+  return inv.reverse();
+}
+
+// Undo that does not walk over somebody else's work: an operation of the inverse is kept only when what it would overwrite is still what the forward change left.
+// `forward` are the person's operations, `before` the board they were applied to, `current` the board now. Returns { ops, skipped: [reason] }.
+export function guardedInverse(forward, before, current) {
+  const out = [], skipped = [];
+  const curNode = (id) => current.nodes.find((n) => n.id === id), curWire = (id) => current.wires.find((w) => w.id === id);
+  const have = new Set(current.nodes.map((n) => n.id));   // modules that exist now, plus those this undo brings back (a cable returns only when both ends will be there)
+  const inverse = invertOps(forward, before);
+  // pair each forward change with the value it left: walk forward once to know them
+  const left = new Map(), key = (o) => `${o.op}:${o.id ?? o.node?.id ?? o.wire?.id}:${o.key ?? ''}`;
+  for (const f of forward) {
+    if (f.op === 'setField' || f.op === 'setParam') left.set(`${f.op}:${f.id}:${f.key}`, f.del ? undefined : f.value);
+    else if (f.op === 'addNode') left.set(`node:${f.node.id}`, f.node);
+    else if (f.op === 'replaceNode') left.set(`node:${f.node.id}`, f.node);
+    else if (f.op === 'addWire') left.set(`wire:${f.wire.id}`, f.wire);
+    else if (f.op === 'setGroups') left.set('groups', f.groups);
+  }
+  for (const o of inverse) {
+    switch (o.op) {
+      case 'setField': case 'setParam': {
+        const n = curNode(o.id); if (!n) { skipped.push('that module is gone'); break; }
+        const now = o.op === 'setField' ? n[o.key] : (n.params || {})[o.key], want = left.get(key(o));
+        if (same(now, want)) out.push(o); else skipped.push(`${o.key} was changed after you`);
+        break;
+      }
+      case 'removeNode': { const n = curNode(o.id); if (!n) break; if (same(n, left.get(`node:${o.id}`))) out.push(o); else skipped.push('a module you added was changed after you'); break; }
+      case 'addNode': if (curNode(o.node.id)) skipped.push('a module you removed has been added again'); else { out.push(o); have.add(o.node.id); } break;
+      case 'replaceNode': { const n = curNode(o.node.id); if (n && same(n, left.get(`node:${o.node.id}`))) out.push(o); else skipped.push('a module you changed was changed after you'); break; }
+      case 'removeWire': { const w = curWire(o.id); if (!w) break; if (same(w, left.get(`wire:${o.id}`))) out.push(o); else skipped.push('a cable you made was changed after you'); break; }
+      case 'addWire': if (curWire(o.wire.id)) skipped.push('a cable you removed is there again'); else if (!have.has(o.wire.from.node) || !have.has(o.wire.to.node)) skipped.push('an end of a cable you removed is gone'); else out.push(o); break;
+      case 'setGroups': if (same(current.groups || [], left.get('groups') || [])) out.push(o); else skipped.push('the groups were changed after you'); break;
+      default: break;
+    }
+  }
+  return { ops: out, skipped };
+}
+
+// ---------- a client's side (section 7) ----------
+export function createSync(graph) {
+  let confirmed = clone(graph), pending = [];
+  const view = () => { let g = confirmed; for (const p of pending) g = applyOps(g, p.ops).graph; return g; };
+  return {
+    get confirmed() { return confirmed; },
+    get pending() { return pending; },
+    view,
+    local(opId, ops) { pending.push({ opId, ops }); },                                         // my change, sent and not yet acknowledged
+    ack(opId, applied) { pending = pending.filter((p) => p.opId !== opId); confirmed = applyOps(confirmed, applied).graph; },   // the server's own account of my change
+    remote(applied) { confirmed = applyOps(confirmed, applied).graph; },                       // somebody else's, already applied by the server
+    reject(opId) { pending = pending.filter((p) => p.opId !== opId); },                         // the server refused it: it never happened
+    replaceConfirmed(g) { confirmed = clone(g); },
+  };
+}
+
+// ---------- the server's side, in a few lines ----------
+export function createRoomCore(graph) {
+  let current = settle(graph), rev = 0;
+  return {
+    get graph() { return current; },
+    get rev() { return rev; },
+    // returns { ok: true, rev, applied } (applied = what really changed, as a diff of the stored boards) or { ok: false, reason }
+    receive(ops) {
+      const bad = checkOps(ops); if (bad) return { ok: false, reason: bad };
+      let next;
+      try { next = settle(applyOps(current, ops).graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
+      const applied = diffGraph(current, next);
+      if (!applied.length) return { ok: true, rev, applied };
+      current = next; rev++;
+      return { ok: true, rev, applied };
+    },
+  };
+}

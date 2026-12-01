@@ -1010,7 +1010,7 @@ store.onSave((ok) => { if (!ok && Date.now() - lastSaveWarn > 300000) { lastSave
 // ---------- visuals from real events ----------
 function segmentsAt(loc) {
   const hit = [];
-  for (const s of evaluated.segments) if (loc.start >= s.from && loc.end <= s.to) hit.push(s);
+  for (const s of evaluated.segments) if (loc.start >= (s.rfrom ?? s.from) && loc.end <= (s.rto ?? s.to)) hit.push(s);   // event positions come from the code that ran, which differs from the text shown when a Source has a readable name
   return hit;
 }
 engine.onHap(({ locations, delayMs, durMs }) => {
@@ -1019,9 +1019,10 @@ engine.onHap(({ locations, delayMs, durMs }) => {
   for (const loc of locations) {
     for (const s of segmentsAt(loc)) {
       nodes.add(s.node);
-      if (s.role === 'mini' && s.key === undefined && store.graph.nodes.find((x) => x.id === s.node)?.type === 'sample') textHits.push([s.node, loc.start - s.from - 1, loc.end - s.from - 1]);
+      const rf = s.rfrom ?? s.from;
+      if (s.role === 'mini' && s.key === undefined && store.graph.nodes.find((x) => x.id === s.node)?.type === 'sample') textHits.push([s.node, loc.start - rf - 1, loc.end - rf - 1]);
       if (s.step !== undefined) steps.push([s.node, s.step, s.track]);
-      if (s.role === 'mini') ranges.push(loc);
+      if (s.role === 'mini') ranges.push({ start: Math.min(s.to, s.from + (loc.start - rf)), end: Math.min(s.to, s.from + (loc.end - rf)) });   // back to the text shown
     }
   }
   if (!nodes.size) return;

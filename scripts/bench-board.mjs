@@ -23,9 +23,9 @@ await queryEvents('$: note(60)', { to: 1 });
 let worst = 0;
 for (const [name, g] of boards) {
   const cost = expansionCost(g), cs = [], gs = []; let r;
-  for (let i = 0; i < 5; i++) { let t = performance.now(); r = compile(g); cs.push(performance.now() - t); t = performance.now(); var bad = guardCode(r.code); gs.push(performance.now() - t); }
+  for (let i = 0; i < 5; i++) { let t = performance.now(); r = compile(g); cs.push(performance.now() - t); t = performance.now(); var bad = guardCode(r.run); gs.push(performance.now() - t); }
   if (r.refused || bad) { console.log(name.padEnd(36), String(cost).padStart(6), String(r.code.length).padStart(8), med(cs).toFixed(1).padStart(8), med(gs).toFixed(1).padStart(7), '  refused: ' + (bad || r.issues[0]?.msg.slice(0, 50))); continue; }
-  const rs = []; let n = 0; for (let i = 0; i < 5; i++) { const t = performance.now(); const rec = await queryEvents(r.code, { from: 0, to: 4 }); rs.push(performance.now() - t); n = rec.events.length; }
+  const rs = []; let n = 0; for (let i = 0; i < 5; i++) { const t = performance.now(); const rec = await queryEvents(r.run, { from: 0, to: 4 }); rs.push(performance.now() - t); n = rec.events.length; }
   const t1 = performance.now(), m = await buildFormMap(g, { cycles: 32 }), mapMs = performance.now() - t1, minRead = Math.min(...m.voices.map((v) => v.readCycles)), notes = [...new Set(m.voices.map((v) => v.note).filter(Boolean))].join('; ').slice(0, 60);
   worst = Math.max(worst, ...rs);
   console.log(name.padEnd(36), String(cost).padStart(6), String(r.code.length).padStart(8), med(cs).toFixed(1).padStart(8), med(gs).toFixed(1).padStart(7), med(rs).toFixed(1).padStart(9), String(n).padStart(7), mapMs.toFixed(0).padStart(8), `${minRead}/32`.padStart(11), notes);

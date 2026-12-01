@@ -151,7 +151,8 @@ export function cleanGraph(g) {
     let rawParams = n.params;
     if ((n.type === 'sample' || n.type === 'samplesource') && rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) && !('env' in rawParams)) {
       // a board from before the envelope switch: its attack, decay and release knobs rested at 0.001, 0.05 and 0.01 and those were not written; now 0 means "none" and the switch says whether they are written. A knob that was moved stays on, one that rested is none, so the code and the sound do not change.
-      const was = (v, rest) => (v === undefined || v === rest ? 0 : v), a = was(rawParams.attack, 0.001), d = was(rawParams.decay, 0.05), r = was(rawParams.release, 0.01);
+      // A knob that rested stays none. An explicit 0 (written as .decay(0) or .release(0) before) is NOT none in Strudel: a set decay makes the sound die away and a set release ends the sample at its step, so it becomes the smallest value Strudel reads the same way (decay 0.001, release 0.01); an explicit attack 0 is the same sound as none.
+      const was = (v, rest, least) => (v === undefined || v === rest ? 0 : v === 0 ? least : v), a = was(rawParams.attack, 0.001, 0), d = was(rawParams.decay, 0.05, 0.001), r = was(rawParams.release, 0.01, 0.01);
       rawParams = { ...rawParams, attack: a, decay: d, release: r, env: Number(a) > 0 || Number(d) > 0 || Number(r) > 0 ? 'on' : 'off' };
     }
     const params = cleanParams(n.type, rawParams);

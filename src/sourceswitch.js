@@ -1,7 +1,7 @@
 import { cleanParams } from './validate.js';
 
 // Source module: turn a Bank (sample) into a GitHub file (samplesource) or back, in place. Shared settings carry over; the side being left is remembered on the node (alt).
-export const SOURCE_SHARED = ['speed', 'attack', 'decay', 'release', 'lpf', 'gain', 'pan', 'begin', 'end'];
+export const SOURCE_SHARED = ['env', 'speed', 'attack', 'decay', 'release', 'lpf', 'gain', 'pan', 'begin', 'end'];   // env is the envelope's Off | On: the stage values without it would change the sound
 export function flipSource(n, mode, src) {
   const keep = {}; for (const k of SOURCE_SHARED) if (n.params[k] !== undefined) keep[k] = n.params[k];
   const alt = n.alt || {};

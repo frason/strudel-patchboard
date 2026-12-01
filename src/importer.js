@@ -972,7 +972,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       let bounds = null;
       if (n === 'slice' && a.length === 2 && a[0].type === 'ArrayExpression' && a[0].elements.length >= 3 && a[0].elements.length <= 33 && a[0].elements.every((x) => x && num(x) !== null)) {
         const xs = a[0].elements.map((x) => num(x)), k = xs.length - 1, b = xs[0], e = xs[k];
-        if (b >= 0 && e <= 1 && e > b && xs.every((x, i) => Math.abs(x - (b + ((e - b) * i) / k)) <= 2e-5) && src.length && src.every((x) => x.type === 'sample' || x.type === 'samplesource')) bounds = { k, b, e };
+        if (b >= 0 && e <= 1 && e > b && xs.every((x, i) => x === Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5) && src.length && src.every((x) => x.type === 'sample' || x.type === 'samplesource')) bounds = { k, b, e };
       }
       const v = bounds ? bounds.k : num(a[0]), raw = a.length === 2 ? str(a[1]) : null, t = raw !== null && raw.length <= 500 && !/["\\\n]/.test(raw) ? raw : null;
       if (a.length !== 2 || v === null || !Number.isInteger(v) || v < 2 || v > 32) throw new Skip(`${n}() with something other than a whole number of parts from 2 to 32 and an order`);
@@ -1070,7 +1070,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       const targets = src.filter((s) => (s.type === 'synth' ? SYNTH_P : SAMP_P)[n]);
       targets.forEach((t) => setParam(t, (t.type === 'synth' ? SYNTH_P : SAMP_P)[n], a[0], S.stmt));
       if (['attack', 'decay', 'release'].includes(SAMP_P[n])) targets.forEach((t) => {   // a sample with an envelope call has its envelope switched on; attack(0) is written as 0.001 (the same sound: the shortest attack Strudel uses) because 0 means "none" here
-        if (t.type === 'sample' || t.type === 'samplesource') { t.params.env = 'on'; if (SAMP_P[n] === 'attack' && t.params.attack === 0) t.params.attack = 0.001; }
+        if (t.type === 'sample' || t.type === 'samplesource') { t.params.env = 'on'; const k = SAMP_P[n], least = { attack: 0.001, decay: 0.001, release: 0.01 }[k]; if (t.params[k] === 0) t.params[k] = least; }   // an explicit 0 is not none (a set decay or release changes the sound): it is read as the smallest value Strudel treats the same
       });
       return;
     }

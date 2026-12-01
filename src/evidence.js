@@ -29,7 +29,7 @@ const quiet = (rec) => rec.warnings.length === 0;   // a record that was cut, fo
 export async function evidenceFor(graph, { cycles = 8, sounds = () => true } = {}) {
   const labels = [], made = compile(graph), code = made.code, bad = guardCode(made.run);
   if (made.refused) return { labels: [{ id: 'guard', ok: false, text: 'The board cannot be written safely: ' + (made.issues[0]?.msg || 'too large') }], ok: false };
-  labels.push(bad ? { id: 'guard', ok: false, text: 'The code is refused by the safety check: ' + bad } : { id: 'guard', ok: true, text: 'The code passes the safety check.' });
+  labels.push(bad ? { id: 'guard', ok: false, text: 'The code the app runs is refused by the safety check: ' + bad } : { id: 'guard', ok: true, text: 'The code the app runs passes the safety check.' });
   if (bad) return { labels, ok: false };
   if (made.issues && made.issues.length) labels.push({ id: 'left-out', ok: false, text: `The compiler left ${made.issues.length} part${made.issues.length === 1 ? '' : 's'} of the board out (${made.issues.slice(0, 2).map((i) => i.msg).join('; ')}), so the checks below describe only the code that was kept, not the whole board.` });
   try {

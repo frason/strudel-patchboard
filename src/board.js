@@ -1,4 +1,5 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
+import { sliceCut } from './compile.js';
 import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -2044,13 +2045,15 @@ export function createBoard(root, store, hooks) {
       if (up.type === 'sample') { other = 'a Sample'; break; }
       cur = MODULES[up.type]?.out === 'through' ? up : null;
     }
+    const cutInfo = node.type === 'slice' ? sliceCut(g, node) : null;   // what the compiler really cuts: a Slice lays its parts inside the trim only when every sound upstream shares it
+    if (cutInfo) range = cutInfo.range;
     const ps = spec ? parseSampleSpec(spec) : null, st = ps && ps.ok ? hooks.sourceStatus(spec) : null;
     const say = (t) => { if (note.textContent !== t) note.textContent = t; };
     const draw = () => {
       const base = v.ctl.slicePicBase; if (!base) return;
       const chop = node.type === 'chop', n = chop ? Math.max(1, Math.min(64, Number(node.params.n) || 8)) : Math.max(2, Math.min(32, Number(node.params.n) || 4)), g2 = cv.getContext('2d'), W = cv.width, H = cv.height, acc = accent();
       // Both cut the part the Source plays (start at .. end at): the pieces are laid inside that range and the rest is dimmed
-      const b0 = Math.min(0.98, Math.max(0, range[0])), e0 = Math.max(b0 + 0.02, Math.min(1, range[1])), x0 = b0 * W, wide = (e0 - b0) * W;
+      const b0 = Math.min(1, Math.max(0, range[0])), e0 = Math.min(1, Math.max(b0, range[1])), x0 = b0 * W, wide = (e0 - b0) * W;
       g2.clearRect(0, 0, W, H); g2.drawImage(base, 0, 0);
       if (b0 > 0 || e0 < 1) { g2.fillStyle = 'rgba(11,15,19,0.6)'; g2.fillRect(0, 0, x0, H); g2.fillRect(x0 + wide, 0, W - x0 - wide, H); }
       const dense = n > 24, labels = !chop || n <= 16;
@@ -2076,7 +2079,7 @@ export function createBoard(root, store, hooks) {
       return;
     }
     if (box) { box.hidden = false; box.classList.remove('ghost'); }
-    say('');
+    say(cutInfo && cutInfo.mode === 'dropped' ? (cutInfo.why === 'splice' ? 'A splice cuts the whole file: the Source\'s start and end are not used.' : 'The sounds here do not share one start and end, so it cuts each whole file.') : '');
     cv.hidden = false; v.ctl.slicePicDraw = draw;
     if (v.ctl.slicePicFor === spec && v.ctl.slicePicBase) { draw(); return; }
     v.ctl.slicePicFor = spec;

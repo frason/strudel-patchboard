@@ -21,7 +21,7 @@ for (const l of LESSONS) {
   const { code } = compile(l.graph());
   const r = importStrudel(code);
   if (r.error) { bad++; console.log('FAIL', l.title, r.error); continue; }
-  const code2 = compile(r.graph).code;
+  const code2 = compile(r.graph).run;
   let a, b;
   try { a = await events(code); b = await events(code2); } catch (e) { bad++; console.log('EVAL', l.title, e.message); continue; }
   const same = a.length === b.length && a.every((x, i) => x === b[i]);
@@ -43,9 +43,9 @@ for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => x.endsWit
     const sk = r.report.skipped.length;
     const k = r.empty ? 'none' : sk ? 'partial' : 'full';
     tally[k]++;
-    try { await events(compile(r.graph).code); } catch (e) { tally.evalfail++; console.log('EVALFAIL', it.title, e.message.slice(0, 100)); }
+    try { await events(compile(r.graph).run); } catch (e) { tally.evalfail++; console.log('EVALFAIL', it.title, e.message.slice(0, 100)); }
     let eq = '';
-    if (k === 'full') { try { const A = await events(it.code), B = await events(compile(r.graph).code); eq = A.length === B.length && A.every((x, i) => x === B[i]) ? ' (same events)' : ' (EVENTS DIFFER ' + A.length + ' vs ' + B.length + ')'; } catch (e) { eq = ' (orig eval: ' + e.message.slice(0, 50) + ')'; } }
+    if (k === 'full') { try { const A = await events(it.code), B = await events(compile(r.graph).run); eq = A.length === B.length && A.every((x, i) => x === B[i]) ? ' (same events)' : ' (EVENTS DIFFER ' + A.length + ' vs ' + B.length + ')'; } catch (e) { eq = ' (orig eval: ' + e.message.slice(0, 50) + ')'; } }
     console.log(k.padEnd(7), it.title + eq);
     r.report.skipped.slice(0, 4).forEach((s) => console.log('        skip', s.line, s.text.slice(0, 60), '--', s.reason));
   }
