@@ -21,6 +21,7 @@
     "handoff:fetch": "node scripts/handoff.mjs fetch",
     "handoff:index": "node scripts/handoff.mjs index",
     "docs": "node scripts/build-docs.mjs --out public",
+    "test:ui": "node scripts/ui-interactions.mjs",
     "perf:play": "node --import ./scripts/stub-loader.mjs scripts/perf-play.mjs",
     "bench:query": "node --import ./scripts/stub-loader.mjs scripts/bench-query.mjs",
     "ui:pass": "node --import ./scripts/stub-loader.mjs scripts/ui-pass.mjs",

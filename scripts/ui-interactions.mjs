@@ -1,0 +1,113 @@
+// Real-input checks of the page, in headless Chrome against the dev server this script starts itself: `npm run test:ui` (needs Chrome; not part of `npm test`).
+// It drives the page with REAL mouse and key events (Input.dispatchMouseEvent / dispatchKeyEvent), not dispatched ones: synthetic pointer events hid two faults of the velocity bars
+// (a short bar could not be grabbed above its top, and the strip was rebuilt mid-drag so the drag stopped). Prints ok/FAIL lines; exit code 1 on any FAIL.
+//   npm run test:ui
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PORT = 5198, DEBUG = 9557;
+const CHROME = process.env.CHROME_BIN || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+if (!CHROME) { console.error('Chrome not found: set CHROME_BIN'); process.exit(2); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const procs = [];
+const stop = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } };
+process.on('exit', stop);
+
+procs.push(spawn(process.execPath, [new URL('../node_modules/vite/bin/vite.js', import.meta.url).pathname, '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore' }));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-ui-'));
+procs.push(spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1400,900', 'about:blank'], { stdio: 'ignore' }));
+for (let i = 0; i < 60; i++) { try { await fetch(`http://127.0.0.1:${DEBUG}/json/version`); await fetch(`http://127.0.0.1:${PORT}/`); break; } catch { await sleep(250); } }
+const list = await (await fetch(`http://127.0.0.1:${DEBUG}/json/list`)).json();
+const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl);
+await new Promise((r) => { ws.onopen = r; });
+let id = 0; const pending = new Map();
+ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); } };
+const send = (method, params = {}) => new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 300)); return r.result.result.value; };
+let fails = 0;
+const check = (name, ok, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ' ' + extra)); if (!ok) fails++; };
+const mouse = (type, x, y, buttons = 0) => send('Input.dispatchMouseEvent', { type, x, y, button: buttons || type === 'mouseReleased' ? 'left' : 'none', buttons, clickCount: 1 });   // a release names the button that goes up
+const key = async (k, code, vk, modifiers = 0) => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers }); };
+
+await send('Page.enable'); await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(6000);
+await ev(`document.querySelector('.intro-back')?.remove()`);
+const fit = () => ev(`(()=>{ const b=[...document.querySelectorAll('.zoom button')].find(x=>x.textContent==='fit'); b&&b.click(); })()`);
+const node = (nid) => `[...document.querySelectorAll('.node')].find(e=>e.dataset.id==='${nid}')`;
+const param = (nid, k) => ev(`window.__app.store.graph.nodes.find(n=>n.id==='${nid}').params['${k}']`);
+
+// ---------- Note Pattern: velocity bars ----------
+await ev(`(async()=>{ const G = await import('/src/graph.js'); window.__app.store.update((g)=>{ g.nodes=[]; g.wires=[]; const n=G.makeNode('notetext',20,20,{text:'c3 e3 ~ g3@2 c4', vel:''}); n.id='NT'; g.nodes.push(n); }); })()`);
+await sleep(1500); await fit(); await sleep(500);
+const cols = async () => JSON.parse(await ev(`JSON.stringify([...${node('NT')}.querySelectorAll('.rollvel .vcol')].map(c=>{const r=c.getBoundingClientRect(); return {x:r.left+r.width/2, top:r.top, bottom:r.bottom}}))`));
+let cs = await cols();
+check('Velocity: a Note Pattern shows one bar column for each of its four notes', cs.length === 4);
+const c = cs[1], mid = (c.top + c.bottom) / 2;
+await mouse('mouseMoved', c.x, mid); await mouse('mousePressed', c.x, mid, 1); await sleep(80);
+await mouse('mouseMoved', c.x, c.bottom - 2, 1); await sleep(120); const down = await param('NT', 'vel');
+await mouse('mouseMoved', c.x, c.top + 1, 1); await sleep(120); const up = await param('NT', 'vel');
+await mouse('mouseReleased', c.x, c.top - 20, 0); await sleep(300);
+check('Velocity: dragging a bar down lowers that note only (and every note gets a velocity)', /^1 0\.[01]\d* ~ 1@2 1$/.test(down), down);
+check('Velocity: dragging the same bar back up raises it (the drag does not stop after one step)', /^1 0\.9\d* ~ 1@2 1$/.test(up), up);
+cs = await cols(); const c3 = cs[2];
+await mouse('mouseMoved', c3.x, c3.bottom - 2); await mouse('mousePressed', c3.x, c3.bottom - 2, 1); await mouse('mouseReleased', c3.x, c3.bottom - 2, 0); await sleep(300); const low = await param('NT', 'vel');
+await mouse('mouseMoved', c3.x, c3.top + 1); await mouse('mousePressed', c3.x, c3.top + 1, 1); await mouse('mouseReleased', c3.x, c3.top + 1, 0); await sleep(300); const high = await param('NT', 'vel');
+check('Velocity: a click near the bottom of a column lowers a note and a click near the top raises it again, above where the bar was', /0\.1@2/.test(low) && /0\.9\d*@2/.test(high), `${low} | ${high}`);
+
+// ---------- Slice: dividers and click to hear ----------
+await ev(`(async()=>{
+  const G = await import('/src/graph.js'), M = await import('/src/sampleengine.js'); const st = window.__app.store;
+  const rate=8000, n=rate*2, b=new Uint8Array(44+n), dv=new DataView(b.buffer), w4=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  w4(0,'RIFF'); dv.setUint32(4,36+n,true); w4(8,'WAVE'); w4(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true); dv.setUint32(24,rate,true); dv.setUint32(28,rate,true); dv.setUint16(32,1,true); dv.setUint16(34,8,true); w4(36,'data'); dv.setUint32(40,n,true);
+  for(let i=0;i<n;i++){ const t=i/rate, k=Math.floor(t*4), env=Math.exp(-((t*4)%1)*5); b[44+i]=128+Math.round(110*env*Math.sin(2*Math.PI*(300+k*350)*t)); }
+  const real = window.fetch; window.fetch = async (u, i) => String(u).includes('raw.githubusercontent.com/review') ? new Response(b, {status:200, headers:{'content-length':String(b.length)}}) : real(u, i);
+  const spec = 'github:review/fixture@' + 'a'.repeat(40) + '/t.wav';
+  st.update((g)=>{ g.nodes=[]; g.wires=[]; const so=G.makeNode('samplesource',0,0,{src:spec}); so.id='SO'; const sl=G.makeNode('slice',320,0,{n:4,order:'0 1 2 3',mode:'slice'}); sl.id='SL'; const o=G.makeNode('output',700,0,{}); o.id='OUT'; g.nodes.push(so,sl,o); g.wires.push({id:'wa',from:{node:'SO',port:'out'},to:{node:'SL',port:'in'}},{id:'wb',from:{node:'SL',port:'out'},to:{node:'OUT',port:'in'}}); });
+  await M.sourceManager().request(spec,{origin:'own'});
+  window.__heard = []; const h = window.__app.hooks; const orig = h.preview; h.preview = (x) => { window.__heard.push(x); return orig ? orig.call(h, x) : true; };
+})()`);
+await sleep(2000); await fit(); await sleep(600);
+const pic = async () => JSON.parse(await ev(`JSON.stringify((()=>{ const cv=${node('SL')}.querySelector('canvas.slicepic'); const r=cv.getBoundingClientRect(); return {left:r.left, width:r.width, y:r.top+r.height/2, hidden:cv.hidden}; })())`));
+let p = await pic();
+check('Slice: the picture of the loaded file is shown', !p.hidden && p.width > 50);
+const at = (f) => p.left + f * p.width;
+await mouse('mouseMoved', at(0.5), p.y);
+check('Slice: the pointer becomes a drag cursor only over a divider', (await ev(`${node('SL')}.querySelector('canvas.slicepic').style.cursor`)) === 'ew-resize');
+await mouse('mouseMoved', at(0.62), p.y);
+check('Slice: and not between dividers', (await ev(`${node('SL')}.querySelector('canvas.slicepic').style.cursor`)) === 'default');
+await ev('window.__heard.length = 0');
+await mouse('mouseMoved', at(0.5), p.y); await mouse('mousePressed', at(0.5), p.y, 1); await sleep(60);
+await mouse('mouseMoved', at(0.4), p.y, 1); await sleep(120); await mouse('mouseReleased', at(0.4), p.y, 0); await sleep(300);
+check('Slice: dragging the middle divider from 0.5 to 0.4 writes the cuts "0.25 0.4 0.75" and plays nothing', (await param('SL', 'cuts')) === '0.25 0.4 0.75' && (await ev('window.__heard.length')) === 0, await param('SL', 'cuts'));
+await mouse('mouseMoved', at(0.4), p.y, 0); await mouse('mousePressed', at(0.4), p.y, 1); await sleep(60);
+await mouse('mouseMoved', at(0.99), p.y, 1); await sleep(120); await mouse('mouseReleased', at(0.99), p.y, 0); await sleep(300);
+const cuts2 = (await param('SL', 'cuts')).split(' ').map(Number);
+check('Slice: a divider cannot be dragged past its neighbour', cuts2[1] < cuts2[2] && cuts2[1] > 0.4, cuts2.join(' '));
+await ev(`${node('SL')}.querySelector('.slice-reset').click()`); await sleep(300);
+check('Slice: "Equal parts" clears the cuts', (await param('SL', 'cuts')) === '');
+await ev('window.__heard.length = 0');
+await mouse('mouseMoved', at(0.37), p.y); await mouse('mousePressed', at(0.37), p.y, 1); await mouse('mouseReleased', at(0.37), p.y, 0); await sleep(300);
+const heard = JSON.parse(await ev('JSON.stringify(window.__heard)'));
+check('Slice: clicking inside the second part asks to hear exactly that part (0.25 to 0.5 of the file, half a second)', heard.length === 1 && Math.abs(heard[0].begin - 0.25) < 1e-6 && Math.abs(heard[0].end - 0.5) < 1e-6 && Math.abs(heard[0].dur - 0.5) < 0.02, JSON.stringify(heard));
+await ev(`window.__app.store.update((g)=>{ const s=g.nodes.find(n=>n.id==='SO'); s.params.begin=0.5; s.params.end=1; })`); await sleep(600);
+await ev('window.__heard.length = 0'); p = await pic();
+await mouse('mouseMoved', at(0.1), p.y); await mouse('mousePressed', at(0.1), p.y, 1); await mouse('mouseReleased', at(0.1), p.y, 0); await sleep(300);
+const trimmed = JSON.parse(await ev('JSON.stringify(window.__heard)'));
+check('Slice: with the Source trimmed to its second half the first part is 0.5 to 0.625 of the file', trimmed.length === 1 && Math.abs(trimmed[0].begin - 0.5) < 1e-6 && Math.abs(trimmed[0].end - 0.625) < 1e-6, JSON.stringify(trimmed));
+
+// ---------- Cmd+K ----------
+await ev(`document.activeElement.blur?.()`);
+const META = 4;
+const showPalette = await ev(`(()=>{ const ps=document.querySelector('.pal-search'); return !!ps && ps.offsetParent!==null; })()`);
+if (!showPalette) await ev(`[...document.querySelectorAll('button')].find(b=>b.title==='Show or hide the module list')?.click()`);
+await sleep(400);
+await key('k', 'KeyK', 75, META); await sleep(300);
+check('Cmd+K with the module list showing puts the cursor in its search box', (await ev(`document.activeElement.className`)) === 'pal-search', await ev(`document.activeElement.className`));
+await ev(`document.activeElement.blur(); [...document.querySelectorAll('button')].find(b=>b.title==='Collapse the module list')?.click()`); await sleep(400);
+await key('Escape', 'Escape', 27); await key('k', 'KeyK', 75, META); await sleep(400);
+check('Cmd+K with the list hidden opens the add-module box with the cursor in it', /add-search/.test(await ev(`document.activeElement.className`)), await ev(`document.activeElement.className`));
+
+console.log(fails ? `\n${fails} FAILED` : '\nall ok');
+ws.close(); stop();
+process.exit(fails ? 1 : 0);

@@ -1497,7 +1497,8 @@ export function createBoard(root, store, hooks) {
       // click a part of the picture to hear just that part (Slice and Chop; a drag on a divider is not a click)
       ctl.slicePic.addEventListener('pointerdown', (ev) => {
         if (ev.button || ctl.sliceGrab) return;
-        const d = ctl.sliceDrag; if (!d || !d.name || !d.seconds) return;
+        const d = ctl.sliceDrag;
+        if (!d || !d.name || !d.seconds) return;
         const r = ctl.slicePic.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
         if (d.can) { const reach = (ev.pointerType === 'touch' ? 18 : 10) / r.width; for (let i = 1; i < d.n; i++) if (Math.abs(d.pos[i] - f) <= reach) return; }   // a press on a divider drags it, it does not play
         let j = 0; for (let i = 0; i < d.n; i++) if (d.pos[i] <= f) j = i;
