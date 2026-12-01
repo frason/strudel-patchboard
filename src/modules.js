@@ -128,10 +128,10 @@ export const MODULES = {
   },
   notetext: {
     title: 'Note Pattern', cat: 'sequencer', out: 'notes', data: { noteroll: true },
-    blurb: 'A melody written as text, for tunes too long or too detailed for the step grid: note("c4@3 e4 ~ [g3,b3]@2"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. The velocity box (how hard each note is played) takes a pattern with exactly the same steps ("0.8@3 0.5 ~ 0.7@2"). Code that spells out a long melody lands here when it does not fit the Melody Sequencer.',
+    blurb: 'A melody written as text, for tunes too long or too detailed for the step grid: note("c4@3 e4 ~ [g3,b3]@2"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. Velocity is how hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes to set it, or type it in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes ("0.8@3 0.5 ~ 0.7@2"). Leave it empty for full volume. Code that spells out a long melody lands here when it does not fit the Melody Sequencer.',
     params: [
       { key: 'text', label: 'notes', kind: 'text', wrap: true, collapse: true, def: 'c3 e3 g3 c4' },
-      { key: 'vel', label: 'velocity', kind: 'text', wrap: true, collapse: true, def: '', tip: 'optional: how hard each note is played, 0 to 1, with exactly the same steps as the notes' },
+      { key: 'vel', label: 'velocity', kind: 'text', wrap: true, collapse: true, def: '', placeholder: '1 0.5 0.8 ~ 0.6', tip: 'optional: how hard each note is played, 0 to 1, with exactly the same steps as the notes' },
     ],
   },
   randnotes: {
@@ -401,6 +401,7 @@ export const MODULES = {
     params: [
       { key: 'n', label: 'parts', kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many equal parts the sound is cut into' },
       { key: 'order', label: 'order', kind: 'text', def: '0 1 2 3', always: true, tip: 'which part plays at each step, counting from 0: "0 2 1 3", "0*2 ~ 3", "<0 1> 2"' },
+      { key: 'cuts', label: 'cuts', kind: 'text', def: '', hide: true },   // where the dividers sit when they were dragged (parts - 1 positions in the file, 0 to 1, rising, as text); empty means equal parts
       { key: 'mode', label: 'how', kind: 'select', def: 'slice', options: [['slice', 'slice: parts as they are'], ['splice', 'splice: each part fills its step']] },
     ],
   },

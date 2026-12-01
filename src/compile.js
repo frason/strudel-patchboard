@@ -89,6 +89,15 @@ export function soundsUpstream(g, id) {
 //   plain   - no sound upstream is trimmed: the whole file, `slice(n, order)`
 //   bounds  - every sound upstream has the same start and end (and it is a slice): the parts are laid inside it, `slice([b0, ..., bn], order)`
 //   dropped - the sounds disagree (some trimmed, some not, or different trims), or it is a splice (it cannot take boundaries): the trim is not used, each whole file is cut
+// The dragged cut positions of a Slice: `parts - 1` numbers rising strictly inside the played range, or null (equal parts). `valid` is false when something was written but cannot be used.
+export function sliceCuts(p, k, range) {
+  const text = String(p.cuts ?? '').trim();
+  if (!text) return { cuts: null, valid: true };
+  if (!/^[0-9. ]+$/.test(text)) return { cuts: null, valid: false };
+  const xs = text.split(/\s+/).map(Number), [b, e] = range;
+  const ok = xs.length === k - 1 && xs.every((x, i) => Number.isFinite(x) && x > b && x < e && (i === 0 || x > xs[i - 1]));
+  return ok ? { cuts: xs, valid: true } : { cuts: null, valid: false };
+}
 export function sliceCut(g, node) {
   const sources = soundsUpstream(g, node.id), trimOf = (u) => [Number(u.params.begin) || 0, u.params.end === undefined ? 1 : Number(u.params.end)];
   const ranges = sources.map(trimOf), trimmed = sources.filter((u, i) => ranges[i][0] !== 0 || ranges[i][1] !== 1);
@@ -615,7 +624,7 @@ function compileBoard(g, reserved) {
       }
       case 'slice': {
         const k = Math.max(2, Math.min(32, Math.round(Number(p.n)) || 4)), ord = String(p.order || '').replace(/[\r\n"\\]+/g, ' ').trim().slice(0, 500);
-        if (!ord || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(ord)) {   // the order is checked first: a Slice that cannot be written leaves the sound it was given exactly as it was, trim included
+        if (!ord || !/^[-\d\s.~<>\[\]{}%!@*\/,]+$/.test(ord)) {   // the order is checked first: a Slice that cannot be written leaves the sound it was given exactly as it was, trim included
           const plain = input(n, 'in', depth, inline); if (!plain) return silent(n, 'sound');
           issues.push({ node: n.id, msg: `Slice: the order "${ord}" should be numbers and ~ in mini-notation, for example 0 2 1 3. The sound plays uncut until it is.` }); return plain;
         }
@@ -624,6 +633,15 @@ function compileBoard(g, reserved) {
         let up; try { up = input(n, 'in', depth, inline); } finally { cut.trimmed.forEach((u) => sliceTrim.delete(u.id)); }
         if (!up) return silent(n, 'sound');
         let first = String(k), cutsNote = '';
+        const custom = cut.mode !== 'dropped' && fn === 'slice' ? sliceCuts(p, k, cut.mode === 'bounds' ? cut.range : [0, 1]) : { cuts: null, valid: !String(p.cuts ?? '').trim() };
+        if (custom.cuts) {   // the dividers were dragged: the boundaries are written out, rising, from the start of the played part to its end
+          const [b, e] = cut.mode === 'bounds' ? cut.range : [0, 1], r5 = (x) => String(Math.round(x * 1e5) / 1e5);
+          first = '[' + [r5(b), ...custom.cuts.map(r5), r5(e)].join(', ') + ']';
+          cutsNote = ` The ${k} parts were cut where you dragged the dividers, so the list holds the ${k + 1} boundaries.`;
+        } else if (!custom.valid || (String(p.cuts ?? '').trim() && fn !== 'slice')) {
+          issues.push({ node: n.id, msg: fn !== 'slice' ? 'Splice cannot take cuts you dragged (Strudel\'s splice takes only a number of parts): the parts are equal. Use Slice to keep the cuts.' : 'The cuts you dragged do not fit any more (the number of parts or the Source\'s start and end changed): the parts are equal. Press "Equal parts" under the picture to clear them.' });
+        }
+        if (custom.cuts) { /* written above */ } else
         if (cut.mode === 'bounds') {   // the parts are laid inside the trim: the boundaries are written out
           const [b, e] = cut.range;
           first = '[' + Array.from({ length: k + 1 }, (_, i) => String(Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5)).join(', ') + ']';

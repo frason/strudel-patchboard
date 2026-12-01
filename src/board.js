@@ -1,5 +1,5 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
-import { sliceCut } from './compile.js';
+import { sliceCut, sliceCuts } from './compile.js';
 import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -1372,8 +1372,8 @@ export function createBoard(root, store, hooks) {
       } else if (spec.kind === 'text' || spec.kind === 'code') {
         // wrap: a long pattern breaks onto new lines inside the box (and the box grows) instead of scrolling sideways or stretching the module
         const inp = spec.wrap
-          ? h('textarea', { class: 'txt wrapbox', rows: 1, spellcheck: 'false', oninput: (e) => { const t = e.target.value.replace(/\s*\n\s*/g, ' '); if (t !== e.target.value) e.target.value = t; autosize(e.target); hooks.setParam(node.id, spec.key, t); } })
-          : h('input', { class: 'txt', type: 'text', spellcheck: 'false', oninput: (e) => hooks.setParam(node.id, spec.key, e.target.value) });
+          ? h('textarea', { class: 'txt wrapbox', rows: 1, spellcheck: 'false', placeholder: spec.placeholder, oninput: (e) => { const t = e.target.value.replace(/\s*\n\s*/g, ' '); if (t !== e.target.value) e.target.value = t; autosize(e.target); hooks.setParam(node.id, spec.key, t); } })
+          : h('input', { class: 'txt', type: 'text', spellcheck: 'false', placeholder: spec.placeholder, oninput: (e) => hooks.setParam(node.id, spec.key, e.target.value) });
         inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (spec.wrap && e.key === 'Enter') e.preventDefault(); });
         if (spec.wrap && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => autosize(inp)).observe(inp);
         // collapse: a long text shows as one line and opens to its full size when you click into it or press the arrow
@@ -1411,7 +1411,7 @@ export function createBoard(root, store, hooks) {
             flash(from, to, ms) { const r = { from, to }; active.add(r); paint(); setTimeout(() => { active.delete(r); paint(); }, ms); },
           };
         }
-        const wrap = h('label', { class: 'field' }, h('span', {}, spec.label), collapseBtn ? h('span', { class: 'collwrap' }, inp, collapseBtn) : (hlWrap || inp));
+        const wrap = h('label', { class: 'field' }, h('span', {}, spec.label), collapseBtn ? h('span', { class: 'collwrap' }, inp, collapseBtn) : (hlWrap || inp), spec.hint ? h('small', { class: 'field-hint' }, spec.hint) : null);   // hint: always-visible help under the box, for a box with a syntax of its own
         wrap.addEventListener('mouseenter', () => hooks.hover?.({ node: node.id, key: spec.key }));
         wrap.addEventListener('mouseleave', () => hooks.hover?.({ node: node.id }));
         ctl.inputs[spec.key] = inp;
@@ -1494,6 +1494,37 @@ export function createBoard(root, store, hooks) {
       ctl.sliceNote = h('div', { class: 'srcstat slicenote' });
       ctl.sliceBox = h('div', { class: 'srcbox ghost' }, ctl.sliceNote, ctl.slicePic);   // like the Source: until the file is loaded the box shows the faint wave with the message over it
       body.prepend(ctl.sliceBox);
+      if (node.type === 'slice') {
+        // Dragging the dividers (Slice only: Strudel's splice and a Chop have no list of cuts). The cuts are kept as positions in the file, rising, as text in the module's `cuts`.
+        ctl.sliceReset = h('button', { class: 'btn sm slice-reset', type: 'button', hidden: true, title: 'Put the dividers back to equal parts' }, 'Equal parts');
+        ctl.sliceReset.addEventListener('click', () => hooks.setParam(node.id, 'cuts', ''));
+        ctl.sliceBox.after(ctl.sliceReset);
+        ctl.sliceActive = 1;
+        const setCut = (i, rel) => {   // move divider i to rel (0 to 1 across the picture), staying between its neighbours
+          const d = ctl.sliceDrag; if (!d || !d.can || i < 1 || i >= d.n) return;
+          const gap = 0.01, r = Math.min(d.pos[i + 1] - gap, Math.max(d.pos[i - 1] + gap, rel));
+          const abs = d.pos.slice(1, -1).map((p, j) => (j + 1 === i ? r : p)).map((p) => Math.round((d.b0 + p * (d.e0 - d.b0)) * 1e5) / 1e5);
+          hooks.setParam(node.id, 'cuts', abs.join(' '));
+        };
+        const rel = (ev) => { const r = ctl.slicePic.getBoundingClientRect(); return { f: (ev.clientX - r.left) / r.width, px: r.width }; };
+        const nearest = (ev, reach) => { const d = ctl.sliceDrag; if (!d || !d.can) return -1; const { f, px } = rel(ev); let best = -1, dist = reach / px; for (let i = 1; i < d.n; i++) { const dd = Math.abs(d.pos[i] - f); if (dd <= dist) { dist = dd; best = i; } } return best; };
+        ctl.slicePic.addEventListener('pointermove', (ev) => { if (!ev.buttons) ctl.slicePic.style.cursor = nearest(ev, 8) >= 0 ? 'ew-resize' : 'default'; });
+        ctl.slicePic.addEventListener('pointerdown', (ev) => {
+          const i = nearest(ev, ev.pointerType === 'touch' ? 18 : 10); if (i < 0) return;
+          ev.stopPropagation(); ev.preventDefault(); ctl.sliceActive = i; try { ctl.slicePic.setPointerCapture(ev.pointerId); } catch { /* synthetic pointer */ }
+          const move = (e2) => setCut(i, rel(e2).f);
+          ctl.slicePic.addEventListener('pointermove', move);
+          ctl.slicePic.addEventListener('pointerup', () => ctl.slicePic.removeEventListener('pointermove', move), { once: true });
+        });
+        // the keyboard: Up and Down choose a divider, Left and Right move it (Shift for bigger steps)
+        ctl.slicePic.addEventListener('focus', () => { ctl.sliceFocus = true; ctl.slicePicDraw?.(); });
+        ctl.slicePic.addEventListener('blur', () => { ctl.sliceFocus = false; ctl.slicePicDraw?.(); });
+        ctl.slicePic.addEventListener('keydown', (e) => {
+          e.stopPropagation(); const d = ctl.sliceDrag; if (!d || !d.can) return;
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); ctl.sliceActive = Math.min(d.n - 1, Math.max(1, (ctl.sliceActive || 1) + (e.key === 'ArrowUp' ? 1 : -1))); ctl.slicePicDraw?.(); }
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const i = Math.min(d.n - 1, Math.max(1, ctl.sliceActive || 1)); setCut(i, d.pos[i] + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.02 : 0.005)); }
+        });
+      }
     }
     if (node.type === 'sample' && ctl.soundField && ctl.inputs.bank) ctl.soundField.prepend(ctl.inputs.bank.closest('.field'));   // the bank decides which sounds exist, so it comes first, above the sound
     // order for a sound maker: the sound first, then the envelope, then (for a synth wave only) the wave buttons, then the knobs
@@ -2060,6 +2091,12 @@ export function createBoard(root, store, hooks) {
     if (cutInfo) range = cutInfo.range;
     const ps = spec ? parseSampleSpec(spec) : null, st = ps && ps.ok ? hooks.sourceStatus(spec) : null;
     const say = (t) => { if (note.textContent !== t) note.textContent = t; };
+    { // dividers can be dragged on a Slice (not Splice, not Chop) once the file is loaded
+      const canDrag = node.type === 'slice' && node.params.mode !== 'splice' && !!cutInfo && cutInfo.mode !== 'dropped' && !!st && st.state === 'ready';
+      cv.tabIndex = canDrag ? 0 : -1;
+      cv.title = node.type === 'chop' ? 'The part of the sample that plays, chopped into equal pieces.' : canDrag ? 'Drag a dotted line to move a cut. With the keyboard: Up and Down choose a line, Left and Right move it.' : 'The sample cut into equal parts, numbered from 0 like the order below.';
+      if (v.ctl.sliceReset) v.ctl.sliceReset.hidden = !String(node.params.cuts ?? '').trim();
+    }
     const draw = () => {
       const base = v.ctl.slicePicBase; if (!base) return;
       const chop = node.type === 'chop', n = chop ? Math.max(1, Math.min(64, Number(node.params.n) || 8)) : Math.max(2, Math.min(32, Number(node.params.n) || 4)), g2 = cv.getContext('2d'), W = cv.width, H = cv.height, acc = accent();
@@ -2068,11 +2105,15 @@ export function createBoard(root, store, hooks) {
       g2.clearRect(0, 0, W, H);
       const sx = Math.min(base.width - 1, Math.round(b0 * base.width)), sw = Math.max(1, Math.round((e0 - b0) * base.width));
       g2.drawImage(base, sx, 0, Math.min(sw, base.width - sx), base.height, 0, 0, W, H);
+      // the dividers: equal parts, or where they were dragged (positions in the file, shown relative to the part of the file on screen)
+      const live = store.graph.nodes.find((x) => x.id === node.id)?.params || node.params, found = !chop && cutInfo && cutInfo.mode !== 'dropped' && node.params.mode !== 'splice' ? sliceCuts(live, n, [b0, e0]) : { cuts: null };
+      const pos = found.cuts ? [0, ...found.cuts.map((c) => (c - b0) / Math.max(1e-9, e0 - b0)), 1] : Array.from({ length: n + 1 }, (_, i) => i / n);
+      v.ctl.sliceDrag = { pos, n, b0, e0, can: !chop && !!cutInfo && cutInfo.mode !== 'dropped' && live.mode !== 'splice', custom: !!found.cuts };
       const dense = n > 24, labels = !chop || n <= 16;
       g2.strokeStyle = acc; g2.fillStyle = acc; g2.lineWidth = 1; g2.setLineDash(dense ? [] : [4, 3]); g2.font = '600 11px ui-monospace, monospace'; g2.textBaseline = 'top';
       for (let i = 0; i < n; i++) {
-        const x = Math.round(x0 + (i * wide) / n) + 0.5;
-        if (i) { g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); }
+        const x = Math.round(x0 + pos[i] * wide) + 0.5;
+        if (i) { g2.lineWidth = v.ctl.sliceFocus && v.ctl.sliceActive === i ? 3 : 1; g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); g2.lineWidth = 1; }
         if (!labels) continue;
         const label = String(i), tw = g2.measureText(label).width, lx = Math.min(W - tw - 5, x + 2);
         g2.setLineDash([]); g2.fillStyle = 'rgba(11,15,19,0.8)'; g2.fillRect(lx - 1, 2, tw + 4, 14); g2.fillStyle = acc; g2.fillText(label, lx + 1, 3); g2.setLineDash(dense ? [] : [4, 3]);

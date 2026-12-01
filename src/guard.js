@@ -61,8 +61,8 @@ export function expandedSize(str) {
     while (i < n && str[i] !== close) {
       const c = str[i];
       if (/[\s,.|~-]/.test(c) && !(c === '-' && /\d/.test(str[i + 1] || ''))) { if (c === '~') total += 1; i++; continue; }
-      let base;
-      if (c === '[' || c === '<' || c === '{') { const cl = c === '[' ? ']' : c === '<' ? '>' : '}'; i++; base = seq(cl, depth + 1); if (str[i] === cl) i++; }
+      let base, curly = false;   // curly: a {a b c} group, whose %n sets how many steps it makes per cycle
+      if (c === '[' || c === '<' || c === '{') { curly = c === '{'; const cl = c === '[' ? ']' : c === '<' ? '>' : '}'; i++; base = seq(cl, depth + 1); if (str[i] === cl) i++; }
       else { let j = i; while (j < n && !/[\s,|\[\]<>{}*!@(/]/.test(str[j])) j++; if (j === i) { i++; continue; } i = j; base = 1; }
       let mult = 1, copies = 1;
       for (;;) {
@@ -71,7 +71,7 @@ export function expandedSize(str) {
           const open = str[i + 1], cl = open === '[' ? ']' : open === '<' ? '>' : '}'; let d = 0, j = i + 1; for (; j < n; j++) { if (str[j] === open) d++; else if (str[j] === cl && --d === 0) break; }
           mult *= Math.max(1, strMax(str.slice(i + 1, j + 1))); i = j + 1; continue;
         }
-        if (m) { i += m[0].length; if (m[1] === '*' && m[2]) mult *= Math.max(1, Number(m[2])); else if (m[1] === '!') copies += m[2] ? Number(m[2]) - 1 : 1; continue; }
+        if (m) { i += m[0].length; if (m[1] === '%' && curly && m[2]) base = Math.max(1, Number(m[2])); else if (m[1] === '*' && m[2]) mult *= Math.max(1, Number(m[2])); else if (m[1] === '!') copies += m[2] ? Number(m[2]) - 1 : 1; continue; }
         if (str[i] === '(') { const e = /^\(\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*-?\d+)?\s*\)/.exec(str.slice(i)); if (!e) break; i += e[0].length; mult *= Math.max(1, Number(e[1]), Number(e[2])); continue; }   // the work is in the steps, not only the hits
         break;
       }
@@ -88,7 +88,7 @@ class Refuse extends Error {}
 const at = (node, code) => { const line = code.slice(0, node.start).split('\n').length; return `line ${line}`; };
 
 // A string with a bracket is counted too, not only those with * ! or (: a plain 16 x 12 grid is 192 events, and .fast(6) after it 1,152 (0014 F4).
-const tooBig = (text, node, code) => { if (typeof text === 'string' && text.length > 3 && /[*!(\[]/.test(text)) { const n = expandedSize(text); if (n > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this pattern is too dense for Patchboard's estimate: it expands to about ${n > 1e9 ? 'billions of' : n.toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred). Lower the repeat counts (the number after * or !), or thin the rhythm`); return Math.max(1, n); } return 1; };
+const tooBig = (text, node, code) => { if (typeof text === 'string' && text.length > 3 && /[*!(\[%]/.test(text)) { const n = expandedSize(text); if (n > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this pattern is too dense for Patchboard's estimate: it expands to about ${n > 1e9 ? 'billions of' : n.toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred). Lower the repeat counts (the number after * or !), or thin the rhythm`); return Math.max(1, n); } return 1; };
 function expr(node, code, ctx) {
   if (++ctx.nodes > MAX_NODES) throw new Refuse('the code is too large');
   switch (node.type) {

@@ -972,16 +972,22 @@ export function importStrudel(code, { sounds = null } = {}) {
       let bounds = null;
       if (n === 'slice' && a.length === 2 && a[0].type === 'ArrayExpression' && a[0].elements.length >= 3 && a[0].elements.length <= 33 && a[0].elements.every((x) => x && num(x) !== null)) {
         const xs = a[0].elements.map((x) => num(x)), k = xs.length - 1, b = xs[0], e = xs[k];
-        if (b >= 0 && e <= 1 && e > b && xs.every((x, i) => x === Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5) && src.length && src.every((x) => x.type === 'sample' || x.type === 'samplesource')) bounds = { k, b, e };
+        const rising = b >= 0 && e <= 1 && e > b && xs.every((x, i) => i === 0 || x > xs[i - 1]), onSources = src.length && src.every((x) => x.type === 'sample' || x.type === 'samplesource');
+        if (rising && onSources) {
+          const equal = xs.every((x, i) => x === Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5);
+          // a list that is not equal parts is the dividers dragged by hand: kept as the Slice's cuts (positions in the file), the ends as the Source's start and end
+          const cuts = equal ? '' : xs.slice(1, -1).map((x) => String(x)).join(' ');
+          if (equal || (/^[0-9. e+-]+$/.test(cuts) && !/e/.test(cuts))) bounds = { k, b, e, cuts };
+        }
       }
       const v = bounds ? bounds.k : num(a[0]), raw = a.length === 2 ? str(a[1]) : null, t = raw !== null && raw.length <= 500 && !/["\\\n]/.test(raw) ? raw : null;
       if (a.length !== 2 || v === null || !Number.isInteger(v) || v < 2 || v > 32) throw new Skip(`${n}() with something other than a whole number of parts from 2 to 32 and an order`);
-      if (t === null || !t.trim() || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(t)) throw new Skip(`${n}() with an order that is not plain numbers in mini-notation`);
+      if (t === null || !t.trim() || !/^[-\d\s.~<>\[\]{}%!@*\/,]+$/.test(t)) throw new Skip(`${n}() with an order that is not plain numbers in mini-notation`);
       if (S.kind === 'notes') throw new Skip(`${n}() on notes: it cuts recorded sounds`);
       for (const k of ['begin', 'end', 'speed', 'unit', 'cut', 'loopAt', 'chop', 'striate', 'hurry', 'segment', 'linger', 'chunk', 'chunkBack', n === 'slice' ? 'splice' : 'slice']) if (S.callNames.has(k) && k !== 'cut') throw new Skip(`${n}() on a line that also sets ${k}(), where the order of the calls matters`);
       if (S.callNames.has('slice') && S.callNames.has('splice')) throw new Skip('slice() and splice() on one line');
       if (bounds) src.forEach((x) => { if (bounds.b !== 0) x.params.begin = bounds.b; if (bounds.e !== 1) x.params.end = bounds.e; });
-      S.pre.push({ type: 'slice', params: { n: v, order: t.trim(), mode: n } }); return;
+      S.pre.push({ type: 'slice', params: { n: v, order: t.trim(), mode: n, ...(bounds && bounds.cuts ? { cuts: bounds.cuts } : {}) } }); return;
     }
     if (n === 'chop' || n === 'striate') {
       const v = num(a[0]);

@@ -113,13 +113,50 @@ export function timeScaleOf(graph, nodeId) {
 function view(node, ctl, { store, hooks, h }, kind) {
   const paramsOf = () => (store.graph.nodes.find((x) => x.id === node.id) || node).params;
   const canvas = h('canvas', { class: 'rollcanvas', role: 'img', 'aria-label': kind === 'notes' ? 'The notes of this pattern as a piano roll' : 'The hits of this pattern as a strip' });
-  const scroll = h('div', { class: 'rollscroll' }, canvas);
+  const velStrip = h('div', { class: 'rollvel', hidden: true, role: 'group', 'aria-label': 'Velocity of each note: drag a bar up or down' });   // notes only: one bar per note under the roll
+  const scroll = h('div', { class: 'rollscroll' }, canvas, kind === 'notes' ? velStrip : null);
   const info = h('div', { class: 'rollinfo' });
   const fitBtn = h('button', { type: 'button', class: 'rollfit', title: 'Fit the whole pattern in the box, or show it at a readable size and scroll along it' }, 'fit');
   const foot = h('div', { class: 'rollfoot' }, info, fitBtn);
   const wrap = h('div', { class: 'rollwrap' }, scroll, foot);
   let fit = false, events = null, cycles = 1, scale = 1, key = '', timer = 0, seq = 0, error = '', lastLay = null, selfEdit = false;
   const editState = () => { const P = paramsOf(); return cycles === 1 && lastLay && hooks ? (kind === 'hits' ? (parseHitTree(P.text) ? { tree: true } : null) : parseEditable(P.text, P.vel, kind)) : null; };
+  // ---- velocity bars (notes): drag a bar up or down to set how hard that note is played ----
+  const VH = 18, velWord = (v) => String(Math.round(Math.min(1, Math.max(0.05, v)) * 20) / 20);
+  const drawVel = () => {
+    const ed = kind === 'notes' && lastLay && lastLay.ppc ? editState() : null;
+    velStrip.hidden = !ed; if (!ed) return;
+    const unitPx = lastLay.ppc / ed.total;
+    velStrip.style.width = (canvas.offsetWidth || lastLay.width || 0) + 'px';
+    velStrip.replaceChildren();
+    let u = 0;
+    ed.steps.forEach((s, i) => {
+      const x = u * unitPx, w = s.w * unitPx; u += s.w;
+      if (s.n === '~') return;
+      const v = s.v === '' || s.v === '~' ? 1 : Math.min(1, Math.max(0, Number(s.v) || 0));
+      const bar = h('div', { class: 'vb', title: `velocity ${Math.round(v * 100) / 100}: drag up or down, double-click for full`, style: `left:${x + 1}px;width:${Math.max(3, w - 2)}px;height:${Math.max(2, v * VH)}px` });
+      bar.addEventListener('pointerdown', (e) => dragVel(e, i, bar));
+      bar.addEventListener('dblclick', () => { setVel(i, 1); drawVel(); });
+      velStrip.append(bar);
+    });
+  };
+  const setVel = (i, v) => {   // one step's velocity; the first edit gives every note a velocity (full) so the two patterns have the same steps; all full again means no velocity at all
+    const ed = editState(); if (!ed) return;
+    const steps = ed.steps.map((s) => ({ ...s }));
+    if (!ed.hasVel) steps.forEach((s) => { s.v = s.n === '~' ? '~' : '1'; });
+    steps[i].v = velWord(v);
+    const allFull = steps.every((s) => s.n === '~' || s.v === '1');
+    selfEdit = true; hooks.setParam(node.id, 'vel', allFull ? '' : writeEditable(steps, true).vel); selfEdit = false;
+  };
+  const dragVel = (e, i, bar) => {
+    if (e.button) return; e.preventDefault(); e.stopPropagation();
+    try { bar.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    const rect = velStrip.getBoundingClientRect();
+    const at = (ev) => { const v = (rect.bottom - ev.clientY) / (rect.height || VH); bar.style.height = Math.max(2, Math.min(1, Math.max(0.05, v)) * VH) + 'px'; setVel(i, v); };
+    at(e);
+    const up = () => { bar.removeEventListener('pointermove', at); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); drawVel(); };
+    bar.addEventListener('pointermove', at); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  };
   const paint = () => {
     if (!events) return;
     scale = timeScaleOf(store.graph, node.id);
@@ -141,6 +178,7 @@ function view(node, ctl, { store, hooks, h }, kind) {
     canvas.title = can ? (kind === 'notes' ? 'Click an empty spot to add a note, click a note to remove it, click another pitch inside a note to make a chord, drag a note up or down to change its pitch, drag its right edge to change its length' : 'Click a rest to add a hit, click a hit to remove it. Shift-click a step to cut it in two, Alt-click to fold a group back into one step') : '';
     fitBtn.style.display = canvas.offsetWidth > boxW + 2 || fit ? '' : 'none';
     fitBtn.textContent = fit ? 'detail' : 'fit';
+    drawVel();
   };
   fitBtn.addEventListener('click', () => { fit = !fit; paint(); });
   fitBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
