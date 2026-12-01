@@ -2332,6 +2332,63 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       check('attack(0) is read as attack 0.001 (the shortest attack Strudel uses, the same sound; 0 means none in the module) with the envelope on, and release kept', a0n.params.env === 'on' && a0n.params.attack === 0.001 && a0n.params.release === 0.5 && a0.report.skipped.length === 0);
       const rb = importStrudel('$: s("bev").release(0.01)'), rbc = compile(rb.graph).code;
       check('release(0.01) is written back as release(0.01), not dropped', /\.release\(0\.01\)/.test(rbc)); }
+    // 0015 F4: a Chord Sequencer chooses its voicing list per branch, by the module that reads it, not by any cable that leaves it
+    { const N = (g, ty, p = {}) => { const n = mn(ty, 0, 0, p); g.nodes.push(n); return n; }, W = (g, a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+      const mkChord = (g) => { const ch = N(g, 'chords', { mode: 'turns', steps: 1 }); ch.params.cells = [{ sym: 'C', d: null, len: 1 }]; return ch; };
+      const evl = async (code) => String(await evs(code));
+      { const g = eg(), ch = mkChord(g), sy = N(g, 'synth', { wave: 'sine' }), o = N(g, 'output'), a = N(g, 'arp', cleanParams('arp', { style: '0 1 2', size: 3, tones: 'own' })); W(g, ch, sy); W(g, sy, o); W(g, ch, a); normalize(g); const alone = compile((() => { const h = eg(), c2 = mkChord(h), s2 = N(h, 'synth', { wave: 'sine' }), o2 = N(h, 'output'); W(h, c2, s2); W(h, s2, o2); normalize(h); return h; })()).run, withArp = compile(g).run;
+        check('Arpeggiate (0015 F4): an unconnected Arpeggiate "chord only" on the same Chord Sequencer does not change the audible branch (same code, no dict("legacy"))', alone === withArp && !/legacy/.test(withArp) && await evl(withArp) === await evl(alone)); }
+      { const g = eg(), ch = mkChord(g), a = N(g, 'arp', cleanParams('arp', { style: '0 1 2', size: 3, tones: 'own' })), s1 = N(g, 'synth', { wave: 'sine' }), s2 = N(g, 'synth', { wave: 'sawtooth' }), o = N(g, 'output'); W(g, ch, a); W(g, a, s1); W(g, ch, s2); W(g, s1, o); W(g, s2, o); normalize(g); const code = compile(g).run;
+        const lines = code.split('\n'), arpAt = lines.findIndex((l) => /\.arp\(/.test(l)), plainAt = lines.findIndex((l) => /sawtooth/.test(l));
+        check('Arpeggiate (0015 F4): with a "chord only" Arpeggiate and a plain Synth on one Chord Sequencer, the arpeggio branch uses the chord\'s own notes and the other keeps the default voicing', /legacy/.test(code) && (code.match(/legacy/g) || []).length === 1 && arpAt >= 0 && plainAt >= 0); } }
+    // 0014 F1, F2, F4: a chord voice with a slowdown and repeated modifiers are no longer simplified on import (events replayed in real Strudel), and a plain big grid is counted by the guard
+    { const { importStrudel } = await import('../src/importer.js'), { guardCode } = await import('../src/guard.js'); const rows = [];
+      for (const pat of ['[c3/2,e3]', '[c3,e3/2]', '[[c3/2,e3]@2 d3]', '[c3@2@3 d3]', '[c3 d3]!2!3', '[c3 d3]*2*3', '[c3 d3]!2', '[c3@3 d3]']) {
+        const src = `$: note("${pat}").s("sine")`, r = importStrudel(src), code = compile(r.graph).code;
+        rows.push({ pat, same: JSON.stringify(await evs(src, 4)) === JSON.stringify(await evs(code, 4)), kept: code.includes(pat) }); }
+      check('Import (0014 F1, F2): a slowdown inside a chord, repeated @ or ! on one step, and the plain forms next to them play the same events as the code they came from [' + rows.filter((x) => !x.same).map((x) => x.pat).join(' ') + ']', rows.every((x) => x.same));
+      check('Import (0014 F1, F2): what the reader cannot carry exactly keeps its text instead of a simpler grid', rows.filter((x) => ['[c3/2,e3]', '[c3,e3/2]', '[c3@2@3 d3]', '[c3 d3]!2!3'].includes(x.pat)).every((x) => x.kept));
+      const grid = Array(16).fill('[' + Array(12).fill('c3').join(' ') + ']').join(' ');
+      check('Guard (0014 F4): a plain 16 x 12 grid is allowed alone and with .fast(5) (960 events) but refused with .fast(6) (1,152), the same as its `*1` spelling', guardCode(`$: note("${grid}").s("sine")`) === null && guardCode(`$: note("${grid}").fast(5).s("sine")`) === null && /too dense/.test(guardCode(`$: note("${grid}").fast(6).s("sine")`) || '') && /too dense/.test(guardCode(`$: note("[${grid}]*1").fast(6).s("sine")`) || '')); }
+    // 0017 F1, F3 to F7: the rooms core refuses boards past the size cap, keeps cable order, undoes in a sensible order without taking others' cables, is all or nothing, keeps a client's view valid, counts bytes
+    { const R = await import('../src/roomops.js'), G = await import('../src/graph.js'), MM = await import('../src/modules.js');
+      const base = () => R.settle(G.emptyGraph());
+      { const core = R.createRoomCore(base()); let ok = 0, firstRefusal = '';
+        for (let i = 0; i < 400; i++) { const n = G.makeNode('codesource', 0, 0, { code: 's("bd") //' + 'x'.repeat(3900) }); n.id = 'n' + i; const r = core.receive([{ op: 'addNode', node: n }]); if (r.ok) ok++; else if (!firstRefusal) firstRefusal = r.reason; }
+        check('Rooms core (0017 F1): 400 small additions of 4,000-character code modules stop at the shared-board size cap, and the stored board stays under it [' + ok + ' accepted]', ok > 100 && ok < 400 && /larger than a board may be/.test(firstRefusal) && R.bytesOf({ nodes: core.graph.nodes, wires: core.graph.wires, groups: core.graph.groups || [] }) <= 1500000); }
+      check('Rooms core (0017 F7): message size is counted in UTF-8 bytes, so 70,000 emoji (280 KB on the wire) is refused', R.checkOps([{ op: 'setParam', id: 'm', key: 'cells', value: '\u{1F600}'.repeat(70000) }]) !== null && R.checkOps([{ op: 'setParam', id: 'm', key: 'cells', value: 'abc' }]) === null);
+      { const core = R.createRoomCore(base()); const a = G.makeNode('synth', 5, 6, {}); a.id = 'a'; core.receive([{ op: 'addNode', node: a }]); const before = JSON.stringify(core.graph), rev = core.rev;
+        const r = core.receive([{ op: 'addNode', node: { ...a } }, { op: 'setField', id: 'a', key: 'x', value: 123 }]);
+        check('Rooms core (0017 F5): a message with a duplicate add and an edit is refused as a whole, nothing is applied and the revision stays', r.ok === false && /as a whole/.test(r.reason) && JSON.stringify(core.graph) === before && core.rev === rev);
+        const gone = core.receive([{ op: 'removeNode', id: 'zz' }, { op: 'setField', id: 'a', key: 'x', value: 40 }]);
+        check('Rooms core (0017 F5): a remove of something already gone is a harmless race: the rest applies and the answer says what was dropped', gone.ok === true && gone.dropped.includes('already gone') && core.graph.nodes.find((n) => n.id === 'a').x === 40); }
+      // order
+      const board = () => { const g = G.emptyGraph(), N = (t, id) => { const n = G.makeNode(t, 0, 0, {}); n.id = id; g.nodes.push(n); return n; }; const a = N('codesource', 'a'), b = N('codesource', 'b'), f = N('fast', 'f'), o = N('output', 'o');
+        const W = (id, x, y) => g.wires.push({ id, from: { node: x.id, port: 'out' }, to: { node: y.id, port: 'in' } }); W('w1', a, f); W('w2', b, f); W('w3', f, o); return R.settle(g); };
+      { const g = board(), rev = { ...g, nodes: [...g.nodes].reverse(), wires: [...g.wires].reverse() }, ops = R.diffGraph(g, rev), back = R.applyOps(g, ops).graph;
+        check('Rooms core (0017 F3): a board with its modules and cables in another order is a change (setOrder), and applying it gives that order', ops.some((o) => o.op === 'setOrder') && JSON.stringify(back.wires.map((w) => w.id)) === '["w3","w2","w1"]' && JSON.stringify(back.nodes.map((n) => n.id)) === JSON.stringify(rev.nodes.map((n) => n.id)));
+        const before = board(), after = { ...before, wires: before.wires.filter((w) => w.id !== 'w1') }, fwd = R.diffGraph(before, after), inv = R.guardedInverse(fwd, before, after), undone = R.applyOps(after, inv.ops).graph;
+        check('Rooms core (0017 F3): removing the first of two cables into one input and undoing puts it back FIRST (the order of the stack, and of a cut group)', JSON.stringify(undone.wires.map((w) => w.id)) === '["w1","w2","w3"]' && inv.skipped.length === 0); }
+      // undo
+      { const g = board(), fwd = [{ op: 'removeNode', id: 'f' }], after = R.applyOps(g, fwd).graph, inv = R.invertOps(fwd, g), undone = R.applyOps(after, inv).graph;
+        check('Rooms core (0017 F4): undoing a direct removal of a module brings the module back before its cables, so all of its cables return', after.wires.length === 0 && [...undone.wires.map((w) => w.id)].sort().join() === 'w1,w2,w3' && undone.nodes.some((n) => n.id === 'f'));
+        const before = board(), s = G.makeNode('synth', 0, 0, {}); s.id = 's'; const mine = [{ op: 'addNode', node: s }], withS = R.applyOps(before, mine).graph;
+        const cur = { ...withS, wires: [...withS.wires, { id: 'wx', from: { node: 's', port: 'out' }, to: { node: 'o', port: 'in' } }] }, u = R.guardedInverse(mine, before, cur);
+        check('Rooms core (0017 F4): undoing my add of a module does not delete a cable somebody else connected to it since, and says so', !u.ops.some((o) => o.op === 'removeNode') && u.skipped.some((x) => /connected a cable/.test(x)));
+        const u2 = R.guardedInverse(mine, before, withS);
+        check('Rooms core (0017 F4): with nobody else involved the same undo removes the module', u2.ops.some((o) => o.op === 'removeNode' && o.id === 's') && u2.skipped.length === 0); }
+      // client view and revisions
+      { const g = board(), m = G.makeNode('melody', 0, 0, {}); m.id = 'm'; m.params.steps = 4; g.nodes.push(m); const base0 = R.settle(g), sync = R.createSync(base0, 0);
+        sync.local('p1', [{ op: 'setParam', id: 'm', key: 'cells', value: base0.nodes.find((n) => n.id === 'm').params.cells.map((c, i) => (i === 3 ? { ...c, n: 'c3' } : c)) }]);
+        sync.remote([{ op: 'setParam', id: 'm', key: 'steps', value: 2 }], 1);
+        const view = sync.view().nodes.find((n) => n.id === 'm').params;
+        check('Rooms sync (0017 F6): my pending edit to four cells replayed over a remote resize to two steps shows a board that is valid (two cells), not an inconsistent one', view.steps === 2 && view.cells.length === 2); }
+      { const s = R.createSync(board(), 0); s.local('p', [{ op: 'setField', id: 'a', key: 'x', value: 10 }]);
+        const first = s.ack('p', [{ op: 'setField', id: 'a', key: 'x', value: 10 }], 1), r2 = s.remote([{ op: 'setField', id: 'a', key: 'x', value: 20 }], 2), again = s.ack('p', [{ op: 'setField', id: 'a', key: 'x', value: 10 }], 1);
+        check('Rooms sync (0017 F6): a duplicate acknowledgement of an old change does not undo a newer remote one (x stays 20)', first === 'apply' && r2 === 'apply' && again === 'unknown' && s.confirmed.nodes.find((n) => n.id === 'a').x === 20);
+        check('Rooms sync (0017 F6): a revision already seen is ignored, one that skips ahead is a gap and applies nothing', s.remote([{ op: 'setField', id: 'a', key: 'x', value: 99 }], 2) === 'duplicate' && s.remote([{ op: 'setField', id: 'a', key: 'x', value: 99 }], 5) === 'gap' && s.confirmed.nodes.find((n) => n.id === 'a').x === 20 && s.rev === 2);
+        s.local('q', [{ op: 'setField', id: 'a', key: 'x', value: 7 }]); const held = s.replaceConfirmed(board(), 9);
+        check('Rooms sync (0017 F6): a welcome hands back the pending changes to resubmit or abandon, instead of replaying or dropping them silently', held.length === 1 && held[0].opId === 'q' && s.pending.length === 0 && s.rev === 9); } }
     // Rooms, presence: names are cleaned, positions are validated, the sender is rate limited, colours are handed out in turn, a still pointer fades, a ninth person is refused
     { const P = await import('../src/presence.js'); let t = 0; const now = () => t;
       check('Presence: names lose markup and control marks, are cut to 24 characters and never come out empty', P.cleanName('<b>Sam</b>') === 'bSamb' && P.cleanName('  A   B ') === 'A B' && P.cleanName('x'.repeat(60)).length === 24 && P.cleanName('\u0000\u202e') === 'Guest' && P.cleanName(null) === 'Guest');

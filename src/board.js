@@ -245,7 +245,8 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   // Sample only: a "+ URL" button opens a second page inside this window: Back, an address box with Add, and a status that follows the check
   // (address understood, file downloaded and checked). The Sample is only turned into a Sample Source once the file is known to work.
   let urlPage = null, listPage = null, addUrlBtn = null;
-  const showPage = (urlOn) => { if (!urlPage) return; listPage.style.display = urlOn ? 'none' : ''; urlPage.style.display = urlOn ? '' : 'none'; if (urlOn) urlPage.querySelector('.ip-url').focus(); else search.focus(); };
+  let urlToken = 0;   // a pending check belongs to the Add press that started it: Back, closing the list or editing the address cancels it, so a late answer changes nothing (0015 F5)
+  const showPage = (urlOn) => { if (!urlPage) return; if (!urlOn) urlToken++; listPage.style.display = urlOn ? 'none' : ''; urlPage.style.display = urlOn ? '' : 'none'; if (urlOn) urlPage.querySelector('.ip-url').focus(); else search.focus(); };
   if (onUrl) {
     const back = h('button', { class: 'btn', type: 'button', 'aria-label': 'Back to the sound list' }, '← Back');
     const field = h('input', { class: 'txt ip-url', type: 'text', spellcheck: 'false', placeholder: 'github.com/OWNER/REPO/blob/COMMIT/file.wav', 'aria-label': 'GitHub address of a .wav file' });
@@ -259,9 +260,11 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
       if (!r.ok) { say([['✗ Not usable: ' + r.why + '.', 'bad']]); return; }
       const ps = parseSampleSpec(r.spec), steps = [['✓ Address understood: github.com/' + ps.identity + ' · ' + (ps.pinned ? 'a fixed commit' : 'a branch or tag, so the file can change later'), 'ok']];
       busy = true; addBtn.disabled = true;
+      const mine = ++urlToken;
       say([...steps, ['… Downloading the file and checking it (a .wav of at most 5 MB and 60 seconds)', 'wait']]);
       let res;
       try { res = await checkUrl(r.spec); } catch (e) { res = { state: 'error', why: String((e && e.message) || e) }; }
+      if (mine !== urlToken) { busy = false; addBtn.disabled = false; return; }   // abandoned while it was checking
       busy = false; addBtn.disabled = false;
       if (res.state !== 'ready') { say([...steps, ['✗ ' + (res.why || 'The file could not be used.'), 'bad']]); return; }
       say([...steps, ['✓ File downloaded and checked: ' + Math.max(1, Math.round((res.bytes || 0) / 1024)) + ' KB', 'ok'], ['✓ Turning this Sample into a Sample Source…', 'ok']]);
@@ -270,7 +273,7 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
     back.addEventListener('click', () => showPage(false));
     addBtn.addEventListener('click', add);
     field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); add(); } else if (e.key === 'Escape') showPage(false); });
-    field.addEventListener('input', () => status.replaceChildren());
+    field.addEventListener('input', () => { if (busy) { urlToken++; busy = false; addBtn.disabled = false; } status.replaceChildren(); });
     urlPage = h('div', { class: 'ip-urlpage', style: 'display:none' },
       h('div', { class: 'ip-top' }, back, h('div', { class: 'ip-urltitle' }, 'Add a sound from a GitHub URL')),
       h('div', { class: 'ip-urlline' }, field, addBtn),
@@ -288,7 +291,7 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   const pop = h('div', { class: 'ip-pop wide', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px;top:${top}px;width:${width}px;max-height:calc(100vh - ${top}px - 12px)` }, h('div', { class: 'ip-top' }, search, h('div', { class: 'ip-views', role: 'group', 'aria-label': 'Layout' }, viewBtns), ...(addUrlBtn ? [addUrlBtn] : []), closeBtn), chips, box, foot);
   if (urlPage) { listPage = h('div', { class: 'ip-listpage' }); while (pop.firstChild) listPage.append(pop.firstChild); pop.append(listPage, urlPage); }
   closeBtn.addEventListener('click', () => close());
-  const close = () => { clearTimeout(timer); pop.remove(); soundPop = null; document.removeEventListener('pointerdown', away, true); };
+  const close = () => { urlToken++; clearTimeout(timer); pop.remove(); soundPop = null; document.removeEventListener('pointerdown', away, true); };
   const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
   const choose = (it) => { onPick(it.id); close(); };
   const filtered = () => {
@@ -2295,7 +2298,16 @@ export function createBoard(root, store, hooks) {
         }
       }
       const ownsLeaf = (leaf, row) => (s.pitched ? cellNotes(leaf, deg).includes(model.pitchAt(row)) : !!leaf.on);
-      const ownsLeafCovered = (c, sub, row) => { for (let j = 0; j < sub; j++) { const lj = leafAt(c, j); if (ownsLeaf(lj, row) && j + (lj.len || 1) > sub) return true; } return false; };
+      // Which part holds each part of a split step: walk only the parts that SOUND, jumping over what each one holds, as playedNotes does. A part that is itself under another
+      // one is silent (it does not sound, so it holds nothing: 0014 F3). The same map lights the cells and draws the ties.
+      const subOwners = new Map();
+      const ownersOf = (c, i, n) => {
+        const key = i + ':' + n; if (subOwners.has(key)) return subOwners.get(key);
+        const own = Array(n).fill(-1);
+        for (let j = 0; j < n; j++) { const lj = leafAt(c, j); if (s.pitched ? cellNotes(lj, deg).length > 0 : !!lj.on) { const len = Math.max(1, Math.min(lj.len || 1, n - j)); for (let k = j + 1; k < j + len; k++) own[k] = j; j += len - 1; } }
+        subOwners.set(key, own); return own;
+      };
+      const ownsLeafCovered = (c, i, sub, row, n) => { const o = ownersOf(c, i, n)[sub]; return o >= 0 && ownsLeaf(leafAt(c, o), row); };
       const ownsStep = (c, row) => { const x = parseX(c); return x.type === 'sub' ? Array.from({ length: x.n }, (_, k) => ownsLeaf(leafAt(c, k), row)).some(Boolean) : ownsLeaf(c, row); };
       const lo = s.pitched ? model.rank(model.pitchAt(0)) : 0, hi = s.pitched ? model.rank(model.pitchAt(model.rows - 1)) : 0;
       s.cells.forEach((el) => {
@@ -2312,11 +2324,9 @@ export function createBoard(root, store, hooks) {
         }
         // a part held over the parts after it (d3@2 in [d3@2 a1 a2]) shows as tied, and what is under it is not played
         let subCovered = false;
-        if (x.type === 'sub' && Number.isFinite(sub) && sub >= 0) {
-          for (let j = 0; j < sub && !subCovered; j++) { const lj = leafAt(c, j); if ((s.pitched ? cellNotes(lj, deg).length > 0 : !!lj.on) && j + (lj.len || 1) > sub) subCovered = true; }
-        }
+        if (x.type === 'sub' && Number.isFinite(sub) && sub >= 0) subCovered = (ownersOf(c, i, x.n)[sub] ?? -1) >= 0;
         el.classList.toggle('on', active && !subCovered);
-        el.classList.toggle('tied', tied || (subCovered && ownsLeafCovered(c, sub, row)));
+        el.classList.toggle('tied', tied || (subCovered && ownsLeafCovered(c, i, sub, row, x.n)));
         const barsN = active && x.type === 'rep' ? x.n : 0;
         let hidden = [];
         if (s.pitched && (row === 0 || row === model.rows - 1)) hidden = cellNotes(leaf, deg).filter((nn) => (row === 0 ? model.rank(nn) < lo : model.rank(nn) > hi));

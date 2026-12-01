@@ -82,6 +82,8 @@ function stopRunningSources(ctx) {
   const t = ctx.currentTime + 0.04;
   for (const n of [...runningSources]) { if (n.context !== ctx) continue; try { n.stop(t); } catch { /* not started, or already stopping */ } runningSources.delete(n); }
 }
+// The effect buses (delay, reverb) keep their tails while the gate is closed; rebuilding them is what empties them. They are recreated by the next sound that uses them.
+function resetEffects() { try { getSuperdoughAudioController()?.reset?.(); } catch { /* no controller yet */ } }
 function gateTo(value, seconds) {
   const s = safe; if (!s) return;
   const t = s.ctx.currentTime, g = s.gate.gain;
@@ -153,6 +155,7 @@ export function createEngine() {
   const statusSubs = new Set();
   let status = { state: 'idle', message: '' };
   let evalSeq = 0;
+  let startGen = 0;   // a Stop (or a newer Start) invalidates a Start that is still waiting for audio, sounds or preparation (0015 F7)
   const packsLoaded = new Set();
 
   const setStatus = (state, message = '') => {
@@ -228,18 +231,21 @@ export function createEngine() {
     onStatus(f) { statusSubs.add(f); return () => statusSubs.delete(f); },
     // must be called from the click handler: initAudio has to run inside the user gesture
     async start(code, { prepare } = {}) {
+      const gen = ++startGen, gone = () => gen !== startGen;
       trackSources();
       unlockAudioSession();                // inside the click: lets sound play with the iPhone silent switch on
       const audio = initAudio();           // inside the click, before any await that could lose the gesture
-      await audio;
-      await ensure();
+      await audio; if (gone()) return;
+      await ensure(); if (gone()) return;
       routeSafeOutput();
       // prepare() runs before the first note: it downloads the sounds the piece will use, so playing starts only once they are here. It may return false to cancel.
-      if (prepare && (await prepare()) === false) { setStatus('ready', ''); return; }
+      if (prepare) { const ok = await prepare(); if (gone()) return; if (ok === false) { setStatus('ready', ''); return; } }
       try { stopRunningSources(getAudioContext()); } catch { /* no context yet */ }   // anything that arrived late after the last stop
+      resetEffects();                      // a delay or reverb tail left from before the last Stop must not come back when the gate opens (0015 F6)
       gateTo(1, 0.01);
       playing = true;
-      if ((await api.evaluate(code)) === false) playing = false;
+      if ((await api.evaluate(code)) === false && !gone()) playing = false;
+      if (gone()) { playing = false; try { repl?.stop(); gateTo(0, 0.03); } catch { /* stopped meanwhile */ } }   // Stop arrived while the first evaluation ran
     },
     // Sample packs the person approved (github:user/repo): their sound lists are fetched and registered. The sound files themselves come with download().
     async addPacks(specs) {
@@ -325,10 +331,13 @@ export function createEngine() {
       return true;
     },
     stop() {
+      startGen++;
       playing = false;
       try { keepAlive?.pause(); } catch { /* ignore */ }
       repl?.stop();
       try { gateTo(0, 0.03); stopRunningSources(getAudioContext()); } catch { /* nothing was playing */ }
+      const gen = startGen;
+      setTimeout(() => { if (gen === startGen && !playing) resetEffects(); }, 120);   // after the gate has closed: drop the effect buses, whose tails would otherwise ring on inside the closed gate
       setStatus('ready', '');
     },
     setSlider(id, value) { sliderValues[id] = value; },

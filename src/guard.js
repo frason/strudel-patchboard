@@ -87,7 +87,8 @@ export function expandedSize(str) {
 class Refuse extends Error {}
 const at = (node, code) => { const line = code.slice(0, node.start).split('\n').length; return `line ${line}`; };
 
-const tooBig = (text, node, code) => { if (typeof text === 'string' && text.length > 3 && /[*!(]/.test(text)) { const n = expandedSize(text); if (n > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this pattern is too dense for Patchboard's estimate: it expands to about ${n > 1e9 ? 'billions of' : n.toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred). Lower the repeat counts (the number after * or !), or thin the rhythm`); return Math.max(1, n); } return 1; };
+// A string with a bracket is counted too, not only those with * ! or (: a plain 16 x 12 grid is 192 events, and .fast(6) after it 1,152 (0014 F4).
+const tooBig = (text, node, code) => { if (typeof text === 'string' && text.length > 3 && /[*!(\[]/.test(text)) { const n = expandedSize(text); if (n > MAX_EXPANDED) throw new Refuse(`${at(node, code)}: this pattern is too dense for Patchboard's estimate: it expands to about ${n > 1e9 ? 'billions of' : n.toLocaleString('en')} events per cycle, and the limit is ${MAX_EXPANDED.toLocaleString('en')} (a typical song uses a few hundred). Lower the repeat counts (the number after * or !), or thin the rhythm`); return Math.max(1, n); } return 1; };
 function expr(node, code, ctx) {
   if (++ctx.nodes > MAX_NODES) throw new Refuse('the code is too large');
   switch (node.type) {

@@ -157,11 +157,15 @@ function compileBoard(g, reserved) {
   };
   const sliceTrim = new Set();
   const upstreamSounds = (id) => soundsUpstream(g, id);
+  // The module that asked for the code being written now (its consumer). A Chord Sequencer chooses its voicing list by WHICH branch it is written for: an Arpeggiate
+  // right after it that plays "the chord only" needs the chord's own notes, but a sibling branch (a Synth, an unconnected Arpeggiate) must keep the chosen list (0015 F4).
+  let via = null;
+  const through = (consumer, node, depth, inline) => { const prev = via; via = consumer; try { return compileNode(node, depth, inline); } finally { via = prev; } };
   function input(n, portId, depth, inline) {
     const ws = wiresInto(g, n.id, portId);
     if (!ws.length) return null;
     if (ws.length > 1 && portsOf(n).find((q) => q.id === portId)?.multi) {   // several cables into one input (Slow, Fast): they play together, as stack(a, b)
-      const args = ws.map((w) => compileNode(nodeById(g, w.from.node), depth + 1, false)).filter(Boolean);
+      const args = ws.map((w) => through(n, nodeById(g, w.from.node), depth + 1, false)).filter(Boolean);
       if (!args.length) return null;
       if (args.length === 1) return args[0];
       const m = { node: n.id, role: 'fn' }, parts = [S('stack(', { ...m, note: 'stack(a, b) plays the patterns plugged into this input at the same time; what follows applies to all of them.' })];
@@ -169,7 +173,7 @@ function compileBoard(g, reserved) {
       parts.push(NL(depth), S(')', m));
       return parts;
     }
-    return compileNode(nodeById(g, ws[0].from.node), depth, inline);
+    return through(n, nodeById(g, ws[0].from.node), depth, inline);
   }
 
   // The number plugged into a knob's cable jack. A Macro is mapped to the knob it drives: "sweep" stretches it across the knob's whole
@@ -394,7 +398,7 @@ function compileBoard(g, reserved) {
         const calls = [];
         const VMODE = /^(above|below|duck|root):[a-g][#b]?\d$/, vmode = VMODE.test(String(p.voice || '')) ? p.voice : p.register, anchor = /^[a-g][#b]?\d$/.test(String(p.anchor || '')) ? p.anchor : '', off = Math.round(Number(p.offset) || 0), oct = Math.round(Number(p.octaves) || 1);
         // An Arpeggiate straight after this module that plays "the chord only" needs a voicing list whose notes are the chord's own notes (3 for a triad, 4 for a seventh). The default list stacks 4 or 5 notes with octave doublings (C is E3 C4 E4 G4 C5), so "up" would repeat E and never reach G.
-        const ownArp = wiresFrom(g, n.id).some((w) => ownArpChords(n, nodeById(g, w.to.node)));
+        const ownArp = !!via && !!ownArpChords(n, via);   // this branch's own consumer, not any cable that leaves the module (0015 F4)
         const dictName = ownArp ? 'legacy' : p.dict;
         if (['ireal-ext', 'lefthand', 'legacy'].includes(dictName)) calls.push([S(`.dict(${q(dictName)})`, { ...m, role: 'knob', key: 'dict', note: ownArp ? `dict("legacy") uses the chord's own notes only (three for a triad, four for a seventh), so the Arpeggiate after it plays every note of the chord once.` : `dict("${p.dict}") picks the list of chord shapes the voicing chooses from.` })]);
         if (anchor) calls.push([S(`.anchor(${q(anchor)})`, { ...m, role: 'knob', key: 'anchor', note: `anchor("${anchor}") places the chords around ${anchor}.` })]);
@@ -454,7 +458,7 @@ function compileBoard(g, reserved) {
         return chain(up, [c], depth, inline);
       }
       case 'duck': {
-        const compileAll = (port) => wiresInto(g, n.id, port).map((w) => compileNode(nodeById(g, w.from.node), depth + 1, false)).filter(Boolean);
+        const compileAll = (port) => wiresInto(g, n.id, port).map((w) => through(n, nodeById(g, w.from.node), depth + 1, false)).filter(Boolean);
         const triggers = compileAll('kick'), leads = compileAll('lead');
         if (!triggers.length) return silent(n, 'trigger');
         if (!leads.length) return silent(n, 'ducked');

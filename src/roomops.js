@@ -26,6 +26,9 @@ const same = (a, b) => {
   const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
   return ka.length === kb.length && ka.every((k) => same(a[k], b[k]));
 };
+// UTF-8 bytes, not characters: a message is limited by what goes over the wire (0017 F7)
+const enc = new TextEncoder();
+export const bytesOf = (v) => enc.encode(typeof v === 'string' ? v : JSON.stringify(v)).length;
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const setOp = (kind, id, key, v) => (v === undefined ? { op: kind, id, key, del: true } : { op: kind, id, key, value: copy(v) });
 
@@ -50,8 +53,14 @@ export function diffGraph(a, b) {
   }
   for (const w of b.wires) { const o = aw.get(w.id); if (!o || !wireSame(o, w)) ops.push({ op: 'addWire', wire: copy(w) }); }
   if (!same(a.groups, b.groups)) ops.push({ op: 'setGroups', groups: copy(b.groups || []) });
+  // the order of modules and cables is part of the music (a cut group, a stack): when applying the operations above would not leave them in the order of `b`, say so (0017 F3)
+  const r = applyOps(a, ops).graph;
+  if (!sameOrder(r, b)) ops.push(orderOp(b));
   return ops;
 }
+const ids = (list) => list.map((x) => x.id);
+const sameOrder = (x, y) => same(ids(x.nodes), ids(y.nodes)) && same(ids(x.wires), ids(y.wires));
+const orderOp = (g) => ({ op: 'setOrder', nodes: ids(g.nodes), wires: ids(g.wires) });
 
 // ---------- the shape and size of a message ----------
 export function checkOps(ops) {
@@ -59,7 +68,7 @@ export function checkOps(ops) {
   if (!ops.length) return 'the list of changes is empty';
   if (ops.length > OP_LIMITS.ops) return `too many changes at once (${ops.length}; the limit is ${OP_LIMITS.ops})`;
   let bytes = 0;
-  try { bytes = JSON.stringify(ops).length; } catch { return 'the changes cannot be read'; }
+  try { bytes = bytesOf(ops); } catch { return 'the changes cannot be read'; }
   if (bytes > OP_LIMITS.bytes) return 'the changes are too large';
   for (const o of ops) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return 'a change is not an object';
@@ -68,7 +77,7 @@ export function checkOps(ops) {
       case 'addNode': case 'replaceNode':
         if (!o.node || typeof o.node !== 'object' || !idOk(o.node.id)) return 'a module has no valid id';
         if (typeof o.node.type !== 'string' || !Object.prototype.hasOwnProperty.call(MODULES, o.node.type)) return 'a module has an unknown type';
-        if (JSON.stringify(o.node).length > OP_LIMITS.value) return 'a module is too large';
+        if (bytesOf(o.node) > OP_LIMITS.value) return 'a module is too large';
         break;
       case 'removeNode': case 'removeWire': if (!idOk(o.id)) return 'a change names something with no valid id'; break;
       case 'setField': case 'setParam':
@@ -76,13 +85,16 @@ export function checkOps(ops) {
         if (typeof o.key !== 'string' || !KEY.test(o.key) || BAD_KEY.has(o.key)) return 'a change names a setting with an unusable name';
         if (o.op === 'setField' && !FIELD_KEYS.includes(o.key)) return 'a change names a field a module does not have';
         if (!o.del && o.value === undefined) return 'a change has no value';
-        if (o.value !== undefined && JSON.stringify(o.value).length > OP_LIMITS.value) return 'a value is too large';
+        if (o.value !== undefined && bytesOf(o.value) > OP_LIMITS.value) return 'a value is too large';
         break;
       case 'addWire':
         if (!o.wire || !idOk(o.wire.id) || !o.wire.from || !o.wire.to || !idOk(o.wire.from.node) || !idOk(o.wire.to.node) || typeof o.wire.from.port !== 'string' || typeof o.wire.to.port !== 'string' || o.wire.to.port.length > 40 || o.wire.from.port.length > 40) return 'a cable is not valid';
         break;
       case 'setGroups':
         if (!Array.isArray(o.groups) || o.groups.length > LIMITS.groups) return 'the groups are not valid';
+        break;
+      case 'setOrder':
+        if (!Array.isArray(o.nodes) || !Array.isArray(o.wires) || o.nodes.length > LIMITS.nodes || o.wires.length > LIMITS.wires || ![...o.nodes, ...o.wires].every(idOk)) return 'the order is not valid';
         break;
       default: return 'an unknown kind of change';
     }
@@ -134,6 +146,11 @@ export function applyOps(graph, ops) {
         if (o.groups.length) g.groups = copy(o.groups); else delete g.groups;
         applied.push(o);
         break;
+      case 'setOrder': {   // the listed modules and cables go in that order; anything not listed (somebody's newer work) keeps its place after them
+        const sort = (list, order) => { const at = new Map(order.map((id, i) => [id, i])); const listed = list.filter((x) => at.has(x.id)).sort((p, q) => at.get(p.id) - at.get(q.id)); return [...listed, ...list.filter((x) => !at.has(x.id))]; };
+        g.nodes = sort(g.nodes, o.nodes); g.wires = sort(g.wires, o.wires); applied.push(o);
+        break;
+      }
       default: drop(o, 'unknown');
     }
   }
@@ -147,6 +164,8 @@ export function settle(graph) {
   c.wires.forEach((w) => { if (!w.id) w.id = uid('w'); });
   const out = JSON.parse(JSON.stringify(c));   // a plain copy: cleanGraph's result carries hidden fields that validateShape would try to set again
   validateShape(out);
+  // the whole board, as it would be stored and sent in a welcome: the same size a shared board may have, whatever the size of each change (0017 F1)
+  if (bytesOf({ nodes: out.nodes, wires: out.wires, groups: out.groups || [] }) > LIMITS.bytes) throw new Error('the board would be larger than a board may be (' + Math.round(LIMITS.bytes / 1000) + ' KB)');
   return JSON.parse(JSON.stringify(out));
 }
 
@@ -158,21 +177,24 @@ export function invertOps(ops, before) {
   for (const o of ops) {
     switch (o.op) {
       case 'addNode': inv.push({ op: 'removeNode', id: o.node.id }); break;
-      case 'removeNode': { const n = node(o.id); if (n) { inv.push({ op: 'addNode', node: copy(n) }); for (const w of g.wires) if (w.from.node === o.id || w.to.node === o.id) inv.push({ op: 'addWire', wire: copy(w) }); } break; }
+      case 'removeNode': { const n = node(o.id); if (n) { for (const w of g.wires) if (w.from.node === o.id || w.to.node === o.id) inv.push({ op: 'addWire', wire: copy(w) }); inv.push({ op: 'addNode', node: copy(n) }); } break; }   // the list is reversed below: the module comes back first, then its cables (0017 F4)
       case 'replaceNode': { const n = node(o.node.id); if (n) inv.push({ op: 'replaceNode', node: copy(n) }); break; }
       case 'setField': case 'setParam': { const n = node(o.id); if (n) inv.push(setOp(o.op, o.id, o.key, o.op === 'setField' ? n[o.key] : (n.params || {})[o.key])); break; }
       case 'addWire': inv.push({ op: 'removeWire', id: o.wire.id }); break;
       case 'removeWire': { const w = g.wires.find((x) => x.id === o.id); if (w) inv.push({ op: 'addWire', wire: copy(w) }); break; }
       case 'setGroups': inv.push({ op: 'setGroups', groups: copy(g.groups || []) }); break;
+      case 'setOrder': inv.push(orderOp(g)); break;
       default: break;
     }
     const r = applyOps(g, [o]).graph; g.nodes = r.nodes; g.wires = r.wires; if (r.groups) g.groups = r.groups; else delete g.groups;   // walk the board forward as the operations are undone in reverse
   }
-  return inv.reverse();
+  const back = inv.reverse();
+  if (!sameOrder(applyOps(g, back).graph, before)) back.push(orderOp(before));   // putting things back must also put them back in their old order
+  return back;
 }
 
 // Undo that does not walk over somebody else's work: an operation of the inverse is kept only when what it would overwrite is still what the forward change left.
-// `forward` are the person's operations, `before` the board they were applied to, `current` the board now. Returns { ops, skipped: [reason] }.
+// `forward` are the operations AS THE SERVER APPLIED THEM (the `applied` of its answer, not what was submitted: a value may have been clamped or an operation dropped), `before` the board they were applied to, `current` the board now. Returns { ops, skipped: [reason] }.
 export function guardedInverse(forward, before, current) {
   const out = [], skipped = [];
   const curNode = (id) => current.nodes.find((n) => n.id === id), curWire = (id) => current.wires.find((w) => w.id === id);
@@ -195,12 +217,19 @@ export function guardedInverse(forward, before, current) {
         if (same(now, want)) out.push(o); else skipped.push(`${o.key} was changed after you`);
         break;
       }
-      case 'removeNode': { const n = curNode(o.id); if (!n) break; if (same(n, left.get(`node:${o.id}`))) out.push(o); else skipped.push('a module you added was changed after you'); break; }
+      case 'removeNode': {
+        const n = curNode(o.id); if (!n) break;
+        const theirs = current.wires.some((w) => (w.from.node === o.id || w.to.node === o.id) && !left.has(`wire:${w.id}`));   // a cable somebody else connected to it since: removing the module would take it too (0017 F4)
+        if (theirs) skipped.push('somebody connected a cable to a module you added');
+        else if (same(n, left.get(`node:${o.id}`))) out.push(o); else skipped.push('a module you added was changed after you');
+        break;
+      }
       case 'addNode': if (curNode(o.node.id)) skipped.push('a module you removed has been added again'); else { out.push(o); have.add(o.node.id); } break;
       case 'replaceNode': { const n = curNode(o.node.id); if (n && same(n, left.get(`node:${o.node.id}`))) out.push(o); else skipped.push('a module you changed was changed after you'); break; }
       case 'removeWire': { const w = curWire(o.id); if (!w) break; if (same(w, left.get(`wire:${o.id}`))) out.push(o); else skipped.push('a cable you made was changed after you'); break; }
       case 'addWire': if (curWire(o.wire.id)) skipped.push('a cable you removed is there again'); else if (!have.has(o.wire.from.node) || !have.has(o.wire.to.node)) skipped.push('an end of a cable you removed is gone'); else out.push(o); break;
       case 'setGroups': if (same(current.groups || [], left.get('groups') || [])) out.push(o); else skipped.push('the groups were changed after you'); break;
+      case 'setOrder': out.push(o); break;   // only what it lists is put back in order; newer work is left where it is
       default: break;
     }
   }
@@ -208,18 +237,34 @@ export function guardedInverse(forward, before, current) {
 }
 
 // ---------- a client's side (section 7) ----------
-export function createSync(graph) {
-  let confirmed = clone(graph), pending = [];
-  const view = () => { let g = confirmed; for (const p of pending) g = applyOps(g, p.ops).graph; return g; };
+export function createSync(graph, startRev = null) {
+  let confirmed = clone(graph), pending = [], lastRev = startRev;   // lastRev: the server's revision this board is at (null: the caller does not track revisions)
+  // What the screen shows is the confirmed board with my pending changes on top, kept the way the app keeps a board (a resize that arrived while my edit to the old size
+  // was pending must not show cells the board no longer has: 0017 F6). When the result cannot be kept, the raw replay is shown.
+  const view = () => { let g = confirmed; for (const p of pending) g = applyOps(g, p.ops).graph; try { return settle(g); } catch { return g; } };
+  // A revision the client has already seen is a duplicate and changes nothing; one that skips ahead means a message was missed, so nothing is applied and the caller must ask for a welcome.
+  const take = (rev) => { if (lastRev === null || rev === undefined) return 'apply'; if (rev <= lastRev) return 'duplicate'; if (rev > lastRev + 1) return 'gap'; return 'apply'; };
   return {
     get confirmed() { return confirmed; },
     get pending() { return pending; },
     view,
     local(opId, ops) { pending.push({ opId, ops }); },                                         // my change, sent and not yet acknowledged
-    ack(opId, applied) { pending = pending.filter((p) => p.opId !== opId); confirmed = applyOps(confirmed, applied).graph; },   // the server's own account of my change
-    remote(applied) { confirmed = applyOps(confirmed, applied).graph; },                       // somebody else's, already applied by the server
+    // the server's own account of my change; an answer for something not pending (a retry, a duplicate) is ignored
+    ack(opId, applied, rev) {
+      if (!pending.some((p) => p.opId === opId)) return 'unknown';
+      const t = take(rev); if (t === 'gap') return t;
+      pending = pending.filter((p) => p.opId !== opId);
+      if (t === 'apply') { confirmed = applyOps(confirmed, applied).graph; if (rev !== undefined && lastRev !== null) lastRev = rev; }
+      return t;
+    },
+    remote(applied, rev) {                                                                      // somebody else's, already applied by the server
+      const t = take(rev); if (t !== 'apply') return t;
+      confirmed = applyOps(confirmed, applied).graph; if (rev !== undefined && lastRev !== null) lastRev = rev; return t;
+    },
+    get rev() { return lastRev; },
     reject(opId) { pending = pending.filter((p) => p.opId !== opId); },                         // the server refused it: it never happened
-    replaceConfirmed(g) { confirmed = clone(g); },
+    // a welcome: the server's whole board. My pending changes are NOT silently replayed or dropped: they are returned for the caller to resubmit or to tell the person they were abandoned.
+    replaceConfirmed(g, rev) { confirmed = clone(g); if (rev !== undefined && lastRev !== null) lastRev = rev; const was = pending; pending = []; return was; },
   };
 }
 
@@ -233,11 +278,15 @@ export function createRoomCore(graph) {
     receive(ops) {
       const bad = checkOps(ops); if (bad) return { ok: false, reason: bad };
       let next;
-      try { next = settle(applyOps(current, ops).graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
-      const applied = diffGraph(current, next);
-      if (!applied.length) return { ok: true, rev, applied };
+      // all or nothing: a change that cannot make sense (a module or cable that already exists, no room, a cable to something that is not there) refuses the whole message;
+      // only "already gone" and "an edit to a module somebody removed" are harmless races, and those are reported, not hidden (0017 F5)
+      const run = applyOps(current, ops), harmless = (d) => /already gone|that module is gone/.test(d.why), hard = run.dropped.filter((d) => !harmless(d));
+      if (hard.length) return { ok: false, reason: 'the change was refused as a whole: ' + hard[0].why };
+      try { next = settle(run.graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
+      const applied = diffGraph(current, next), dropped = run.dropped.map((d) => d.why);
+      if (!applied.length) return { ok: true, rev, applied, dropped };
       current = next; rev++;
-      return { ok: true, rev, applied };
+      return { ok: true, rev, applied, dropped };
     },
   };
 }

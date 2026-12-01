@@ -11,9 +11,9 @@ export function parseMini(src, { euclid = false } = {}) {
     for (;;) {
       const c = src[i];
       if (c === '*') { i++; item.rep = (item.rep || 1) * number(); }
-      else if (c === '@') { i++; item.len = /[0-9]/.test(src[i] || '') ? number() : 2; }   // a bare @ is @2 in Strudel (measured: note("[d3@ a1 a2]") starts its notes at 0, 1/2 and 3/4)
-      else if (c === '!') { i++; item.copies = /[0-9]/.test(src[i] || '') ? number() : 2; }
-      else if (c === '/') { i++; let s = ''; while (/[0-9.]/.test(src[i] || '')) s += src[i++]; if (!s || Number.isNaN(Number(s))) throw new Unsupported('a number was expected after /'); item.slow = Number(s); }
+      else if (c === '@') { if (item.len !== undefined) throw new Unsupported('more than one @ on one step'); i++; item.len = /[0-9]/.test(src[i] || '') ? number() : 2; }   // a bare @ is @2 in Strudel (measured: note("[d3@ a1 a2]") starts its notes at 0, 1/2 and 3/4)
+      else if (c === '!') { if (item.copies !== undefined) throw new Unsupported('more than one ! on one step'); i++; item.copies = /[0-9]/.test(src[i] || '') ? number() : 2; }
+      else if (c === '/') { if (item.slow !== undefined) throw new Unsupported('more than one / on one step'); i++; let s = ''; while (/[0-9.]/.test(src[i] || '')) s += src[i++]; if (!s || Number.isNaN(Number(s))) throw new Unsupported('a number was expected after /'); item.slow = Number(s); }
       else if (c && '?%.|{}:'.includes(c)) throw new Unsupported(`"${c}" in the pattern string`);
       else break;
     }
@@ -33,7 +33,7 @@ export function parseMini(src, { euclid = false } = {}) {
         cur.push(mods(atom()));
       }
       if (parts.length > 1) {
-        const notes = parts.map((p) => (p.length === 1 && p[0].t === 'word' && !p[0].rep && !p[0].len && !p[0].copies ? p[0].v : null));
+        const notes = parts.map((p) => (p.length === 1 && p[0].t === 'word' && !p[0].rep && !p[0].len && !p[0].copies && !p[0].slow ? p[0].v : null));
         if (notes.some((n) => n === null)) throw new Unsupported('layers with "," that are not simple chords');
         return { t: 'chord', notes };
       }
