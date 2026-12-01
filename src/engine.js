@@ -372,13 +372,18 @@ export function createEngine() {
     },
     underruns() { try { const n = getAudioContext().playbackStats?.underrunEvents; return Number.isFinite(n) ? n : null; } catch { return null; } },
     isReady: () => !!repl,
-    async preview({ id, kind, bank, pitched }) {
+    async preview({ id, kind, bank, pitched, begin, end, dur }) {   // begin, end (0 to 1 of the file) and dur (seconds): hear one part of a recorded sound
       if (!repl) return false;
       try {
         const ctx = getAudioContext();
         if (ctx.state === 'suspended') await ctx.resume();
-        const dur = 0.8;
-        await superdough({ s: id, ...(pitched ? { note: kind === 'soundfont' ? 'c4' : 'c3' } : {}), ...(bank ? { bank } : {}), gain: 0.8, duration: dur, release: 0.3 }, ctx.currentTime + 0.02, dur, 0.5, 0.5);
+        if (begin !== undefined && end !== undefined && Number.isFinite(begin) && Number.isFinite(end) && end > begin) {   // one part of a file: its own length, no tail
+          const len = Math.min(8, Math.max(0.05, Number(dur) || 0.5));
+          await superdough({ s: id, begin: Math.max(0, begin), end: Math.min(1, end), gain: 0.8, duration: len }, ctx.currentTime + 0.02, len, 0.5, 0.5);
+          return true;
+        }
+        const len = 0.8;
+        await superdough({ s: id, ...(pitched ? { note: kind === 'soundfont' ? 'c4' : 'c3' } : {}), ...(bank ? { bank } : {}), gain: 0.8, duration: len, release: 0.3 }, ctx.currentTime + 0.02, len, 0.5, 0.5);
         return true;
       } catch { return false; }
     },

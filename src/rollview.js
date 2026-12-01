@@ -123,7 +123,9 @@ function view(node, ctl, { store, hooks, h }, kind) {
   const editState = () => { const P = paramsOf(); return cycles === 1 && lastLay && hooks ? (kind === 'hits' ? (parseHitTree(P.text) ? { tree: true } : null) : parseEditable(P.text, P.vel, kind)) : null; };
   // ---- velocity bars (notes): drag a bar up or down to set how hard that note is played ----
   const VH = 18, velWord = (v) => String(Math.round(Math.min(1, Math.max(0.05, v)) * 20) / 20);
+  let velDrag = false;   // while a bar is held the bars are not rebuilt (that would drop the pointer: the drag would stop after the first change)
   const drawVel = () => {
+    if (velDrag) return;
     const ed = kind === 'notes' && lastLay && lastLay.ppc ? editState() : null;
     velStrip.hidden = !ed; if (!ed) return;
     const unitPx = lastLay.ppc / ed.total;
@@ -134,10 +136,12 @@ function view(node, ctl, { store, hooks, h }, kind) {
       const x = u * unitPx, w = s.w * unitPx; u += s.w;
       if (s.n === '~') return;
       const v = s.v === '' || s.v === '~' ? 1 : Math.min(1, Math.max(0, Number(s.v) || 0));
-      const bar = h('div', { class: 'vb', title: `velocity ${Math.round(v * 100) / 100}: drag up or down, double-click for full`, style: `left:${x + 1}px;width:${Math.max(3, w - 2)}px;height:${Math.max(2, v * VH)}px` });
-      bar.addEventListener('pointerdown', (e) => dragVel(e, i, bar));
-      bar.addEventListener('dblclick', () => { setVel(i, 1); drawVel(); });
-      velStrip.append(bar);
+      // a column as tall as the strip catches the pointer (a short bar could not be grabbed above its top, so it could only go down); the bar inside shows the value
+      const bar = h('div', { class: 'vb', style: `height:${Math.max(2, v * VH)}px` });
+      const col = h('div', { class: 'vcol', title: `velocity ${Math.round(v * 100) / 100}: drag up or down, double-click for full`, style: `left:${x + 1}px;width:${Math.max(3, w - 2)}px` }, bar);
+      col.addEventListener('pointerdown', (e) => dragVel(e, i, col, bar));
+      col.addEventListener('dblclick', () => { setVel(i, 1); drawVel(); });
+      velStrip.append(col);
     });
   };
   const setVel = (i, v) => {   // one step's velocity; the first edit gives every note a velocity (full) so the two patterns have the same steps; all full again means no velocity at all
@@ -148,14 +152,14 @@ function view(node, ctl, { store, hooks, h }, kind) {
     const allFull = steps.every((s) => s.n === '~' || s.v === '1');
     selfEdit = true; hooks.setParam(node.id, 'vel', allFull ? '' : writeEditable(steps, true).vel); selfEdit = false;
   };
-  const dragVel = (e, i, bar) => {
+  const dragVel = (e, i, col, bar) => {
     if (e.button) return; e.preventDefault(); e.stopPropagation();
-    try { bar.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-    const rect = velStrip.getBoundingClientRect();
-    const at = (ev) => { const v = (rect.bottom - ev.clientY) / (rect.height || VH); bar.style.height = Math.max(2, Math.min(1, Math.max(0.05, v)) * VH) + 'px'; setVel(i, v); };
+    try { col.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    const rect = velStrip.getBoundingClientRect(); velDrag = true;
+    const at = (ev) => { const v = Math.min(1, Math.max(0.05, (rect.bottom - ev.clientY) / (rect.height || VH))); bar.style.height = Math.max(2, v * VH) + 'px'; setVel(i, v); };
     at(e);
-    const up = () => { bar.removeEventListener('pointermove', at); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); drawVel(); };
-    bar.addEventListener('pointermove', at); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+    const up = () => { col.removeEventListener('pointermove', at); col.removeEventListener('pointerup', up); col.removeEventListener('pointercancel', up); velDrag = false; drawVel(); };
+    col.addEventListener('pointermove', at); col.addEventListener('pointerup', up); col.addEventListener('pointercancel', up);
   };
   const paint = () => {
     if (!events) return;

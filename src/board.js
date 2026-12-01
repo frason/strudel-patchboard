@@ -1494,6 +1494,18 @@ export function createBoard(root, store, hooks) {
       ctl.sliceNote = h('div', { class: 'srcstat slicenote' });
       ctl.sliceBox = h('div', { class: 'srcbox ghost' }, ctl.sliceNote, ctl.slicePic);   // like the Source: until the file is loaded the box shows the faint wave with the message over it
       body.prepend(ctl.sliceBox);
+      // click a part of the picture to hear just that part (Slice and Chop; a drag on a divider is not a click)
+      ctl.slicePic.addEventListener('pointerdown', (ev) => {
+        if (ev.button || ctl.sliceGrab) return;
+        const d = ctl.sliceDrag; if (!d || !d.name || !d.seconds) return;
+        const r = ctl.slicePic.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
+        if (d.can) { const reach = (ev.pointerType === 'touch' ? 18 : 10) / r.width; for (let i = 1; i < d.n; i++) if (Math.abs(d.pos[i] - f) <= reach) return; }   // a press on a divider drags it, it does not play
+        let j = 0; for (let i = 0; i < d.n; i++) if (d.pos[i] <= f) j = i;
+        const a = d.b0 + d.pos[j] * (d.e0 - d.b0), b = d.b0 + d.pos[j + 1] * (d.e0 - d.b0), len = (b - a) * d.seconds;
+        hooks.preview?.({ id: d.name, begin: a, end: b, dur: len });
+        ctl.slicePlaying = { i: j }; ctl.slicePicDraw?.();
+        clearTimeout(ctl.slicePlayT); ctl.slicePlayT = setTimeout(() => { ctl.slicePlaying = null; ctl.slicePicDraw?.(); }, Math.max(180, Math.min(2500, len * 1000)));
+      });
       if (node.type === 'slice') {
         // Dragging the dividers (Slice only: Strudel's splice and a Chop have no list of cuts). The cuts are kept as positions in the file, rising, as text in the module's `cuts`.
         ctl.sliceReset = h('button', { class: 'btn sm slice-reset', type: 'button', hidden: true, title: 'Put the dividers back to equal parts' }, 'Equal parts');
@@ -1511,10 +1523,10 @@ export function createBoard(root, store, hooks) {
         ctl.slicePic.addEventListener('pointermove', (ev) => { if (!ev.buttons) ctl.slicePic.style.cursor = nearest(ev, 8) >= 0 ? 'ew-resize' : 'default'; });
         ctl.slicePic.addEventListener('pointerdown', (ev) => {
           const i = nearest(ev, ev.pointerType === 'touch' ? 18 : 10); if (i < 0) return;
-          ev.stopPropagation(); ev.preventDefault(); ctl.sliceActive = i; try { ctl.slicePic.setPointerCapture(ev.pointerId); } catch { /* synthetic pointer */ }
+          ev.stopPropagation(); ev.preventDefault(); ctl.sliceActive = i; ctl.sliceGrab = true; try { ctl.slicePic.setPointerCapture(ev.pointerId); } catch { /* synthetic pointer */ }
           const move = (e2) => setCut(i, rel(e2).f);
           ctl.slicePic.addEventListener('pointermove', move);
-          ctl.slicePic.addEventListener('pointerup', () => ctl.slicePic.removeEventListener('pointermove', move), { once: true });
+          ctl.slicePic.addEventListener('pointerup', () => { ctl.slicePic.removeEventListener('pointermove', move); ctl.sliceGrab = false; }, { once: true });
         });
         // the keyboard: Up and Down choose a divider, Left and Right move it (Shift for bigger steps)
         ctl.slicePic.addEventListener('focus', () => { ctl.sliceFocus = true; ctl.slicePicDraw?.(); });
@@ -2108,7 +2120,7 @@ export function createBoard(root, store, hooks) {
       // the dividers: equal parts, or where they were dragged (positions in the file, shown relative to the part of the file on screen)
       const live = store.graph.nodes.find((x) => x.id === node.id)?.params || node.params, found = !chop && cutInfo && cutInfo.mode !== 'dropped' && node.params.mode !== 'splice' ? sliceCuts(live, n, [b0, e0]) : { cuts: null };
       const pos = found.cuts ? [0, ...found.cuts.map((c) => (c - b0) / Math.max(1e-9, e0 - b0)), 1] : Array.from({ length: n + 1 }, (_, i) => i / n);
-      v.ctl.sliceDrag = { pos, n, b0, e0, can: !chop && !!cutInfo && cutInfo.mode !== 'dropped' && live.mode !== 'splice', custom: !!found.cuts };
+      v.ctl.sliceDrag = { pos, n, b0, e0, name: st && st.name, seconds: v.ctl.slicePicSeconds || 0, can: !chop && !!cutInfo && cutInfo.mode !== 'dropped' && live.mode !== 'splice', custom: !!found.cuts };
       const dense = n > 24, labels = !chop || n <= 16;
       g2.strokeStyle = acc; g2.fillStyle = acc; g2.lineWidth = 1; g2.setLineDash(dense ? [] : [4, 3]); g2.font = '600 11px ui-monospace, monospace'; g2.textBaseline = 'top';
       for (let i = 0; i < n; i++) {
@@ -2119,6 +2131,7 @@ export function createBoard(root, store, hooks) {
         g2.setLineDash([]); g2.fillStyle = 'rgba(11,15,19,0.8)'; g2.fillRect(lx - 1, 2, tw + 4, 14); g2.fillStyle = acc; g2.fillText(label, lx + 1, 3); g2.setLineDash(dense ? [] : [4, 3]);
       }
       g2.setLineDash([]);
+      const pl = v.ctl.slicePlaying; if (pl && pl.i >= 0 && pl.i < n) { g2.fillStyle = 'rgba(243,201,160,0.28)'; g2.fillRect(Math.round(pos[pl.i] * W), 0, Math.max(1, Math.round((pos[pl.i + 1] - pos[pl.i]) * W)), H); }   // the part that was just played
     };
     const box = v.ctl.sliceBox;
     if (!st || st.state !== 'ready') {
@@ -2138,6 +2151,7 @@ export function createBoard(root, store, hooks) {
     v.ctl.slicePicFor = spec;
     hooks.sourcePicture(spec).then((pic) => {
       if (!pic || v.ctl.slicePicFor !== spec) return;
+      v.ctl.slicePicSeconds = Number(pic.seconds) || 0;
       const off = document.createElement('canvas'); paintPicture(off, pic, accent()); v.ctl.slicePicBase = off;
       cv.width = off.width; cv.height = off.height; v.ctl.slicePicDraw();
     });

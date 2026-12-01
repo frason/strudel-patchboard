@@ -1260,5 +1260,6 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 600px) { .room-panel { left: 8px !important; right: 8px !important; top: auto !important; bottom: 64px; width: auto; } }
 .field-hint { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.35; color: #8a96a3; font-weight: 400; white-space: normal; }
 .rollvel { position: relative; height: 18px; margin-top: 2px; touch-action: none; }
-.rollvel .vb { position: absolute; bottom: 0; background: var(--cat, #f2b134); opacity: .55; border-radius: 2px 2px 0 0; cursor: ns-resize; min-height: 2px; }
-.rollvel .vb:hover { opacity: 1; }
+.rollvel .vcol { position: absolute; top: 0; bottom: 0; cursor: ns-resize; touch-action: none; }
+.rollvel .vb { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cat, #f2b134); opacity: .55; border-radius: 2px 2px 0 0; min-height: 2px; pointer-events: none; }
+.rollvel .vcol:hover .vb { opacity: 1; }
