@@ -2,7 +2,7 @@
 // messages travel is a `transport` handed in. Today the only transport is `fakeRoomTransport`, two tabs of the same browser talking over a
 // BroadcastChannel, so the experience can be tried on one computer before any server exists (docs/design-rooms-experience.md section 12).
 // Only a name and a position ever cross: no board, no files, no settings.
-import { createPeers, createLimiter, cleanName } from './presence.js';
+import { createPeers, createLimiter, cleanName, cleanRole } from './presence.js';
 
 export function fakeRoomTransport(room = 'strudel-patchboard-fake-room') {
   if (typeof BroadcastChannel === 'undefined') return null;
@@ -10,10 +10,10 @@ export function fakeRoomTransport(room = 'strudel-patchboard-fake-room') {
   return { send: (m) => ch.postMessage(m), onmessage: (fn) => { ch.onmessage = (e) => fn(e.data); }, close: () => ch.close() };
 }
 
-export function startCursors({ board, transport, name, now = () => Date.now(), raf = (f) => requestAnimationFrame(f) }) {
+export function startCursors({ board, transport, name, role = 'edit', onChange = () => {}, now = () => Date.now(), raf = (f) => requestAnimationFrame(f) }) {
   if (!transport) return null;
   const me = 'p' + Math.random().toString(36).slice(2, 10);
-  const myName = cleanName(name);
+  const myName = cleanName(name), myRole = cleanRole(role);
   const peers = createPeers({ now }), limiter = createLimiter({ now });
   const layer = document.createElement('div');
   layer.className = 'cursors';
@@ -24,9 +24,9 @@ export function startCursors({ board, transport, name, now = () => Date.now(), r
   const say = (m) => { try { transport.send({ ...m, from: me }); } catch { /* a closed channel: nothing to tell */ } };
   transport.onmessage((m) => {
     if (!m || typeof m !== 'object' || typeof m.from !== 'string' || m.from === me) return;
-    if (m.t === 'hello') { const known = peers.all().some((p) => p.id === m.from); peers.join(m.from, m.name); if (!known) say({ t: 'hello', name: myName }); }   // a newcomer learns of us by our answer
-    else if (m.t === 'move') { if (!peers.all().some((p) => p.id === m.from)) { peers.join(m.from, m.name ?? 'Guest'); say({ t: 'hello', name: myName }); } peers.move(m.from, m.p); }
-    else if (m.t === 'bye') peers.leave(m.from);
+    if (m.t === 'hello') { const known = peers.all().some((p) => p.id === m.from); peers.join(m.from, m.name, m.role); if (!known) say({ t: 'hello', name: myName, role: myRole }); onChange(); }   // a newcomer learns of us by our answer
+    else if (m.t === 'move') { if (!peers.all().some((p) => p.id === m.from)) { peers.join(m.from, m.name ?? 'Guest', m.role); say({ t: 'hello', name: myName, role: myRole }); onChange(); } peers.move(m.from, m.p); }
+    else if (m.t === 'bye') { peers.leave(m.from); onChange(); }
   });
 
   const onMove = (e) => {
@@ -37,7 +37,7 @@ export function startCursors({ board, transport, name, now = () => Date.now(), r
   board.root.addEventListener('pointermove', onMove, { passive: true });
   const bye = () => say({ t: 'bye' });
   window.addEventListener('pagehide', bye);
-  say({ t: 'hello', name: myName });
+  say({ t: 'hello', name: myName, role: myRole });
 
   let alive = true;
   const draw = () => {
@@ -64,7 +64,7 @@ export function startCursors({ board, transport, name, now = () => Date.now(), r
   raf(draw);
 
   return {
-    me, peers,
+    me, peers, name: myName, role: myRole,
     stop() { alive = false; bye(); board.root.removeEventListener('pointermove', onMove); window.removeEventListener('pagehide', bye); layer.remove(); transport.close?.(); },
   };
 }

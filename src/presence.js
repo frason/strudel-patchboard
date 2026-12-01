@@ -15,6 +15,8 @@ export const FADE_MS = 1500;         // and is gone this long after that
 const MIN_GAP_MS = 50;               // at most 20 pointer messages a second per person
 const MIN_MOVE = 2;                  // board units: smaller moves are not worth a message
 
+export const cleanRole = (r) => (r === 'watch' ? 'watch' : 'edit');
+
 export function cleanName(text, fallback = 'Guest') {
   const s = String(text ?? '').normalize('NFC').replace(/[^\p{L}\p{N} _.'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
   return s || fallback;
@@ -49,12 +51,12 @@ export function createPeers({ now = () => Date.now(), max = MAX_PEOPLE } = {}) {
   const nextColor = () => { const u = used(); return PEOPLE_COLORS.find((c) => !u.has(c)) ?? PEOPLE_COLORS[peers.size % PEOPLE_COLORS.length]; };
   return {
     // someone arrives, or says who they are again; a full room refuses the ninth person
-    join(id, name) {
+    join(id, name, role) {
       id = String(id);
       const had = peers.get(id);
-      if (had) { had.name = cleanName(name); had.seen = now(); return had; }
+      if (had) { had.name = cleanName(name); if (role !== undefined) had.role = cleanRole(role); had.seen = now(); return had; }
       if (peers.size >= max) return null;
-      const p = { id, name: cleanName(name), color: nextColor(), x: null, y: null, editing: null, seen: now(), moved: now() };
+      const p = { id, name: cleanName(name), color: nextColor(), role: cleanRole(role), x: null, y: null, editing: null, seen: now(), moved: now() };
       peers.set(id, p);
       return p;
     },

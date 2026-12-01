@@ -4,7 +4,7 @@ import './style.css';
 document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 if (import.meta.env.DEV) import('./capture.js');   // developer-only audio capture; stripped from the build
 import { createStore, storage } from './store.js';
-import { startCursors, fakeRoomTransport } from './cursors.js';
+import { createRoomUI, roomsEnabled } from './roomui.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
@@ -225,10 +225,11 @@ const iconify = (btn, name, label) => { btn.replaceChildren(icon(name)); btn.tit
 iconify(newBtn, 'newfile', 'New empty patch'); iconify(undoBtn, 'undo', 'Undo (Ctrl/⌘ Z)'); iconify(redoBtn, 'redo', 'Redo (Shift Ctrl/⌘ Z)');
 iconify(learnBtn, 'book', 'Learning path'); iconify(savesBtn, 'folder', 'Saves and history'); iconify(exportBtn, 'download', 'Export'); iconify(importBtn, 'upload', 'Import a patch'); iconify(aiBtn, 'sparkle', 'AI helper');
 iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', 'Show or hide the Strudel code (Ctrl/⌘ \\)'); iconify(settingsBtn, 'sliders', 'Display settings');
+const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Strudel'), ' Patchboard'),
   h('div', { class: 'transport' }, playBtn, recBtn, bpmBox, tapBtn, beatsBox, scopeCv, statusEl, overEl, busyEl),
-  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput);
+  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
   h('button', { class: 'pal-burger', id: 'modules-toggle', title: 'Show or hide the module list', onclick: () => setPaletteShown(!paletteShown) }, '☰'),
@@ -875,9 +876,8 @@ const hooks = {
   },
 };
 const board = createBoard(boardEl, store, hooks);
-// Rooms, rehearsal only: with ?fakeroom=Name in the address, other tabs of this browser that did the same show their pointers here (no server, no board is sent)
-{ const fr = new URLSearchParams(location.search).get('fakeroom'); if (fr !== null) { const cur = startCursors({ board, transport: fakeRoomTransport(), name: fr }); if (import.meta.env.DEV) window.__cursors = cur; } }
 if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
+if (roomsEnabled()) { const room = createRoomUI({ board, showModal, closeModal }); roomButtonSlot.replaceWith(room.button); if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });
 views.start();
