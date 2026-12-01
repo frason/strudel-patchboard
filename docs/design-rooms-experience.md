@@ -33,7 +33,7 @@ Opens under the Room pill. From top to bottom:
 - **Edit link**, labelled "People with this link can change the board", a Copy button, and a one-line warning "Anyone who gets this link can edit".
 - **Watch link**, labelled "People with this link can watch and listen, not change", Copy.
 - **People here**: a coloured dot, the name, and "(you)", "editing Bass", or "watching". Watchers are listed after editors.
-- **Reset links** (maker only): "Stops the old links working. People already inside stay." Confirm step.
+- **Reset links** (maker only): "Stops the old links working and removes everyone from the room, you included. You get the new links and are back in at once; everyone else needs the new link." Confirm step. (Owner decision, 2026-12-01: reset closes everyone.)
 - **Leave room** and, for the maker, **Close room** ("Deletes the board for everyone, now").
 - A faint footer: "This room is deleted 24 hours after the last person leaves."
 
@@ -63,7 +63,7 @@ A watcher sees the board and everyone's cursors, can play, mute and solo for the
 | Connection drops | The pill turns amber, "Reconnecting…". Edits keep working locally and are sent on return. After 30 seconds: "Offline. Your changes will be sent when you are back." |
 | Server refuses a change (too big, too fast) | A toast naming the limit; the change is rolled back on screen. |
 | Room is full | "This room has 8 people, the most it holds." with a retry. |
-| Someone resets the links | People inside stay; the panel shows the new links to the maker only. |
+| The maker resets the links | Everyone is disconnected at once. The maker's browser, which holds the private maker key, is handed the new links and reconnects itself; everyone else sees "The links were reset. Ask the person who invited you for a new one." and keeps a saved copy of the board as it was. |
 | Maker closes the room | Everyone sees "The room was closed." and keeps a copy of the board as it was at that moment (saved, not lost). |
 | Room expired | Same as a reset link at join. |
 | Two tabs, one person | Allowed; they appear as two names with "(2)" after the second (proposal). |

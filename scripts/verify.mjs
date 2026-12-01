@@ -2157,6 +2157,11 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
           check('Sample Source manager (0015 F3): a lone sound with no room for its reversed copy is told no, and nothing is counted or released', lone.mgr.reserveExtra(await sampleName(pinned), 38400) === false && lone.mgr.stats().residentBytes === 38400 && lone.mgr.status(pinned).state === 'ready' && lone.mgr.reserveExtra('pbsrc_' + '0'.repeat(64), 1) === false);
           await mgr.request(pinned, { origin: 'decline' }).catch(() => {}); }
       }
+      // 0018 F5: the room for a second file is judged only after the first one is registered and counted, so two queued decodes never hold more than the cap at once
+      { let C = null, decodes = 0, peak = 0, first = true; const gate = deferred();
+        const made = mk({ limits: { residentBytes: 50000 }, decode: async () => { decodes++; const live = decodes * 38400 - C.calls.unregister.length * 38400; peak = Math.max(peak, live); if (first) { first = false; await gate.p; } return { bytes: 38400 }; } }); C = made;
+        const pa = made.mgr.request(pinned, { origin: 'own' }); await tick(); const pb = made.mgr.request(pinned2, { origin: 'own' }); await tick(); gate.res(); await Promise.all([pa, pb]);
+        check('Sample Source manager (0018 F5): two queued decodes under a 50,000-byte cap never have more than 50,000 bytes alive at once (the first is released before the second is decoded) [peak ' + peak + ']', peak <= 50000 && decodes === 2 && made.mgr.status(pinned).state === 'new' && made.mgr.status(pinned2).state === 'ready' && made.mgr.stats().residentBytes === 38400 && made.mgr.stats().maxDecoding === 1); }
       // cancellation
       { const gate = deferred(); const { mgr, calls } = mk({ fetch: async () => { await gate.p; return resp(wav()); } }); const pending = mgr.request(pinned, { origin: 'own' }); await tick(); mgr.decline(pinned); gate.res(); await pending; await tick();
         check('Sample Source manager: declining before the download ends leaves nothing registered and nothing counted', calls.register.length === 0 && mgr.status(pinned).state === 'declined' && mgr.stats().boardBytes === 0); }

@@ -83,7 +83,16 @@ function stopRunningSources(ctx) {
   for (const n of [...runningSources]) { if (n.context !== ctx) continue; try { n.stop(t); } catch { /* not started, or already stopping */ } runningSources.delete(n); }
 }
 // The effect buses (delay, reverb) keep their tails while the gate is closed; rebuilding them is what empties them. They are recreated by the next sound that uses them.
-function resetEffects() { try { getSuperdoughAudioController()?.reset?.(); } catch { /* no controller yet */ } }
+// It does NOT call the controller's own reset(): that also rebuilds the speaker output (a new destination gain wired straight to the speakers), which left Patchboard's limiter, gate,
+// meter and recorder listening to the old one (0018 F4). Only the effect buses go; the output path stays as it is.
+function resetEffects() {
+  try {
+    const c = getSuperdoughAudioController(); if (!c) return;
+    Object.values(c.nodes || {}).forEach((n) => { try { n.disconnect(); } catch { /* already apart */ } });
+    Object.values(c.buses || {}).forEach((n) => { try { n.disconnect(); } catch { /* already apart */ } });
+    c.nodes = {}; c.buses = {};
+  } catch { /* no controller yet */ }
+}
 function gateTo(value, seconds) {
   const s = safe; if (!s) return;
   const t = s.ctx.currentTime, g = s.gate.gain;

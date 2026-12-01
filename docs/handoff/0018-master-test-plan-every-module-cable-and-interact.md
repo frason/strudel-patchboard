@@ -188,6 +188,92 @@ Keep this as **Pass 1**, not a completed master audit. Next: reproduce/fix F1–
 
 Source: written by Codex on 2026-12-01.
 
+
+### Pass 2 — 2026-12-01 — committed baseline `afa36f2` (D58/D59)
+
+Verdict: **two new P1 regressions: output routing after reset, and queued decoded-memory admission. Fix these before treating the sample/Stop work as ready.** This pass preserves Pass 1 as a historical result at `66d8b64`; its open-finding statements are not claims about `afa36f2`. The present branch carries both passes because main had not ingested Pass 1 when this work started. No production source was edited.
+
+#### Counts for this pass, not added across revisions
+
+| Part | pass | FAIL | could not test completely | Notes |
+|---|---:|---:|---:|---|
+| A | 0 | 0 | 0 | All module sheets/parameter sweeps still outstanding. |
+| B | 1,721 | 7 | 5 | Direct B3 matrix: 1,721 pass / 6 FAIL / 4 incomplete. B4.8 fails; B4.6's full disconnected/muted matrix remains incomplete, although the old Arpeggiate control passes. Other B4 rows were not rerun in full. |
+| C | 3 | 3 | 5 | Ledger below; scoped passes are not audio or device certification. |
+
+Five priorities now: **new F4 output routing, new F5 allocation reservation**, and still-reproduced Pass 1 F1 trigger silence, F2 position/ID order, F3 out-of-scale chords. Those last three are not new findings. B3's previously incomplete reference set was reduced from 91 to four.
+
+#### New findings (continuing the finding IDs)
+
+4. **[P1] Resetting effects replaces the speaker output node and strands the limiter, gate, meter and recorder on the old one. [observed signal/identity/recording; inferred limiter-bypass consequence]**
+   - IDs: **X7.2 FAIL**; X4.5/X7.3's tail comparison cannot be certified with this recorder.
+   - Independent browser fixture `/tmp/patchboard-0018-pass2-browser-fixtures/review-routing.{html,js}` uses actual `createEngine`, actual Strudel audio and the actual recorder. Start `setcpm(120/4)` plus `$: note("c3*4").s("sine").gain(.05).release(.2)`. Observe the live controller's `output.destinationGain` through an analyser, and record through the public engine API. No sample download or microphone is involved.
+   - Chromium at 48 kHz: output gain identity changed; the live bus has **peak 0.0149999997**, while Patchboard's meter reads **0** and its **45,824-frame recording has peak 0**. A muted analyser-monitor path forces processing but contributes no sound. This is a positive-control mismatch, not evidence that the generated sine is silent.
+   - **Inferred cause:** `src/engine.js:85–86` calls the controller's broad `reset()`. Start calls `routeSafeOutput()` before that reset (`:240–245`); the cached safe-output object retains the old `dg`, and `routeSafeOutput` can return early solely because the preference is unchanged (`:94–103`). The installed `superdough/superdoughoutput.mjs:141–153,188–197` shows that reset also recreates `destinationGain` and connects it directly to `audioContext.destination`. The new live bus consequently misses Patchboard's old limiter/gate/tap route. No dangerous loudness test was run to demonstrate this consequence acoustically.
+   - A separate replay of the old delay/reverb Stop fixture returned **49,152 frames with playing/stopped/restarted peaks all zero**. Its playing positive control failed, so it **does not close 0015 F6**. An earlier attempt produced zero frames and was also discarded. Testing only “zero after Stop” would falsely pass the regression.
+   - Recommendation: preserve the output path while clearing only effect buses, or explicitly rebind/reconnect the entire current output route after any reset, including its direct-to-destination connection and recording ownership. Check every Start/Stop/restart, not just a preference change. Regressions need a nonzero playing control, meter/recording agreement, verified limiter/gate routing and then the silent-restart tail assertion. Keep this small; no second audio engine or new processor layer is required.
+
+5. **[P1] Two queued decodes can exceed the resident budget despite `maxDecoding:1`. [observed in Node ownership probe and real browser AudioBuffers]**
+   - ID: **X4.3 FAIL**. Input: two distinct, conventional **60-second stereo PCM8/8 kHz WAVs**, each **960,044 encoded bytes**. At the actual 48 kHz decoder rate, each makes **23,040,000 decoded bytes**, under the per-file duration/decoded-byte caps.
+   - Start A; hold its decoder at a controlled promise; start B and allow its fetch/preflight to complete; release A. This is a bounded simulation of overlapping asynchronous work, not parallel audio decoding. The real browser uses `OfflineAudioContext.decodeAudioData` and otherwise the production `createSourceManager` defaults.
+   - At B's decode entry: A's **23,040,000-byte AudioBuffer already exists**, but manager resident stats still report **0**. After B decodes, both buffers are owned until unregister: **46,080,000 bytes**, exceeding the **41,943,040-byte** resident cap. Final eviction reports 23,040,000, and `maxDecoding` remains 1. The measurement sums actual buffer lengths/channels/float size; it is not a total-browser-heap measurement. The observation map removes a buffer when the manager unregisters it.
+   - **Inferred cause:** `src/samplesource.js:220` calls `evict` before waiting on `decodeChain`; no reservation is recorded. The queue serializes decoder calls (`:222–227`) but not the complete ownership transition: the name/registration/ready phase comes later (`:230–242`). `resident()` only counts ready entries. Simply rechecking inside the decoder callback is insufficient if a previous decoded buffer is still in the uncounted registration phase; the trace demonstrates precisely that state.
+   - Recommendation: reserve the incoming estimate atomically before allocation and count in-flight decoded ownership through registration/failure/cancellation, or serialize the complete allocation/admission transition. Release the reservation exactly once on every exit and reconcile actual metadata before converting it to ready ownership. Reverse-copy admission must use that same total. Add the two-file gated fixture; sequential one-file tests and final stats cannot prove the peak bound.
+   - Reproduction: `node --import ./scripts/stub-loader.mjs /tmp/patchboard-0018-pass2-reservation.mjs` prints `peak:46080000,cap:41943040,final:23040000`; the browser's “Check queued decoder reservations” button independently returns the same sizes with real decoded audio. All file bytes were generated locally.
+
+#### Result ledger
+
+| ID | result | evidence |
+|---|---|---|
+| B3, all 1,731 concrete C-IDs | Partition below | Fresh run against `afa36f2`, not copied Pass 1 counts. All 1,731 compile/guard/query steps completed. |
+| Same six `C-{hitpattern,randrhythm,rhythm}->{chop,jux}.in` | FAIL, existing F1 | Accepted trigger chains remain silently empty; no new duplicate finding. |
+| `C-{slider,macro,wave,random}->arrange.order` | could not test completely | Arrange explicitly warns that these number sources are not used and falls back to its section lengths. The broad number jack admits them, but there is no meaningful expected source-driven order to certify. Decide the connection contract; do not count a successful fallback evaluation as proof the source drove Arrange. |
+| All other 1,721 C-IDs | pass, scoped | Exact four-cycle event/control references now include Harmonics (25), Duck's two sides (50), Note filter (5), synth rhythm (3), Key receivers (3), Number Pattern → Arrange (1), in addition to the earlier set. |
+| B4.6 | could not test completely | Old disconnected-Arpeggiate control now preserves **E3,C4,E4,G4,C5**. Full 82-type/muted variants not rerun at this baseline. |
+| B4.8 | FAIL, existing F3 | Repeated the 60 root/scale/receiver cases: six Chords pentatonic/blues membership failures remain. |
+| X1.2 | FAIL, existing F2 | Identical-graph compile repeats; ID-only rename still reverses Output code. No claim that D59's room ordering fix repairs this distinct compiler ordering. |
+| X2.4 | pass, scoped | All **148** earlier mini cases now match, **zero changed**, **zero evaluation errors**; 136 became grids. The previously failing modified-chord/repeated-modifier forms retain exact events via conservative fallback. |
+| X4.1 | pass, scoped | Six independent manager/cleaner controls: arriving branch does not fetch; ready own-added file not fetched twice; branch approval not persisted; pinned approval reloads; decline forgets it; forged `allowed/origin/ready` fields stripped. Fixture fetch/decoder/registry are stand-ins. Not a full browser entry-point audit. |
+| X4.2 | could not test completely | **24 header cases passed**: PCM8/16/24/32 mono/stereo, float32 mono/stereo, extensible PCM, 3/192 kHz bounds, bad rates/channels/float size, 61 s, >5 MiB, duplicate fmt/data, data before fmt, overlong JUNK and the streamed-data-size exception. Did not browser-decode every accepted format or exhaust all corrupt-container combinations. |
+| X4.3 | FAIL | Real 44.1/48/96/192 kHz controls and reverse-accounting control below pass; F5 demonstrates the remaining allocation race. All budget/lifetime cases are not thereby covered. |
+| X4.4 | pass, scoped | Actual browser: old ambiguous WAV rejected **before decode**, no buffer allocated; actual negative-speed player's reversed copies now count and cause eviction within the reported cache cap. Does not certify all live/temporary audio memory. |
+| X4.5 | could not test completely | Back during pending Add now leaves callback count **0**; Stop during deferred Start leaves `playing:false` after resolution. Delay/reverb tail result cannot be accepted because F4 invalidates the recorder's playing control. Close/field-change variants remain. |
+| X5.2 | could not test completely | Known bracket-grid form with `.fast(6)` now refused at 1,152 versus 1,024; 960 case passes. D59 deliberately excludes flat literals; wider combinations were not completed. Do not describe this as a total event bound. |
+| X7.2 | FAIL | F4: nonzero speaker bus, zero meter and recording. Other mute/solo/group/Take variants remain. |
+| X7.3 | could not test completely | Stop-tail audio comparison lacks a valid recording positive control due to F4. No 40-voice or orbit-limit run. |
+| X8.1 | could not test completely | Fresh actual `createBoard.sync()` fixture confirms old 0014 F3 fixed: `[c3@2 e3 g3]` lights C/E/G correctly; only the covered second subpart is tied. Not the entire steps/rows/scale/resize matrix. |
+
+**Browser sample controls, observed:**
+
+- The original ambiguous WAV is 1,440,236 encoded bytes. It now returns `error: more than one format chunk`, decoder calls **0**, resident bytes **0**. This closes the original two-format/data allocation path tested in 0015 F1.
+- A conventional 40-second stereo fixture decodes to **14,112,000 / 15,360,000 / 30,720,000 bytes** at 44.1/48/96 kHz respectively. At 192 kHz it is refused **before the decoder is called**, as its estimate would exceed the per-file limit. These are actual browser contexts, not physical devices running at those rates.
+- Four 30-second mono files at the actual 48 kHz rate use **23,040,000 original bytes**. Four actual reverse allocations create **23,040,000 cumulative bytes**; this is **not** an additional simultaneous total to add to current stats. Reported resident ownership moves 23.04 → 28.8 → 34.56 → 40.32 → 34.56 MB, evicting one source on the fourth reversal. The maximum observed cache counter, **40,320,000**, stays below 41,943,040. This closes the original uncounted-reverse-cache case, not F5 or all active-voice lifetime cases.
+
+D58 wording needs one precision correction: the scanner intentionally **accepts an overstated final `data` size** as streamed WAV and counts bytes actually present; it rejects the overlong JUNK case. Thus “refuses a chunk running past the end” is not universal. No allocation bypass was established for that streamed-size exception in this pass. Record this exception explicitly rather than labeling the container parser completely strict.
+
+#### Evidence and changed-oracle limits
+
+- Branch `codex/review-handoff-0018-pass2`, isolated worktree `/tmp/patchboard-review-0018-pass2`, based on committed `afa36f2`. Locked install, `handoff:context` and full **`npm test` exited 0**; log `/tmp/patchboard-0018-pass2-baseline.log`. Existing suite success does not catch F4/F5.
+- Node commands use the repository's stub loader. New scratch: `/tmp/patchboard-0018-pass2-{cables,reservation,container}.mjs`; JSON results use the corresponding `-results.json` names where applicable. Retargeted confirmation scripts: `/tmp/patchboard-0018-pass2-confirm-0014-probe.mjs`, `...-0015-current-probes.mjs`; logs `...-mini.log`, `...-arp.log`. The Key and ID probes were run with `PATCHBOARD_REVIEW_ROOT="$PWD"` against this checkout; copies of the fresh key results are `...-pass2-keys-results.json`.
+- The extended B3 oracle specifies native .partials/user-wave composition, Duck lead/trigger controls, rhythm struct, fixed Key progressions and Number Pattern's section lengths. For Chords → own-note Arpeggiate, D59 deliberately voices that branch with the legacy dictionary. Its reference now states that branch's known triads explicitly; a source-tap reference using the full voicing would be wrong. No reference correction was reported as a product regression.
+- Browser scratch HTML/JS and the bare `@strudel/web` export wrapper are retained in `/tmp/patchboard-0018-pass2-browser-fixtures/`. Serve copies from a disposable Vite checkout and use its buttons; all WAV bytes are generated by the fixture and all external catalog/audio requests are stubbed. The queue test uses a controlled promise to hold A's decoder, not a timing-sensitive sleep as its correctness assertion. Its 20 ms pause merely allows B to reach the queue before A is released.
+- `/tmp/patchboard-0018-pass2-browser-observations.json` is an explicitly **transcribed summary of observed browser output**, not a heap dump or an independently captured PCM file. The routing fixture records actual engine PCM in memory and measures actual live-bus samples with an analyser. Its exact minimal code and numbers are stated in F4 so it can be recreated without scratch files.
+- A retargeted Keys/cycles run overwrote the temporary timed JSON at the old Pass 1 scratch path before the new copy was saved; the old Pass 1 hash for that file is historical and will no longer match it. Pass 1's committed results were not rewritten. Use the named Pass 2 artifact for this run; `/tmp` artifacts are not a durable test suite.
+
+#### X1–X12 continuation and remaining work
+
+**X1:** added the current ID-order counterexample; complete starter/library/portable-code/segment/stress work still not done. **X2:** known mini regressions now pass their 148-case control; full corpus, per-module and hostile-form work remains. **X3:** no new complete switch/trim/envelope/picture test; symbolic Sources in B3 still do not download audio.
+
+**X4:** this pass independently tests the listed header/consent controls, actual decoder rates, reverse allocation and the queued race. It does not certify all loading/eviction/cancellation/active-voice memory or every UI consent entry. **X5:** the original bracket-density case is fixed; flat-literal exclusion is explicit in D59, and the wider guard/share-bomb corpus remains. **X6:** no new full save/export/storage/undo pass.
+
+**X7:** the real positive control uncovered a live-routing/recording regression; do not claim the Stop tail is fixed from zero recordings. Phones, deadline/underrun performance, 40 voices and long sessions remain untested. **X8:** the specific covered-part UI case is fixed; the full grid/MIDI matrix remains. **X9:** B3 checks symbolic composition for views/numbers; no full rendered view or driven-knob sweep.
+
+**X10:** browser work was limited to disposable desktop Chromium fixtures. No Safari/Firefox/iOS, keyboard/focus audit, responsive layout sweep or full main-board integration. **X11:** no further rooms review or network work; D59's rooms changes are not certified here. **X12:** no new Learn/library/AI UI audit beyond the baseline suite.
+
+Next: address/review F4 and F5, then finish B4.7 and the four Arrange-number contracts; continue X1–X6 and Part A in the requested order. Pass 1 F1–F3 remain at this baseline. No need for additional songs/models/data for this review. No src changes, network audio downloads, deployment, account/Cloudflare work or changes to the main/music checkouts.
+
+Source: written by Codex on 2026-12-01.
+
 ## Disposition
 <!-- sender: after reading the Response, one line per numbered finding: accepted | rejected | deferred, with the reason and where it went (ROADMAP section, DECISIONS entry, or a task) -->
 
@@ -201,3 +287,10 @@ Ingested 2026-12-01, Pass 1 only (D60). The audit is partial by design: this Dis
 
 Update 2026-12-01 (D61): F1, F2 and F3 fixed, with tests in `scripts/verify.mjs`. F1: Chop and Jux accept notes and sounds, not a rhythm (`src/modules.js`); a loaded board that carries such a cable loses it in `normalize`, as any wrongly typed cable does. F2: Output writes its inputs in cable order (`src/compile.js`); moving a module or changing its id changes nothing. F3: `chordFits` and `chordSymbol` (`src/chords.js`): a chord whose notes would leave the key's scale is not written; the step is a rest and `issues` says why ("Chords need a seven-note scale"); across every scale, three roots, every degree and 7th/9th, every chord written stays in the scale. Not tested: Codex's exact 60-combination run (mine is a property test over all scales and degrees, not a copy of theirs), a browser look at the chord picker for an unavailable degree (it shows a dash with the degree number), and the audible result. Left for the next pass: the plan text correction about the cleaners.
 
+Ingested 2026-12-01, Pass 2 (D63). Pass 2 ran at `afa36f2`, which is BEFORE the fixes of D61 (`a99dbe7`): its "still reproduced" Pass 1 F1, F2 and F3 are fixed since and need a rerun at the current commit, not a new fix. F4 is a regression I introduced with the 0015 F6 fix (D59); I confirmed it by measurement.
+- F4: accepted - confirmed, and it was my regression: `resetEffects` called the controller's `reset()`, which also rebuilds the speaker output, so the limiter, gate, meter and recorder listened to a dead node. My earlier browser reading of peak 0 while playing (which I wrongly put down to a suspended audio context) was this same fault. Fixed in `src/engine.js`: only the effect buses are disconnected and cleared; the output path is untouched. Measured in the browser with the engine's own meter after the fix: playing 0.106, after Stop 0, silent restart with delay and reverb 0, playing again 0.076. That is a nonzero positive control with meter reading, and the tails are gone, so I now count 0015 F6 as fixed by meter; Codex's recorder-based capture (with a playing control) must still confirm it. No automated test: it needs a real audio context; the fixture belongs in the browser checks of the plan (X7.2, X7.3).
+- F5: accepted - confirmed (my test fails at the old code with peak 76,800 under a 50,000 cap, passes now). `src/samplesource.js`: making room, decoding, naming, counting and registering are one step of the queue (`admit`), so the next file's room is judged only after the previous one is ready and counted; the earlier eviction happens inside that step. Consequence: two big files load one after the other, never overlapping. Not tested in a real browser with Codex's two 60 s fixtures.
+- B3 Arrange number sources (4 IDs): deferred - needs the owner or a contract decision: Arrange warns that slider, macro, wave and random are not used and falls back to its section lengths, while the jack admits them. Either narrow the jack to Number Pattern or make them drive the order; low priority.
+- D58 precision correction: accepted. The scanner accepts an overstated final `data` size as a streamed WAV and counts the bytes actually present; it refuses overlong JUNK and other chunks that run past the end. The decision text and the plan wording will say so.
+- X1.2, X4.5, X5.2, B4.8: statuses at this baseline are stale or partial as described above; rerun at `a99dbe7` or later.
+- Confirmed by Codex as fixed at `afa36f2`: 0014 F1, F2, F3 (display), F4 (bracket grids), 0015 F1 to F3 (ambiguous WAV, decoder rate, reverse accounting), F4, F5, F7. Two checks are partial: F6 (see F4 above) and flat literal patterns (excluded on purpose, D59).

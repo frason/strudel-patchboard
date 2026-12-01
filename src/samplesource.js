@@ -217,30 +217,33 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     const pre = wavPreflight(bytes, { ...limits, contextRate: liveRate() });
     if (!pre.ok) return fail('This file cannot be used: ' + pre.why + '.');
     e.bytes = bytes.byteLength;
-    if (!evict(e, pre.decodedBytes)) return fail('Not enough room for this sound once decoded.');   // room is made BEFORE the allocation, not after it (0015 F3)
-    // one decode at a time, and a late result is dropped
-    const run = decodeChain.then(async () => {
-      if (stale()) return null;
+    // One whole admission at a time: making room, decoding, naming, counting and registering are ONE step of the queue, so the next file's room is judged only after this
+    // one is ready and counted. (Serializing only the decoder call let a second file make room while the first one's buffer already existed but was not yet counted: two
+    // 23 MB files reached 46 MB under a 40 MiB cap, 0018 F5.) A late result is dropped.
+    const admit = async () => {
+      if (stale()) return view(e);
+      if (!evict(e, pre.decodedBytes)) return fail('Not enough room for this sound once decoded.');   // room is made BEFORE the allocation, not after it (0015 F3)
       decoding++; maxDecoding = Math.max(maxDecoding, decoding);
-      try { return await decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), pre); } finally { decoding--; }
-    });
-    decodeChain = run.catch(() => {});
-    let decoded;
-    try { decoded = await run; } catch (err) { return fail('Could not decode: ' + (err?.message || 'failed') + '.'); }
-    if (stale() || decoded === null) return view(e);
-    const name = await sampleName(e.spec.canonical);
-    if (stale()) return view(e);
-    if (names.has(name) && names.get(name) !== e.spec.canonical) return fail('That sound name is already used for a different file.');
-    e.decodedBytes = Number(decoded?.bytes) || pre.decodedBytes;
-    // the backstop: what the decoder really made, checked against the caps (the header check above is what protects the allocation; this catches a decoder that disagreed)
-    if (e.decodedBytes > limits.decodedBytes || (Number(decoded?.seconds) || 0) > limits.seconds) return fail('This file decoded to more audio than a sound may use.');
-    e.state = 'ready'; e.used = ++tick;
-    if (!evict(e)) return fail('Not enough room for this sound once decoded.');
-    names.set(name, e.spec.canonical);
-    try { await register(name, decoded, e.spec.canonical); } catch (err) { names.delete(name); return fail('Could not register the sound: ' + (err?.message || 'failed') + '.'); }
-    if (stale()) { names.delete(name); try { unregister(name); } catch { /* ignore */ } return view(e); }
-    e.name = name; e.why = ''; emit();
-    return view(e);
+      let decoded;
+      try { decoded = await decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), pre); } catch (err) { return fail('Could not decode: ' + (err?.message || 'failed') + '.'); } finally { decoding--; }
+      if (stale() || decoded === null) return view(e);
+      const name = await sampleName(e.spec.canonical);
+      if (stale()) return view(e);
+      if (names.has(name) && names.get(name) !== e.spec.canonical) return fail('That sound name is already used for a different file.');
+      e.decodedBytes = Number(decoded?.bytes) || pre.decodedBytes;
+      // the backstop: what the decoder really made, checked against the caps (the header check above is what protects the allocation; this catches a decoder that disagreed)
+      if (e.decodedBytes > limits.decodedBytes || (Number(decoded?.seconds) || 0) > limits.seconds) return fail('This file decoded to more audio than a sound may use.');
+      e.state = 'ready'; e.used = ++tick;
+      if (!evict(e)) return fail('Not enough room for this sound once decoded.');
+      names.set(name, e.spec.canonical);
+      try { await register(name, decoded, e.spec.canonical); } catch (err) { names.delete(name); return fail('Could not register the sound: ' + (err?.message || 'failed') + '.'); }
+      if (stale()) { names.delete(name); try { unregister(name); } catch { /* ignore */ } return view(e); }
+      e.name = name; e.why = ''; emit();
+      return view(e);
+    };
+    const done = decodeChain.then(admit);
+    decodeChain = done.catch(() => {});
+    return done;
   }
 
   const entry = (spec) => { const p = parseSampleSpec(spec); if (!p.ok) return null; if (!entries.has(p.canonical)) entries.set(p.canonical, { spec: p, state: 'new', why: '', gen: 0, abort: null, name: null, bytes: 0, decodedBytes: 0, counted: 0, used: 0 }); return entries.get(p.canonical); };
