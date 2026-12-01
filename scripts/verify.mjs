@@ -2424,6 +2424,42 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       check('Arrange (0018): the order input takes a Number Pattern and refuses slider, macro, wave and random with a reason', why('numpat') === null && ['slider', 'macro', 'wave', 'random'].every((t) => /Number Pattern/.test(why(t) || '')));
       const g = G.emptyGraph(), a = mk(g, 'slider', 'a'), r = mk(g, 'arrange', 'r'); g.wires.push({ id: 'w0', from: { node: 'a', port: 'out' }, to: { node: 'r', port: 'order' } }); G.normalize(g);
       check('Arrange (0018): a board that arrives with a slider on the order input loses that cable when it is normalized', g.wires.length === 0); }
+    // Rooms rehearsal: the shared board between tabs (src/roomsync.js): three clients on a message bus, the first one standing in for the server
+    { const { startRoomSync } = await import('../src/roomsync.js'), { createStore } = await import('../src/store.js'), P = await import('../src/presence.js'), G = await import('../src/graph.js');
+      const base = () => { const g = G.emptyGraph(); const a = G.makeNode('melody', 0, 0, {}); a.id = 'm'; const b = G.makeNode('synth', 300, 0, {}); b.id = 's'; const o = G.makeNode('output', 600, 0, {}); o.id = 'o'; g.nodes.push(a, b, o); g.wires.push({ id: 'w1', from: { node: 'm', port: 'out' }, to: { node: 's', port: 'in' } }, { id: 'w2', from: { node: 's', port: 'out' }, to: { node: 'o', port: 'in' } }); G.normalize(g); return g; };
+      const make = (names) => { const queue = [], clients = []; const bus = (id) => { const handlers = []; clients.push({ id, handlers }); return { send: (m) => queue.push({ id, m: JSON.parse(JSON.stringify(m)) }), onmessage: (f) => handlers.push(f), close() {} }; };
+        const flush = () => { let guard = 0; while (queue.length && guard++ < 5000) { const { id, m } = queue.shift(); for (const c of clients) if (c.id !== id) for (const f of c.handlers) f(m); } };
+        const all = names.map(([id, role, host]) => { const store = createStore(host ? base() : G.emptyGraph()), peers = P.createPeers(), told = []; return { id, role, host, store, peers, told, t: bus(id) }; });
+        for (const c of all) for (const o of all) if (o !== c) c.peers.join(o.id, o.id, o.role);
+        for (const c of all) c.rs = startRoomSync({ store: c.store, transport: c.t, me: c.id, peers: c.peers, host: c.host, role: c.role, notify: (t) => c.told.push(t) });
+        flush(); return { all, flush }; };
+      const { all, flush } = make([['H', 'edit', true], ['E', 'edit', false], ['W', 'watch', false]]); const [H, E, W] = all;
+      const nodes = (c) => c.store.graph.nodes.map((n) => n.id).sort().join(',');
+      const nodeOf = (c, id) => c.store.graph.nodes.find((n) => n.id === id);
+      check('Room sync: a joiner gets the room\'s board in its welcome (the host stands in for the server)', E.rs.ready && W.rs.ready && nodes(E) === 'm,o,s' && nodes(W) === nodes(H));
+      E.store.update((g) => { const n = G.makeNode('slow', 0, 0, {}); n.id = 'eNew'; g.nodes.push(n); }); flush();
+      check('Room sync: an editor\'s new module reaches the host and the watcher, and the host\'s revision goes up', nodes(H).includes('eNew') && nodes(W).includes('eNew') && H.rs.rev === 1 && E.rs.rev === 1 && E.rs.pending === 0);
+      H.store.update((g) => { g.nodes.find((n) => n.id === 'eNew').params.n = 5; }); flush();
+      check('Room sync: the host\'s own edit reaches the editor and the watcher', nodeOf(E, 'eNew').params.n === 5 && nodeOf(W, 'eNew').params.n === 5);
+      const wBefore = nodes(W); W.store.update((g) => { g.nodes = []; }); flush();
+      check('Room sync: a watcher cannot change the board (nothing changes, nobody else sees anything, the person is told once)', nodes(W) === wBefore && nodes(H) === wBefore && W.told.length === 1 && H.rs.rev === 2);
+      E.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 111; }); flush(); H.store.update((g) => { g.nodes.find((n) => n.id === 's').x = 222; }); flush();
+      const undone = E.rs.undo(); flush();
+      check('Room sync: an editor\'s undo takes back only their own change, in every tab, and keeps the host\'s later change', undone && nodeOf(H, 'm').x === 0 && nodeOf(H, 's').x === 222 && nodeOf(W, 's').x === 222 && E.rs.canRedo);
+      E.rs.redo(); flush();
+      check('Room sync: redo puts it back for everyone', nodeOf(H, 'm').x === 111 && nodeOf(W, 'm').x === 111);
+      E.store.update((g) => { const n = G.makeNode('fast', 0, 0, {}); n.id = 'eFast'; g.nodes.push(n); }); flush();
+      H.store.update((g) => { g.wires.push({ id: 'wH', from: { node: 'eFast', port: 'out' }, to: { node: 'o', port: 'in' } }); }); flush();
+      const skipped = E.rs.undo(); flush();
+      check('Room sync: undoing my add of a module that somebody else has since connected is refused with a reason, and their cable stays', !skipped && nodes(H).includes('eFast') && H.store.graph.wires.some((w) => w.id === 'wH') && E.told.some((t) => /connected a cable/.test(t)));
+      let seed = 5; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+      for (let i = 0; i < 40; i++) { const c = rnd() < 0.5 ? H : E, id = ['m', 's', 'o', 'eNew'][Math.floor(rnd() * 4)]; c.store.update((g) => { const n = g.nodes.find((x) => x.id === id); if (n) n.x = Math.round(rnd() * 800); }); if (rnd() < 0.3) flush(); }
+      flush();
+      const same = (a, b) => JSON.stringify(a.store.graph.nodes.map((n) => [n.id, n.x, n.y])) === JSON.stringify(b.store.graph.nodes.map((n) => [n.id, n.x, n.y]));
+      check('Room sync: 40 mixed edits from the host and the editor with messages in flight leave all three tabs on one board', same(H, E) && same(H, W) && E.rs.pending === 0 && H.rs.pending === 0);
+      for (const c of all) c.rs.stop();
+      const wn = W.store.graph.nodes.length; W.store.update((g) => { g.nodes.push(G.makeNode('slow', 0, 0, {})); });
+      check('Room sync: after leaving the room the watcher\'s board accepts edits again', W.store.graph.nodes.length === wn + 1); }
     // Rooms, presence: names are cleaned, positions are validated, the sender is rate limited, colours are handed out in turn, a still pointer fades, a ninth person is refused
     { const P = await import('../src/presence.js'); let t = 0; const now = () => t;
       check('Presence: names lose markup and control marks, are cut to 24 characters and never come out empty', P.cleanName('<b>Sam</b>') === 'bSamb' && P.cleanName('  A   B ') === 'A B' && P.cleanName('x'.repeat(60)).length === 24 && P.cleanName('\u0000\u202e') === 'Guest' && P.cleanName(null) === 'Guest');

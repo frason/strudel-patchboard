@@ -7,7 +7,7 @@ import { createPeers, createLimiter, cleanName, cleanRole } from './presence.js'
 export function fakeRoomTransport(room = 'strudel-patchboard-fake-room') {
   if (typeof BroadcastChannel === 'undefined') return null;
   const ch = new BroadcastChannel(room);
-  return { send: (m) => ch.postMessage(m), onmessage: (fn) => { ch.onmessage = (e) => fn(e.data); }, close: () => ch.close() };
+  return { send: (m) => ch.postMessage(m), onmessage: (fn) => { ch.addEventListener('message', (e) => fn(e.data)); }, close: () => ch.close() };
 }
 
 export function startCursors({ board, transport, name, role = 'edit', onChange = () => {}, now = () => Date.now(), raf = (f) => requestAnimationFrame(f) }) {

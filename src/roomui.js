@@ -3,6 +3,7 @@
 // travel (src/cursors.js). The button is hidden unless the address has ?rooms. The links are real in shape (room id, role) but only work in this browser.
 import { h } from './board.js';
 import { startCursors, fakeRoomTransport } from './cursors.js';
+import { startRoomSync } from './roomsync.js';
 import { cleanName, MAX_PEOPLE } from './presence.js';
 
 const NAME_KEY = 'pb.room.name';
@@ -13,7 +14,7 @@ const linkFor = (room, role) => `${location.origin}${location.pathname}?rooms=1&
 
 export const roomsEnabled = () => new URLSearchParams(location.search).has('rooms');
 
-export function createRoomUI({ board, showModal, closeModal }) {
+export function createRoomUI({ board, store, showModal, closeModal, notify = () => {}, onUndoChange = () => {} }) {
   const dot = h('span', { class: 'room-dot', 'aria-hidden': 'true' });
   const label = h('span', { class: 'room-label' }, 'Room');
   const button = h('button', { class: 'btn room-btn', id: 'room-btn', type: 'button', 'aria-haspopup': 'dialog', title: 'Work on this board with other people' }, dot, label);
@@ -59,7 +60,7 @@ export function createRoomUI({ board, showModal, closeModal }) {
     body.push(h('div', { class: 'room-h' }, `People here (${session.cursors.peers.size + 1} of ${MAX_PEOPLE})`), peopleList());
     body.push(h('div', { class: 'room-btns' },
       h('button', { class: 'btn', type: 'button', id: 'room-leave', onclick: () => { leave(); } }, 'Leave room')));
-    body.push(h('p', { class: 'room-foot' }, 'Rehearsal: there is no server yet. Only pointers are shared, between tabs of this browser. The board is not.'));
+    body.push(h('p', { class: 'room-foot' }, 'Rehearsal: there is no server yet. The board and pointers are shared between tabs of this browser; the tab that made the room stands in for the server.'));
     panel = h('div', { class: 'room-panel', role: 'dialog', 'aria-label': 'The room' }, ...body);
     document.body.append(panel);
     const r = button.getBoundingClientRect();
@@ -72,17 +73,23 @@ export function createRoomUI({ board, showModal, closeModal }) {
 
   function enter(room, name, role, maker) {
     saveName(name);
-    const cursors = startCursors({ board, transport: fakeRoomTransport('pb-fake-room-' + room), name, role, onChange: () => { paintButton(); if (panel) openPanel(); } });
+    const chan = 'pb-fake-room-' + room;
+    const cursors = startCursors({ board, transport: fakeRoomTransport(chan), name, role, onChange: () => { paintButton(); if (panel) openPanel(); } });
     if (!cursors) return false;
-    session = { room, cursors, maker, watching: role === 'watch' };
-    paintButton();
+    // the board itself: the tab that made the room stands in for the server (src/roomsync.js)
+    const sync = startRoomSync({ store, transport: fakeRoomTransport(chan), me: cursors.me, peers: cursors.peers, host: maker, role, notify,
+      onChange: () => { paintButton(); onUndoChange(); },
+      onHostGone: () => { notify('The person who made the room closed it. (In this rehearsal the room ends with its maker\'s tab.)'); leave(); } });
+    session = { room, cursors, sync, maker, watching: role === 'watch' };
+    paintButton(); onUndoChange();
     return true;
   }
   function leave() {
     closePanel();
+    session?.sync.stop();
     session?.cursors.stop();
     session = null;
-    paintButton();
+    paintButton(); onUndoChange();
     if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname + '?rooms=1');   // the address no longer points at the room
   }
 
@@ -95,7 +102,7 @@ export function createRoomUI({ board, showModal, closeModal }) {
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     showModal('Start a room', h('div', {},
       note('Everyone you invite edits this board with you, live. Each person hears it on their own speakers; no audio is sent. Your sample files, keys and settings never leave your browser.'),
-      note('Rehearsal: nothing is sent to a server yet. Only pointers travel, between tabs of this browser, so you can see how a room feels.'),
+      note('Rehearsal: nothing is sent to a server yet. The board and the pointers are shared between tabs of this browser, so you can see how a room feels. Keep this tab open: it stands in for the server.'),
       h('label', { class: 'room-field' }, 'Your name', name),
       h('div', { class: 'modal-btns' }, h('button', { class: 'btn', id: 'room-start', type: 'button', onclick: go }, 'Start room'), h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'))));
     name.focus();
@@ -109,7 +116,7 @@ export function createRoomUI({ board, showModal, closeModal }) {
     const decline = () => { history.replaceState(null, '', location.pathname + '?rooms=1'); closeModal(); };
     showModal('Join this room?', h('div', {},
       note(watching ? 'This link lets you watch and see everyone\'s pointers. You cannot change the board.' : 'This link lets you edit the board together with the others.'),
-      note('Rehearsal: only pointers are shared, and only with tabs of this browser. Your own board is not touched.'),
+      note(watching ? 'Rehearsal: this tab shows the room\'s board and cannot change it. Your current board goes to Undo.' : 'Rehearsal: the board is shared with tabs of this browser only. Your current board goes to Undo (leave the room and press Undo to get it back). The first tab of the room is the stand-in for the server: if it closes, the room ends.'),
       h('label', { class: 'room-field' }, 'Your name', name),
       h('div', { class: 'modal-btns' }, h('button', { class: 'btn', id: 'room-join', type: 'button', onclick: go }, 'Join'), h('button', { class: 'btn ghost', type: 'button', onclick: decline }, 'No thanks'))));
     name.focus();
@@ -123,5 +130,11 @@ export function createRoomUI({ board, showModal, closeModal }) {
   const q = new URLSearchParams(location.search), room = q.get('room'), join = q.get('join');
   if (room && /^[a-z0-9]{6,20}$/.test(room) && (join === 'edit' || join === 'watch')) queueMicrotask(() => joinDialog(room, join));
 
-  return { button, get session() { return session; }, leave };
+  return {
+    button, leave,
+    get session() { return session; },
+    get inRoom() { return !!session; },
+    get canUndo() { return !!session?.sync.canUndo; }, get canRedo() { return !!session?.sync.canRedo; },
+    undo: () => session?.sync.undo(), redo: () => session?.sync.redo(),
+  };
 }

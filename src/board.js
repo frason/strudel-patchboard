@@ -38,8 +38,16 @@ export function h(tag, attrs = {}, ...kids) {
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else el.setAttribute(k, v === true ? '' : v);
   }
+  if (tag === 'input' && !['password', 'checkbox', 'radio', 'range', 'file', 'hidden', 'button'].includes(el.getAttribute('type') || 'text')) noAutofill(el);
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
   return el;
+}
+// Nothing typed into this app is an address, a card or a login: browsers and password managers must not offer to fill any text box (a search box was offered the person's payment cards).
+// autocomplete="off" alone is ignored by some of them, so the box also gets the opt-out marks the common managers read. The search boxes are type=search: Safari does not offer cards in those.
+function noAutofill(el) {
+  if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
+  el.setAttribute('autocorrect', 'off'); el.setAttribute('autocapitalize', 'off');
+  el.setAttribute('data-lpignore', 'true'); el.setAttribute('data-1p-ignore', 'true'); el.setAttribute('data-bwignore', 'true');
 }
 const svg = (tag, attrs = {}) => {
   const el = document.createElementNS(NS, tag);
@@ -238,7 +246,7 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   soundHooks.warm?.();
   const CAP = 240;   // a bank can hold hundreds of sounds: draw the first ones and ask for a search for the rest
   let cat = 'All', hi = 0, list = [], timer = null;
-  const search = h('input', { class: 'txt ip-search', type: 'text', placeholder: items.some((i) => i.pitched === false) ? 'search: snare, clap, hat, 808…' : 'search: flute, guitar, piano, organ…', spellcheck: 'false', autocomplete: 'off' });
+  const search = h('input', { class: 'txt ip-search', type: 'search', placeholder: items.some((i) => i.pitched === false) ? 'search: snare, clap, hat, 808…' : 'search: flute, guitar, piano, organ…', spellcheck: 'false', autocomplete: 'off' });
   const chips = h('div', { class: 'ip-chips' });
   const box = h('div', { class: 'ip-grid', role: 'listbox' });
   const foot = h('div', { class: 'ip-foot' });
@@ -2055,15 +2063,16 @@ export function createBoard(root, store, hooks) {
     const draw = () => {
       const base = v.ctl.slicePicBase; if (!base) return;
       const chop = node.type === 'chop', n = chop ? Math.max(1, Math.min(64, Number(node.params.n) || 8)) : Math.max(2, Math.min(32, Number(node.params.n) || 4)), g2 = cv.getContext('2d'), W = cv.width, H = cv.height, acc = accent();
-      // Both cut the part the Source plays (start at .. end at): the pieces are laid inside that range and the rest is dimmed
-      const b0 = Math.min(1, Math.max(0, range[0])), e0 = Math.min(1, Math.max(b0, range[1])), x0 = b0 * W, wide = (e0 - b0) * W;
-      g2.clearRect(0, 0, W, H); g2.drawImage(base, 0, 0);
-      if (b0 > 0 || e0 < 1) { g2.fillStyle = 'rgba(11,15,19,0.6)'; g2.fillRect(0, 0, x0, H); g2.fillRect(x0 + wide, 0, W - x0 - wide, H); }
+      // Both cut the part the Source plays (start at .. end at): only that part is shown, stretched across the whole picture, and the pieces are laid across it
+      const b0 = Math.min(1, Math.max(0, range[0])), e0 = Math.min(1, Math.max(b0, range[1])), x0 = 0, wide = W;
+      g2.clearRect(0, 0, W, H);
+      const sx = Math.min(base.width - 1, Math.round(b0 * base.width)), sw = Math.max(1, Math.round((e0 - b0) * base.width));
+      g2.drawImage(base, sx, 0, Math.min(sw, base.width - sx), base.height, 0, 0, W, H);
       const dense = n > 24, labels = !chop || n <= 16;
       g2.strokeStyle = acc; g2.fillStyle = acc; g2.lineWidth = 1; g2.setLineDash(dense ? [] : [4, 3]); g2.font = '600 11px ui-monospace, monospace'; g2.textBaseline = 'top';
       for (let i = 0; i < n; i++) {
         const x = Math.round(x0 + (i * wide) / n) + 0.5;
-        if (i || b0 > 0) { g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); }
+        if (i) { g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); }
         if (!labels) continue;
         const label = String(i), tw = g2.measureText(label).width, lx = Math.min(W - tw - 5, x + 2);
         g2.setLineDash([]); g2.fillStyle = 'rgba(11,15,19,0.8)'; g2.fillRect(lx - 1, 2, tw + 4, 14); g2.fillStyle = acc; g2.fillText(label, lx + 1, 3); g2.setLineDash(dense ? [] : [4, 3]);
@@ -2082,7 +2091,7 @@ export function createBoard(root, store, hooks) {
       return;
     }
     if (box) { box.hidden = false; box.classList.remove('ghost'); }
-    say(cutInfo && cutInfo.mode === 'dropped' ? (cutInfo.why === 'splice' ? 'A splice cuts the whole file: the Source\'s start and end are not used.' : 'The sounds here do not share one start and end, so it cuts each whole file.') : '');
+    say(cutInfo && cutInfo.mode === 'dropped' ? (cutInfo.why === 'splice' ? 'A splice cuts the whole file: the Source\'s start and end are not used.' : 'The sounds here do not share one start and end, so it cuts each whole file.') : (range[0] > 0 || range[1] < 1 ? 'Showing only the part of the file the Source plays.' : ''));
     cv.hidden = false; v.ctl.slicePicDraw = draw;
     if (v.ctl.slicePicFor === spec && v.ctl.slicePicBase) { draw(); return; }
     v.ctl.slicePicFor = spec;

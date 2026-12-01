@@ -85,6 +85,12 @@ export function createStore(initial) {
       scheduleSave();
       return removed;
     },
+    // a room hands the screen its board (the confirmed board with my pending changes on top): no undo step, and the listeners are told it did not come from me
+    sync(next, label = 'room') {
+      graph = clone(next); lastKey = null; fresh = false;
+      emit({ label, remote: true });
+      scheduleSave();
+    },
     // replace the whole patch (load / import / starter): one undoable step
     replace(next, label = '') {
       const g = validateShape(clone(next));

@@ -875,9 +875,10 @@ const hooks = {
     store.update((g) => { const n = nodeById(g, id); n.collapsed = !n.collapsed; });
   },
 };
+let roomApi = null;   // set when the rehearsal rooms are on (?rooms): while in a room, undo and redo are per person (src/roomsync.js)
 const board = createBoard(boardEl, store, hooks);
 if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
-if (roomsEnabled()) { const room = createRoomUI({ board, showModal, closeModal }); roomButtonSlot.replaceWith(room.button); if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
+if (roomsEnabled()) { const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo() }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });
 views.start();
@@ -947,8 +948,7 @@ function afterChange(meta = {}) {
   syncBpm();
   views.dirty();
   palette.sync();
-  undoBtn.disabled = !store.canUndo;
-  redoBtn.disabled = !store.canRedo;
+  refreshUndo();
   renderIssues();
   if (engine.playing && current.code !== evaluated.code) {
     clearTimeout(evalTimer);
@@ -1124,8 +1124,9 @@ recBtn.addEventListener('click', async () => {
 });
 
 // ---------- undo / redo ----------
-function doUndo() { if (store.undo()) toast('Undone', [{ label: 'Redo', fn: doRedo }], 2500); }
-function doRedo() { store.redo(); }
+function refreshUndo() { undoBtn.disabled = roomApi?.inRoom ? !roomApi.canUndo : !store.canUndo; redoBtn.disabled = roomApi?.inRoom ? !roomApi.canRedo : !store.canRedo; }
+function doUndo() { if (roomApi?.inRoom) { if (roomApi.undo()) toast('Undone', [{ label: 'Redo', fn: doRedo }], 2500); return; } if (store.undo()) toast('Undone', [{ label: 'Redo', fn: doRedo }], 2500); }
+function doRedo() { if (roomApi?.inRoom) { roomApi.redo(); return; } store.redo(); }
 
 // ---------- copy / strudel.cc ----------
 // Rhythm snapshot: the patch's rhythm over a few bars as a picture (lanes per sound, beat and bar lines at the current tempo, time in seconds)
@@ -1229,8 +1230,8 @@ const applyPrefs = () => { wakeAnims(); syncOutScope(); app.classList.toggle('co
 onPrefs(applyPrefs);
 applyPrefs();
 
-function openAddMenu() {
-  const search = h('input', { class: 'txt add-search', type: 'text', placeholder: 'add a module: filter, chords, drums…', spellcheck: 'false', autocomplete: 'off' });
+function openAddMenu({ focus = false } = {}) {   // focus: asked for with the keyboard (Cmd+K), so the cursor goes into the box at any window width
+  const search = h('input', { class: 'txt add-search', type: 'search', placeholder: 'add a module: filter, chords, drums…', spellcheck: 'false', autocomplete: 'off' });
   const list = h('div', { class: 'add-list' });
   const catName = Object.fromEntries(CATEGORIES);
   let hi = 0, shown = [];
@@ -1253,9 +1254,10 @@ function openAddMenu() {
   });
   showPop(addBtn, h('div', { class: 'menu add-menu' }, search, list));
   render();
-  if (!isNarrow()) search.focus();   // on a phone the keyboard would cover the list: tap the search box when you want to type
+  // a touch screen keeps the box unfocused (the on-screen keyboard would cover the list: tap the box to type); a keyboard, or a narrow window on a computer, focuses it
+  if (focus || (!isNarrow() && !matchMedia('(pointer: coarse)').matches)) search.focus();
 }
-addBtn.addEventListener('click', openAddMenu);
+addBtn.addEventListener('click', (e) => openAddMenu({ focus: e.pointerType === 'mouse' || e.detail === 0 }));   // a mouse or the keyboard puts the cursor in the box at any width; a finger does not (the keyboard would cover the list)
 
 learnBtn.addEventListener('click', () => {
   showPop(learnBtn, h('div', { class: 'menu' }, h('div', { class: 'menu-h' }, 'Learning path'),
@@ -1742,7 +1744,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'k') {   // the module search: with the list on screen the cursor goes straight into its box (and its text is selected, so typing replaces it); otherwise the add menu opens, with its own search focused
     e.preventDefault();
     const ps = document.querySelector('.pal-search');
-    if (paletteShown && ps && !isNarrow() && ps.offsetParent !== null) { closePop(); ps.focus(); ps.select(); } else openAddMenu();
+    if (paletteShown && ps && !isNarrow() && ps.offsetParent !== null) { closePop(); ps.focus(); ps.select(); } else openAddMenu({ focus: true });
     return;
   }
   if (mod && e.key === '\\') { e.preventDefault(); setCodeShown(!codeShown); return; }

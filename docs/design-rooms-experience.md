@@ -1,6 +1,6 @@
 # Design: Rooms, what a person sees and does (experience)
 
-Status: **draft 2, 2026-12-01 (owner answered the five questions, section 11). Nothing built. Companion to `docs/design-rooms.md`** (which says how it works; this says how it feels). Everything marked (proposal) is a choice for the owner to accept or change.  No mockups yet: step 1 of section 12 makes them in the real CSS.
+Status: **draft 3, 2026-12-01 (owner answered the five questions, section 11; the board is now shared over the rehearsal, section 12). Nothing built. Companion to `docs/design-rooms.md`** (which says how it works; this says how it feels). Everything marked (proposal) is a choice for the owner to accept or change.  No mockups yet: step 1 of section 12 makes them in the real CSS.
 
 ## 1. The five moments
 
@@ -90,3 +90,5 @@ Use "room", "edit link", "watch link", "here". Avoid "session", "host", "peer", 
 1. Static mockup in the real CSS, behind a hidden flag, no network (checks layout, phone, dark/light).
 2. The panel and dialogs wired to a fake in-page room (two iframes talking by `BroadcastChannel`), so the whole experience can be tried on one computer **before any server exists**. This is also where the "testable by you" part comes from.
 3. The server (design-rooms.md section 12, phases 1 to 3).
+
+**Status (2026-12-01):** steps 1 and 2 are built behind `?rooms`: the Room button, dialogs and panel, pointers, and now the board itself, shared between tabs of one browser (`src/roomsync.js`). The tab that made the room stands in for the server and keeps the authoritative board with the same rules as the real core (`src/roomops.js`); the others send changes to it and replay its answers. Per-person undo and watch-only work. Limits of the rehearsal: the room ends when the maker's tab closes; only tabs of one browser can join; no reconnect or gap handling over a real network. Step 3 (the server) is not started.
