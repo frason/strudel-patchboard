@@ -3,7 +3,8 @@
 // player (this is adapted from superdough's onTriggerSample, AGPL-3.0, the same licence as Strudel and as soundfonts.js), but it never asks the sample loader to fetch
 // anything: the buffer was fetched, checked and decoded by the manager, and nothing else can name a different address (the sound name is a hash of the spec).
 import { getAudioContext, registerSound, soundMap, getParamADSR, getADSRValues, getPitchEnvelope, getVibratoOscillator, onceEnded, releaseAudioNode, reverseBuffer } from '@strudel/web';
-import { createSourceManager, isSampleName } from './samplesource.js';
+import { createSourceManager, isSampleName, sampleNameSync } from './samplesource.js';
+import { pictureOf } from './audiopic.js';
 
 const cutGroups = [];
 
@@ -43,11 +44,12 @@ function playOurs(entry, t, value, onended) {
 }
 
 const decoded = new Map();   // sound name -> { buffer, reversed }
+const pictures = new Map();  // sound name -> the waveform and spectrogram numbers (worked out once, in an idle moment)
 
 export function removeSoundName(name) {
   const m = { ...soundMap.get() };
   if (m[name]) { delete m[name]; soundMap.set(m); }
-  decoded.delete(name);
+  decoded.delete(name); pictures.delete(name);
 }
 
 // The registry owns the pbsrc_ names: after anything else has registered sounds (a sample pack the person approved, a samples() call in typed code), put back what the
@@ -97,3 +99,11 @@ export const ownedNames = () => (manager ? manager.stats().names : []);
 export const soundEntry = (name) => soundMap.get()[name];   // what the player has under this name (the checks and the module's "ready" light read it)
 export const audioNow = () => getAudioContext().currentTime;
 export const _registerForeign = (name) => registerSound(name, () => {}, { type: 'sample' });   // for the tests only: stands in for a pack that registers a pbsrc_ name
+
+// The picture of a loaded Sample Source file (waveform and spectrogram numbers), or null while it is not loaded. Worked out once per file and kept until the file is released.
+export function soundPicture(spec) {
+  const name = sampleNameSync(spec), d = name && decoded.get(name);
+  if (!d) return Promise.resolve(null);
+  if (pictures.has(name)) return Promise.resolve(pictures.get(name));
+  return new Promise((resolve) => setTimeout(() => { try { const pic = pictureOf(d.buffer); pictures.set(name, pic); resolve(pic); } catch { resolve(null); } }, 0));
+}

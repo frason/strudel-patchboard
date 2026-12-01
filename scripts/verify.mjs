@@ -2161,6 +2161,17 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
         'https://github.com/o/r/tree/main/s', 'https://github.com/o/r/blob/main/s/k.mp3', 'https://github.com/o/r/blob/main/../k.wav', 'https://github.com/o/r/blob/main/s/k%20x.wav', 'https://raw.githubusercontent.com/o/r/main/k.wav?token=1', 'https://github.com.evil.com/o/r/blob/main/k.wav', 'not an address', '', 'javascript:alert(1)', 'https://github.com/o/r'];
       const okAll = good.every((x) => specFromUrl(x).ok && specFromUrl(x).spec === want), bad = hostile.filter((x) => specFromUrl(x).ok);
       check('a pasted GitHub page or raw link becomes the github: reference; ' + hostile.length + ' hostile or unusable addresses are refused' + (bad.length ? ' [accepted: ' + bad.join(' | ') + ']' : ''), okAll && bad.length === 0); }
+    // Sample picture: waveform peaks and a spectrogram worked out from plain numbers
+    { const { peaksOf, spectrogramOf, monoOf, pictureOf, FMIN } = await import('../src/audiopic.js'), sr = 44100, n = sr * 2, x = new Float32Array(n);
+      for (let i = sr; i < n; i++) x[i] = 0.5 * Math.sin((2 * Math.PI * 1000 * i) / sr);   // silence for one second, then a 1 kHz tone
+      x[Math.floor(sr * 0.25)] = 1;   // and one click in the silent half
+      const pk = peaksOf(x, 100);
+      check('waveform peaks: loud only where the sound is (columns of the silent half are 0 except the click, the tone half reaches 0.5)', pk[12 * 2 + 1] === 1 && pk[10 * 2 + 1] === 0 && Math.abs(pk[75 * 2 + 1] - 0.5) < 0.01 && pk[75 * 2] < -0.49 && pk.length === 200);
+      const H = 72, sp = spectrogramOf(x, sr, 100, H), rowOf = (hz) => Math.round((1 - Math.log(hz / FMIN) / Math.log(12000 / FMIN)) * H - 0.5);
+      const col = (c) => Array.from({ length: H }, (_, r) => sp[r * 100 + c]), best = (c) => col(c).indexOf(Math.max(...col(c)));
+      check('spectrogram: the 1 kHz tone is brightest near its own row (' + best(75) + ' vs ' + rowOf(1000) + '), the silent half is black, and a click is bright across the pitches', Math.abs(best(75) - rowOf(1000)) <= 2 && Math.max(...col(10)) === 0 && col(12).filter((v) => v > 30).length > H * 0.8 && sp.length === 100 * H);
+      const pic = pictureOf({ numberOfChannels: 2, length: n, sampleRate: sr, getChannelData: (c) => (c ? x.map((v) => -v) : x) }, 64, 20, 30);
+      check('a stereo file with opposite channels mixes to silence (the picture shows what a mono listener hears)', Math.max(...pic.wave.map(Math.abs)) === 0 && pic.seconds === 2 && pic.spec.length === 64 * 30); }
     // Melody Sequencer: a new one keeps a steady pace, so going from 4 to 8 to 16 steps lengthens the loop and never speeds the steps up
     { const len = async (steps) => { const g = eg(), mel = mn('melody', 0, 0, { scale: 'off', steps }), sy = mn('synth', 0, 0, { wave: 'sawtooth' }), o = mn('output', 0, 0, {}); g.nodes.push(mel, sy, o);
         mel.params.cells = mel.params.cells.map((c, i) => ({ ...c, n: ['c3', 'e3', 'g3', 'b3'][i % 4] })); const W = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } }); W(mel, sy); W(sy, o); normalize(g);

@@ -7,7 +7,7 @@ import { createStore, storage } from './store.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
-import { sourceManager, ensurePlaceholders } from './sampleengine.js';
+import { sourceManager, ensurePlaceholders, soundPicture } from './sampleengine.js';
 import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { createViews } from './views.js';
 import { icon } from './icons.js';
@@ -671,6 +671,7 @@ const hooks = {
   },
   // Sample Source: consent and downloads (the manager in src/samplesource.js decides; nothing downloads until the person adds or allows a file)
   sourceStatus(spec) { return sourceManager().status(spec); },
+  sourcePicture(spec) { return soundPicture(spec); },
   allowSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().request(spec, { origin: 'own' }); },
   confirmSource(id) { this.allowSource(id); },
   declineSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().decline(spec); },

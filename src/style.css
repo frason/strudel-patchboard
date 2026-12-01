@@ -1202,3 +1202,5 @@ html, body { overscroll-behavior: none; }
 .ip-urlhelp { font-size: 12px; color: var(--dim); line-height: 1.45; }
 .ip-urlstatus { display: flex; flex-direction: column; gap: 4px; min-height: 40px; font-size: 13px; }
 .ip-urlstep.ok { color: #78d68b; } .ip-urlstep.bad { color: #ffb347; } .ip-urlstep.wait { color: var(--dim); }
+.srcpic { display: block; width: 100%; max-width: 420px; height: auto; border-radius: 6px; border: 1px solid #27313b; cursor: ew-resize; touch-action: none; margin: 2px 0 6px; outline: none; }
+.srcpic:focus-visible { border-color: var(--cat); }

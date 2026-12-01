@@ -5,6 +5,7 @@ import { isFav, toggleFav, favCount } from './favorites.js';
 import { getPrefs, onPrefs, setPref } from './prefs.js';
 import { drawPreview } from './previews.js';
 import { parseSampleSpec, specFromUrl } from './samplesource.js';
+import { paintPicture } from './audiopic.js';
 import { ROOT_NAMES, CHORD_QUALITIES, EXTENSIONS, chordSymbol, romanName, degreeCount, chordHas, chordSemis, chordNoteNames, PRESETS, presetRoman } from './chords.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS, instrumentOf } from './instruments.js';
 import { buildFmDiagram } from './fmdiagram.js';
@@ -1453,11 +1454,32 @@ export function createBoard(root, store, hooks) {
       ctl.inputs.src.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ctl.inputs.src.blur(); } });
       ctl.srcStatus = h('div', { class: 'srcstat', role: 'status' });
       field.after(ctl.srcStatus);
+      // the picture of the file (waveform over a spectrogram) with a handle at each end of the part that plays; dragging a handle sets "start at" and "end at"
+      ctl.srcPic = h('canvas', { class: 'srcpic', width: 320, height: 116, hidden: true, tabindex: 0, 'aria-label': 'The sample: drag the two handles to choose the part that plays', title: 'The sample, loudness above and pitch below. Drag the two handles to set where it starts and ends.' });
+      ctl.srcStatus.after(ctl.srcPic);
+      const fracAt = (ev) => { const r = ctl.srcPic.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); };
+      ctl.srcPic.addEventListener('pointerdown', (e) => {
+        const n = store.graph.nodes.find((x) => x.id === node.id); if (!n) return;
+        const f = fracAt(e), b = n.params.begin ?? 0, en = n.params.end ?? 1;
+        const which = Math.abs(f - b) <= Math.abs(f - en) ? 'begin' : 'end';
+        e.stopPropagation(); e.preventDefault(); try { ctl.srcPic.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+        const set = (ev) => {
+          const cur = store.graph.nodes.find((x) => x.id === node.id)?.params; if (!cur) return;
+          const v = Math.round(fracAt(ev) * 100) / 100;
+          if (which === 'begin') hooks.setParam(node.id, 'begin', Math.min(v, Math.round(((cur.end ?? 1) - 0.02) * 100) / 100));
+          else hooks.setParam(node.id, 'end', Math.max(v, Math.round(((cur.begin ?? 0) + 0.02) * 100) / 100));
+        };
+        set(e);
+        ctl.srcPic.addEventListener('pointermove', set);
+        ctl.srcPic.addEventListener('pointerup', () => ctl.srcPic.removeEventListener('pointermove', set), { once: true });
+      });
+      ctl.srcPic.addEventListener('keydown', (e) => e.stopPropagation());
     }
     if (node.type === 'sample' && ctl.soundField && ctl.inputs.bank) ctl.soundField.prepend(ctl.inputs.bank.closest('.field'));   // the bank decides which sounds exist, so it comes first, above the sound
     // order for a sound maker: the sound first, then the envelope, then (for a synth wave only) the wave buttons, then the knobs
     if (ctl.wavesEl) { if (ctl.envEl) ctl.envEl.after(ctl.wavesEl); else body.prepend(ctl.wavesEl); }
     if (ctl.soundField) body.prepend(ctl.soundField);
+    if (node.type === 'samplesource' && ctl.envEl && ctl.srcPic) ctl.srcPic.after(ctl.envEl);   // the file first, its picture, then the attack, decay and release picture under it
     const foldSpecs = def.params.filter((sp) => sp.fold && (ctl.inputs[sp.key] || ctl.knobs[sp.key]));
     if (foldSpecs.length && !isCol(node)) {
       const foldBody = h('div', { class: 'fold-body' });
@@ -1962,8 +1984,29 @@ export function createBoard(root, store, hooks) {
       else kids.push(line(`Not downloaded. Allow ${what}? (${ver})`), btn('Allow', 'Download this one file from ' + what + '. GitHub sees the request; nothing else is sent.', () => hooks.allowSource(node.id)));
     }
     const sig = kids.map((k) => k.textContent).join('|');
-    if (el.dataset.sig === sig) return;
-    el.dataset.sig = sig; el.replaceChildren(...kids);
+    if (el.dataset.sig !== sig) { el.dataset.sig = sig; el.replaceChildren(...kids); }
+    renderSourcePicture(v, node, ps && ps.ok ? hooks.sourceStatus(spec) : null, spec);
+  }
+  function renderSourcePicture(v, node, st, spec) {
+    const cv = v.ctl.srcPic;
+    if (!cv) return;
+    if (!st || st.state !== 'ready') { cv.hidden = true; v.ctl.srcPicFor = null; return; }
+    const draw = () => {
+      const pic = v.ctl.srcPicBase; if (!pic) return;
+      const g = cv.getContext('2d'), b = node.params.begin ?? 0, e = node.params.end ?? 1, W = cv.width, H = cv.height, acc = accent();
+      g.clearRect(0, 0, W, H); g.drawImage(pic, 0, 0);
+      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, b * W, H); g.fillRect(e * W, 0, W - e * W, H);   // what does not play is dimmed
+      g.fillStyle = acc; g.strokeStyle = acc; g.lineWidth = 2;
+      for (const [x, dir] of [[b * W, 1], [e * W, -1]]) { const xx = Math.min(W - 1, Math.max(1, x)); g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, H); g.stroke(); g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx + 9 * dir, 0); g.lineTo(xx, 12); g.closePath(); g.fill(); }
+    };
+    cv.hidden = false; v.ctl.srcPicDraw = draw;
+    if (v.ctl.srcPicFor === spec && v.ctl.srcPicBase) { draw(); return; }
+    v.ctl.srcPicFor = spec;
+    hooks.sourcePicture(spec).then((pic) => {
+      if (!pic || v.ctl.srcPicFor !== spec) return;
+      const off = document.createElement('canvas'); paintPicture(off, pic, accent()); v.ctl.srcPicBase = off;
+      cv.width = off.width; cv.height = off.height; v.ctl.srcPicDraw();
+    });
   }
 
   function syncNode(v, node) {

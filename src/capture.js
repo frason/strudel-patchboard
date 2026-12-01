@@ -2,6 +2,7 @@
 // It listens to whatever reaches the speakers, then reports numbers a person (or an assistant that cannot hear) can read:
 // loudness over time, where each note starts, how fast it fades in and out, the strongest frequencies, and a spectrogram.
 // Use from the browser console:   await __capture.record(4)   then   __capture.analyze(rec)   and   __capture.spectrogram(rec)
+import { fft } from './dsp.js';
 const orig = AudioNode.prototype.connect;
 let tapIn = null, ctxTap = null, chunks = null, sampleRate = 44100;
 
@@ -24,14 +25,6 @@ AudioNode.prototype.connect = function (dest, ...rest) {
   return r;
 };
 
-function fft(re, im) {                       // in-place radix-2
-  const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
-    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr; re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
-  }
-}
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
 function spectrum(x, start, size = 8192) {   // magnitude spectrum in dB (relative to the strongest bin) of a Hann-windowed slice
   const re = new Float32Array(size), im = new Float32Array(size);
