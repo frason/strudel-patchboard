@@ -2091,6 +2091,53 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       check('rows are held to what exists: no lower than C0 (octave 1 allows 25), at least 5, and 1000 asks for the most that fits', pitchModel(null, 1, 1000).rows === 25 && pitchModel(null, 5, 3).rows === 5 && pitchModel(null, 5, 1000).rows === 61 && pitchModel(null, 1, 1000).pitchAt(0) === 'c0');
       const k = { root: 'C', scale: 'major' }, dk = pitchModel(k, 3), tk = pitchModel(k, 3, 22);
       check('with a key, rows count scale degrees: the default is the scale plus the top note (8 for major) and 22 rows add two more octaves of degrees below, root rows marked', dk.rows === 8 && tk.rows === 22 && tk.pitchAt(21) === dk.pitchAt(7) && tk.root(21) && tk.root(14) && tk.root(7) && !tk.root(8) && tk.oct(21) === 4 && tk.oct(0) === 1); }
+    // Sample Source, step 3: the source manager (consent, bounded fetch, preflight, one decode at a time, registration) with fake fetch, decoder and registry
+    { const { createSourceManager, MANAGER_LIMITS, sampleName } = await import('../src/samplesource.js');
+      const SHA = 'a'.repeat(40), SHA2 = 'b'.repeat(40), pinned = `github:o/r@${SHA}/k.wav`, pinned2 = `github:o/r@${SHA2}/k.wav`, branch = 'github:o/r@main/k.wav';
+      const wav = (n = 800) => { const b = new Uint8Array(44 + n), dv = new DataView(b.buffer), w4 = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w4(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w4(8, 'WAVE'); w4(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w4(36, 'data'); dv.setUint32(40, n, true); return b; };
+      const resp = (bytes, chunk = 400, lenHeader = true) => ({ ok: true, status: 200, headers: { get: (k) => (lenHeader && k.toLowerCase() === 'content-length' ? String(bytes.length) : null) }, body: { getReader: () => { let i = 0; return { read: async () => (i >= bytes.length ? { done: true } : { done: false, value: bytes.subarray(i, (i += chunk)) }) }; } } });
+      const mkStore = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); }, m }; };
+      const deferred = () => { let res; const p = new Promise((r) => { res = r; }); return { p, res }; };
+      const mk = (o = {}) => { const calls = { fetch: [], register: [], unregister: [] }; const mgr = createSourceManager({ storage: o.storage || mkStore(), limits: { ...MANAGER_LIMITS, ...(o.limits || {}) },
+        fetch: o.fetch || (async (url, init) => { calls.fetch.push([url, init]); return resp(wav()); }), decode: o.decode || (async (buf) => ({ bytes: 1000 })), register: async (name, d, c) => { calls.register.push([name, c]); }, unregister: (n) => calls.unregister.push(n) }); return { mgr, calls }; };
+      const tick = () => new Promise((r) => setTimeout(r, 5));
+      // consent
+      { const { mgr, calls } = mk(); const a = await mgr.request(pinned);
+        check('Sample Source manager: an arriving spec is new and nothing is fetched', a.state === 'new' && /Allow github\.com\/o\/r/.test(a.why) && calls.fetch.length === 0);
+        const o = await mgr.request(pinned, { origin: 'own' }); const [url, init] = calls.fetch[0] || [];
+        check('Sample Source manager: a spec the person adds loads, with redirect error, no credentials, no referrer, and the address the parser built', o.state === 'ready' && url === `https://raw.githubusercontent.com/o/r/${SHA}/k.wav` && init.redirect === 'error' && init.credentials === 'omit' && init.referrerPolicy === 'no-referrer' && calls.register[0][0] === await sampleName(pinned));
+        check('Sample Source manager: an invalid spec never fetches', (await mgr.request('github:o/r@../x/k.wav', { origin: 'own' })).state === 'error' && calls.fetch.length === 1); }
+      { const st = mkStore(); { const { mgr } = mk({ storage: st }); await mgr.request(pinned, { origin: 'own' }); await mgr.request(branch, { origin: 'own' }); }
+        const { mgr, calls } = mk({ storage: st }); const again = await mgr.request(pinned), other = await mgr.request(pinned2), br = await mgr.request(branch);
+        check('Sample Source manager: this browser\'s own earlier approval of the exact commit loads on arrival; a different commit and a branch ask again, and a branch is never remembered', again.state === 'ready' && other.state === 'new' && br.state === 'new' && calls.fetch.length === 1 && !st.m['pb.sampleapproved'].includes('@main/'));
+        const d = mgr.decline(pinned); const { mgr: m3, calls: c3 } = mk({ storage: st }); const after = await m3.request(pinned);
+        check('Sample Source manager: declining forgets the approval and unregisters the sound', d.state === 'declined' && calls.unregister.length === 1 && after.state === 'new' && c3.fetch.length === 0);
+        const bad = mkStore(); bad.setItem('pb.sampleapproved', JSON.stringify([branch, 'github:x/../y@main/a.wav', pinned2])); const { mgr: m4, calls: c4 } = mk({ storage: bad });
+        check('Sample Source manager: a stored list is re-checked (a branch or hostile entry in it gives nothing)', (await m4.request(branch)).state === 'new' && (await m4.request(pinned2)).state === 'ready' && c4.fetch.length === 1); }
+      // limits
+      { const big = new Uint8Array(3000); big.set(wav(100)); const { mgr, calls } = mk({ limits: { bytes: 1000 }, fetch: async () => resp(big, 700, false) }); const r = await mgr.request(pinned, { origin: 'own' });
+        check('Sample Source manager: with no length header the bytes are counted as they arrive and the file is refused past the cap, leaving nothing registered and the counter back at zero', r.state === 'error' && /larger/.test(r.why) && calls.register.length === 0 && mgr.stats().boardBytes === 0); }
+      { const { mgr, calls } = mk({ limits: { boardBytes: 1000 }, fetch: async () => resp(wav(700), 200) }); const [a, b] = await Promise.all([mgr.request(pinned, { origin: 'own' }), mgr.request(pinned2, { origin: 'own' })]);
+        const states = [a.state, b.state].sort().join();
+        check('Sample Source manager: two parallel downloads share one byte counter (the second is refused once the board is full)', states === 'error,ready' && mgr.stats().boardBytes === 744 && calls.register.length === 1); }
+      { const { mgr } = mk({ fetch: async () => resp(new Uint8Array(900).fill(7), 300) }); const r = await mgr.request(pinned, { origin: 'own' });
+        check('Sample Source manager: a file that is not a WAV is refused by the header check before any decode', r.state === 'error' && /cannot be used/.test(r.why)); }
+      { const specs = Array.from({ length: 6 }, (_, i) => `github:o/r@${String(i).repeat(40)}/k.wav`); const { mgr } = mk(); const rs = []; for (const sp of specs) rs.push((await mgr.request(sp, { origin: 'own' })).state);
+        check('Sample Source manager: a board can hold at most 4 downloaded sounds [' + rs.join() + ']', rs.filter((x) => x === 'ready').length === 4 && rs.filter((x) => x === 'error').length === 2); }
+      { const specs = Array.from({ length: 3 }, (_, i) => `github:o/r@${String(i + 3).repeat(40)}/k.wav`); let live = 0; const { mgr } = mk({ decode: async () => { live++; await tick(); live--; return { bytes: 1000 }; } });
+        await Promise.all(specs.map((sp) => mgr.request(sp, { origin: 'own' })));
+        check('Sample Source manager: three parallel loads decode one at a time', mgr.stats().maxDecoding === 1 && live === 0); }
+      { const { mgr, calls } = mk({ limits: { residentBytes: 1500 } }); await mgr.request(pinned, { origin: 'own' }); await mgr.request(pinned2, { origin: 'own' });
+        check('Sample Source manager: the resident decoded-audio budget evicts the least recently used sound (unregistered, loadable again)', mgr.status(pinned).state === 'new' && mgr.status(pinned2).state === 'ready' && calls.unregister.length === 1 && mgr.stats().residentBytes <= 1500); }
+      // cancellation
+      { const gate = deferred(); const { mgr, calls } = mk({ fetch: async () => { await gate.p; return resp(wav()); } }); const pending = mgr.request(pinned, { origin: 'own' }); await tick(); mgr.decline(pinned); gate.res(); await pending; await tick();
+        check('Sample Source manager: declining before the download ends leaves nothing registered and nothing counted', calls.register.length === 0 && mgr.status(pinned).state === 'declined' && mgr.stats().boardBytes === 0); }
+      { const gate = deferred(); const { mgr, calls } = mk({ decode: async () => { await gate.p; return { bytes: 1000 }; } }); const pending = mgr.request(pinned, { origin: 'own' }); await tick(); await tick(); mgr.release(pinned); gate.res(); await pending; await tick();
+        check('Sample Source manager: switching the board while a decode runs drops the late result (nothing registered, back to new)', calls.register.length === 0 && mgr.status(pinned).state === 'new' && mgr.stats().names.length === 0); }
+      { const { mgr } = mk({ fetch: async () => { throw new TypeError('network down'); } }); const r = await mgr.request(pinned, { origin: 'own' });
+        check('Sample Source manager: a network error gives a plain message and no sound', r.state === 'error' && /Could not download/.test(r.why)); }
+      { const events = []; const { mgr } = mk(); const un = mgr.subscribe(() => events.push(mgr.status(pinned).state)); await mgr.request(pinned, { origin: 'own' }); mgr.decline(pinned); un(); await mgr.request(pinned2, { origin: 'own' });
+        check('Sample Source manager: a listener hears each change (loading, ready, declined) until it unsubscribes [' + events.join() + ']', events.join() === 'loading,ready,declined'); } }
     // Sample Source, step 5: the module. The code holds only the generated name; the address never appears in it; a bad address is emptied by the board check
     { const { sha256Hex, sampleNameSync, parseSampleSpec } = await import('../src/samplesource.js'), { cleanGraph } = await import('../src/validate.js'), { guardCode } = await import('../src/guard.js');
       const hex = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
