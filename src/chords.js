@@ -30,9 +30,8 @@ function triadOf({ third, fifth }) {
   return third < 4 ? 'm' : '';
 }
 
-// chord symbol for scale degree d = {i, ext} in a key, e.g. ({root:'C',scale:'major'}, {i:1, ext:'7'}) -> 'Dm7'
-export function chordSymbol(key, d) {
-  if (!key || !d) return null;
+// the chord's quality for degree d, whatever the key: the nearest chord name Strudel knows (see chordFits for whether it stays inside the scale)
+function qualityOf(key, d) {
   const p = parts(key, d.i);
   const tri = triadOf(p);
   let q = tri;
@@ -42,6 +41,22 @@ export function chordSymbol(key, d) {
     else if (tri === 'm') q = nine ? 'm9' : 'm7';
     else if (tri === 'o') q = p.seventh === 9 ? 'o7' : 'm7b5';
   }
+  return { p, q };
+}
+// Does the chord this degree is named as keep every note inside the key's scale? A five- or six-note scale has no ordinary stacked-thirds triad: C minor pentatonic's tonic
+// would be written C, a major chord with an E that is not in the scale (0018 F3), so there the chord is refused instead of silently changed.
+export function chordFits(key, d) {
+  if (!key || !d) return true;
+  const iv = SCALES[key.scale] || SCALES.major, { p, q } = qualityOf(key, d), semis = QUALITY_INTERVALS[q];
+  if (!semis) return true;
+  const inScale = new Set(iv.map((x) => x % 12)), rootAbs = absSemis(iv, d.i);
+  return semis.every((s) => inScale.has((((rootAbs + s) % 12) + 12) % 12));
+}
+// chord symbol for scale degree d = {i, ext} in a key, e.g. ({root:'C',scale:'major'}, {i:1, ext:'7'}) -> 'Dm7'; null when there is no chord (nothing chosen, or it would leave the scale)
+export function chordSymbol(key, d) {
+  if (!key || !d) return null;
+  if (!chordFits(key, d)) return null;
+  const { p, q } = qualityOf(key, d);
   return p.root + q;
 }
 // 'ii', 'V', 'vii°' ...

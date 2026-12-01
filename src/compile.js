@@ -383,9 +383,11 @@ function compileBoard(g, reserved) {
         const key = effectiveKey(g, n);
         const meta = { ...m, role: 'mini' };
         const toks = [];
+        let outOfScale = false;
         for (let i = 0; i < p.steps; i++) {
           const c = p.cells[i] || {};
           const sym = key ? chordSymbol(key, c.d) : c.sym;
+          if (key && c.d && !sym && !outOfScale) { outOfScale = true; issues.push({ node: n.id, msg: `${nodeLabel(n)}: a chord on step ${i + 1} would need notes outside the ${key.scale} scale, so it is left silent. Chords need a seven-note scale (major, minor, a mode).` }); }
           const len = sym ? Math.max(1, Math.min(c.len || 1, p.steps - i)) : 1;
           toks.push({ step: i, text: sym ? sym + (len > 1 ? '@' + len : '') : '~' });
           i += len - 1;
@@ -893,8 +895,7 @@ function compileBoard(g, reserved) {
     head.push(S(`setcpm(${fmt(o.params.bpm)}/${beats})`, { node: o.id, role: 'knob', key: 'bpm', note: `setcpm(${fmt(o.params.bpm)}/${beats}) sets the tempo: ${fmt(o.params.bpm)} beats per minute, ${beats} beats per cycle.` }));
     const ws = wiresInto(g, o.id, 'in')
       .map((w) => ({ w, src: nodeById(g, w.from.node) }))
-      .filter((x) => x.src)
-      .sort((a, b) => a.src.y - b.src.y || a.src.x - b.src.x || a.src.id.localeCompare(b.src.id));
+      .filter((x) => x.src);   // in cable order, like every other input that takes several cables: moving a module on the board must not change the code (0018 F2)
     const blocks = [];
     for (const { src } of ws) {
       const expr = compileNode(src, 0, false);

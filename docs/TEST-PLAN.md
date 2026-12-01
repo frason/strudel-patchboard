@@ -50,7 +50,7 @@ Types: **notes** (a melody: note names like c3 e3 g3); **trigger** (a rhythm: wh
 |---|---|---|
 | key | melody.key, randnotes.key, chords.key | 3 |
 | notes | arp.in, synth.in, fast.in, slow.in, notefilter.in, rev.in, transpose.in, ply.in, late.in, clip.in, code.in, swing.in, degrade.in, shuffle.in, sometimes.in, euclid.in, every.in, mask.in, chop.in, loopat.in, when.in, superimpose.in, off.in, jux.in, echo.in, iter.in, palindrome.in, segment.in, linger.in, hurry.in, chunk.in, inside.in, press.in, addnotes.in, pianoroll.in, punchcard.in, spiral.in, pitchwheel.in | 38 |
-| trigger | synth.rhythm, sample.in, samplesource.in, fast.in, slow.in, rev.in, ply.in, late.in, clip.in, code.in, swing.in, degrade.in, shuffle.in, sometimes.in, euclid.in, every.in, mask.in, chop.in, loopat.in, when.in, superimpose.in, off.in, jux.in, echo.in, iter.in, palindrome.in, segment.in, linger.in, hurry.in, chunk.in, inside.in, press.in, pianoroll.in, punchcard.in, spiral.in, pitchwheel.in | 36 |
+| trigger | synth.rhythm, sample.in, samplesource.in, fast.in, slow.in, rev.in, ply.in, late.in, clip.in, code.in, swing.in, degrade.in, shuffle.in, sometimes.in, euclid.in, every.in, mask.in, loopat.in, when.in, superimpose.in, off.in, echo.in, iter.in, palindrome.in, segment.in, linger.in, hurry.in, chunk.in, inside.in, press.in, pianoroll.in, punchcard.in, spiral.in, pitchwheel.in | 34 |
 | sound | fast.in, slow.in, rev.in, ply.in, late.in, clip.in, code.in, swing.in, degrade.in, shuffle.in, sometimes.in, euclid.in, every.in, mask.in, chop.in, slice.in, loopat.in, when.in, superimpose.in, off.in, jux.in, echo.in, iter.in, palindrome.in, segment.in, linger.in, hurry.in, chunk.in, inside.in, press.in, filter.in, delay.in, harmonics.in, reverb.in, distortion.in, vibrato.in, pulsewidth.in, vowel.in, djf.in, lofi.in, pitchenv.in, fm.in, pan.in, fx.in, orbit.in, tremolo.in, phaser.in, compressor.in, acid.in, duck.kick, duck.lead, pianoroll.in, punchcard.in, spiral.in, pitchwheel.in, scope.in, output.in | 57 |
 | same | stack.in1..inN, mixer.in1..inN, cat.in1..inN, arrange.in1..inN | 4 |
 | number | arrange.order | 1 |
@@ -63,10 +63,10 @@ For every typed output module and every input that accepts its type (direct pair
 |---|---|---|---|
 | sound | 25 | 57 | 1425 |
 | notes | 5 | 38 | 190 |
-| trigger | 3 | 36 | 108 |
+| trigger | 3 | 34 | 102 |
 | key | 1 | 3 | 3 |
 | number | 5 | 1 | 5 |
-| **total** | | | **1731** |
+| **total** | | | **1725** |
 
 Run all of them with a script (a loop over `MODULES` building a three-module board each), then read the failures by hand. The refused pairs matter as much: for every type pair that is **not** accepted, connecting must be refused at the jack and by `validateShape`/`cleanGraph` when it arrives in a file.
 
@@ -330,13 +330,13 @@ The GitHub file side of the Source module (switch at the top for the Bank). Play
 | M-euclid | Euclid | through | in:notes/trigger/sound* | 4 |  |
 | M-every | Every N | through | in:notes/trigger/sound* | 2 |  |
 | M-mask | Mask | through | in:notes/trigger/sound* | 1 |  |
-| M-chop | Chop | through | in:notes/trigger/sound* | 2 |  |
+| M-chop | Chop | through | in:notes/sound* | 2 |  |
 | M-slice | Slice | through | in:sound* | 3 |  |
 | M-loopat | Loop at | through | in:notes/trigger/sound* | 1 |  |
 | M-when | When | through | in:notes/trigger/sound* | 2 |  |
 | M-superimpose | Superimpose | through | in:notes/trigger/sound* | 1 |  |
 | M-off | Off | through | in:notes/trigger/sound* | 2 |  |
-| M-jux | Jux | through | in:notes/trigger/sound* | 2 |  |
+| M-jux | Jux | through | in:notes/sound* | 2 |  |
 | M-echo | Echo | through | in:notes/trigger/sound* | 3 |  |
 | M-iter | Iter | through | in:notes/trigger/sound* | 2 |  |
 | M-palindrome | Palindrome | through | in:notes/trigger/sound* | 0 |  |

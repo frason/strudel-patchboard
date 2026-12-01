@@ -387,7 +387,7 @@ export const MODULES = {
   },
   chop: {
     title: 'Chop', cat: 'transform', out: 'through',
-    inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
+    inputs: [{ id: 'in', type: ['notes', 'sound'], label: 'in', required: true }],   // not a rhythm: Chop and Jux change what a sound does, a bare rhythm has no sound to change, and the Source after it would lose every hit (0018 F1)
     blurb: 'Cuts every sound into pieces, for breaks and loops: chop(8) plays each sample as 8 short slices in a row; striate(8) interleaves the slices instead. For recorded samples.',
     params: [
       { key: 'n', label: 'pieces', kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true },
@@ -436,7 +436,7 @@ export const MODULES = {
   },
   jux: {
     title: 'Jux', cat: 'transform', out: 'through',
-    inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
+    inputs: [{ id: 'in', type: ['notes', 'sound'], label: 'in', required: true }],   // not a rhythm: Chop and Jux change what a sound does, a bare rhythm has no sound to change, and the Source after it would lose every hit (0018 F1)
     blurb: 'Stereo trick: the pattern plays on the left and a changed copy plays on the right, jux(rev) puts it forwards on one side and backwards on the other. Width below 1 keeps the sides closer together. It sets the pan, so it replaces a Pan module on the same part.',
     params: [
       { key: 'width', label: 'width', kind: 'knob', min: 0, max: 1, step: 0.05, def: 1, always: true },
