@@ -76,6 +76,7 @@ export function whyNot(g, fromNode, toNode, toPort, ignoreWire) {
   const port = portsOf(to).find((p) => p.id === toPort);
   if (!port || port.dir !== 'in') return 'no such input';
   if (!MODULES[from.type].out) return 'this module has no output';
+  if (port.order && from.type !== 'numpat') return 'only a Number Pattern can set the order of the sections (a slider, macro, wave or random would be ignored)';   // 0018: it looked connected and did nothing
   const test = ignoreWire ? { ...g, wires: g.wires.filter((w) => w.id !== ignoreWire) } : g;
   const t = outType(test, fromNode);
   if (port.accept === 'same') {

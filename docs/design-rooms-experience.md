@@ -33,7 +33,7 @@ Opens under the Room pill. From top to bottom:
 - **Edit link**, labelled "People with this link can change the board", a Copy button, and a one-line warning "Anyone who gets this link can edit".
 - **Watch link**, labelled "People with this link can watch and listen, not change", Copy.
 - **People here**: a coloured dot, the name, and "(you)", "editing Bass", or "watching". Watchers are listed after editors.
-- **Reset links** (maker only): "Stops the old links working and removes everyone from the room, you included. You get the new links and are back in at once; everyone else needs the new link." Confirm step. (Owner decision, 2026-12-01: reset closes everyone.)
+- **Reset links** (maker only, by a private maker key kept in the maker's browser; a lost key cannot be recovered, and Start room says so in one line): "Stops the old links working and removes everyone from the room, you included. You get the new links and are back in at once; everyone else needs the new link." Confirm step. (Owner decision, 2026-12-01: reset closes everyone.)
 - **Leave room** and, for the maker, **Close room** ("Deletes the board for everyone, now").
 - A faint footer: "This room is deleted 24 hours after the last person leaves."
 
