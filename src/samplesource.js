@@ -97,7 +97,8 @@ export function specFromUrl(text) {
 // Read ONLY the header, before anything is decoded or allocated, and refuse a file whose decoded audio could pass the caps. Decoding cannot be cancelled once
 // started (0013 F2: a 15,785-byte FLAC decoded to 34.5 MB), which is why the first version takes WAV only: the header states the length.
 export const WAV_LIMITS = { bytes: 5 * 1024 * 1024, seconds: 60, decodedBytes: 30 * 1024 * 1024, channels: 2, contextRate: 96000 };   // proposals, accepted in D30
-// Decoded memory is estimated as the browser would hold it: 32-bit floats per channel, resampled to the audio context rate (worst case 96 kHz).
+// Decoded memory is estimated as the browser would hold it: 32-bit floats per channel, resampled to the audio context rate. `limits.contextRate` is the rate of the context
+// that will decode (the manager passes the real one; 96 kHz when it is not known); a device running at 192 kHz holds twice what a 96 kHz estimate says (0015 F2).
 export function wavPreflight(bytes, limits = WAV_LIMITS) {
   const fail = (why) => ({ ok: false, why });
   if (!(bytes instanceof Uint8Array)) return fail('not a byte array');
@@ -106,14 +107,23 @@ export function wavPreflight(bytes, limits = WAV_LIMITS) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
   if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return fail('not a RIFF/WAVE file');
   let pos = 12, fmt = null, dataBytes = null;
-  while (pos + 8 <= bytes.length && dataBytes === null) {
+  // The WHOLE container is read, not just up to the first data chunk: a second format or data chunk could make a decoder play something other than what was judged
+  // (0015 F1: a 1.4 MB file with a 0.01 s chunk and then a 90 s one decoded to 34.5 MB). More than one of either is refused, and so is a chunk that runs past the end
+  // of the file (except the last audio chunk, which streamed files leave over-long: only the bytes present count).
+  while (pos + 8 <= bytes.length) {
     const id = tag(pos), size = dv.getUint32(pos + 4, true), body = pos + 8;
     if (id === 'fmt ') {
+      if (fmt) return fail('the file has more than one format chunk');
       if (size < 16 || body + 16 > bytes.length) return fail('the format chunk is damaged');
       let format = dv.getUint16(body, true);
       if (format === 0xfffe) { if (size < 40 || body + 26 > bytes.length) return fail('the format chunk is damaged'); format = dv.getUint16(body + 24, true); }   // extensible: the sub-format says PCM or float
       fmt = { format, channels: dv.getUint16(body + 2, true), rate: dv.getUint32(body + 4, true), blockAlign: dv.getUint16(body + 12, true), bits: dv.getUint16(body + 14, true) };
-    } else if (id === 'data') dataBytes = Math.min(size, bytes.length - body);   // a size larger than the file (streamed WAVs) counts only what is there
+    } else if (id === 'data') {
+      if (dataBytes !== null) return fail('the file has more than one audio chunk');
+      if (!fmt) return fail('the format chunk must come before the audio');
+      dataBytes = Math.min(size, bytes.length - body);   // a size larger than the file (streamed WAVs) counts only what is there
+      if (size > bytes.length - body) break;             // and nothing can follow it
+    } else if (body + size > bytes.length) return fail('a chunk runs past the end of the file');
     pos = body + size + (size & 1);
     if (pos > 0xffffffff) break;
   }
@@ -144,7 +154,7 @@ export function wavPreflight(bytes, limits = WAV_LIMITS) {
 export const MANAGER_LIMITS = { ...WAV_LIMITS, files: 4, boardBytes: 12 * 1024 * 1024, residentBytes: 40 * 1024 * 1024, remembered: 24 };
 const APPROVED_KEY = 'pb.sampleapproved';
 
-export function createSourceManager({ fetch: fetchFn, decode, register, unregister = () => {}, storage = null, limits = MANAGER_LIMITS } = {}) {
+export function createSourceManager({ fetch: fetchFn, decode, register, unregister = () => {}, storage = null, limits = MANAGER_LIMITS, rate = null } = {}) {
   const entries = new Map();          // canonical -> { spec, state, why, gen, abort, name, bytes, decodedBytes, used }
   const names = new Map();            // registered name -> canonical (the registry owns names: a name never changes meaning)
   let boardBytes = 0, tick = 0, decodeChain = Promise.resolve(), decoding = 0, maxDecoding = 0;
@@ -155,7 +165,8 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
   const remember = (canonical) => { try { const all = [...new Set([...remembered(), canonical])].slice(-limits.remembered); store?.setItem(APPROVED_KEY, JSON.stringify(all)); } catch { /* private mode: allowed for this visit only */ } };
   const forgetApproval = (canonical) => { try { store?.setItem(APPROVED_KEY, JSON.stringify(remembered().filter((x) => x !== canonical))); } catch { /* ignore */ } };
   const view = (e) => ({ state: e.state, why: e.why || '', name: e.name || null, bytes: e.bytes || 0, decodedBytes: e.decodedBytes || 0, pinned: e.spec.pinned, identity: e.spec.identity, canonical: e.spec.canonical });
-  const resident = () => [...entries.values()].filter((e) => e.state === 'ready').reduce((a, e) => a + e.decodedBytes, 0);
+  const resident = () => [...entries.values()].filter((e) => e.state === 'ready').reduce((a, e) => a + e.decodedBytes + (e.extra || 0), 0);   // a reversed copy counts too (0015 F3)
+  const liveRate = () => { try { const r = Number(rate?.()); return Number.isFinite(r) && r >= 8000 && r <= 384000 ? r : limits.contextRate; } catch { return limits.contextRate; } };
 
   function drop(e, keepState) {   // forget everything this entry holds: cancel the work, free the byte counters, unregister the sound
     e.gen++;
@@ -163,11 +174,11 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     e.abort = null;
     if (e.counted) { boardBytes -= e.counted; e.counted = 0; }
     if (e.name && names.get(e.name) === e.spec.canonical) { names.delete(e.name); try { unregister(e.name); } catch { /* ignore */ } }
-    e.name = null; e.decodedBytes = 0; e.bytes = 0;
+    e.name = null; e.decodedBytes = 0; e.bytes = 0; e.extra = 0;
     if (!keepState) e.state = 'new';
   }
-  function evict(except) {   // the resident decoded budget: least recently used ready sources go first
-    while (resident() > limits.residentBytes) {
+  function evict(except, more = 0) {   // the resident decoded budget (plus `more` about to be added): least recently used ready sources go first
+    while (resident() + more > limits.residentBytes) {
       const victim = [...entries.values()].filter((e) => e.state === 'ready' && e !== except).sort((a, b) => a.used - b.used)[0];
       if (!victim) return false;
       drop(victim, true); victim.state = 'new'; victim.why = 'Released to make room for another sound; allow it again to reload.'; emit();
@@ -203,9 +214,10 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
       bytes = await readBounded(e, res);
     } catch (err) { return fail(stale() ? '' : 'Could not download: ' + (err?.message || 'failed') + '.'); }
     if (stale()) return view(e);
-    const pre = wavPreflight(bytes, limits);
+    const pre = wavPreflight(bytes, { ...limits, contextRate: liveRate() });
     if (!pre.ok) return fail('This file cannot be used: ' + pre.why + '.');
     e.bytes = bytes.byteLength;
+    if (!evict(e, pre.decodedBytes)) return fail('Not enough room for this sound once decoded.');   // room is made BEFORE the allocation, not after it (0015 F3)
     // one decode at a time, and a late result is dropped
     const run = decodeChain.then(async () => {
       if (stale()) return null;
@@ -220,6 +232,8 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     if (stale()) return view(e);
     if (names.has(name) && names.get(name) !== e.spec.canonical) return fail('That sound name is already used for a different file.');
     e.decodedBytes = Number(decoded?.bytes) || pre.decodedBytes;
+    // the backstop: what the decoder really made, checked against the caps (the header check above is what protects the allocation; this catches a decoder that disagreed)
+    if (e.decodedBytes > limits.decodedBytes || (Number(decoded?.seconds) || 0) > limits.seconds) return fail('This file decoded to more audio than a sound may use.');
     e.state = 'ready'; e.used = ++tick;
     if (!evict(e)) return fail('Not enough room for this sound once decoded.');
     names.set(name, e.spec.canonical);
@@ -231,6 +245,15 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
 
   const entry = (spec) => { const p = parseSampleSpec(spec); if (!p.ok) return null; if (!entries.has(p.canonical)) entries.set(p.canonical, { spec: p, state: 'new', why: '', gen: 0, abort: null, name: null, bytes: 0, decodedBytes: 0, counted: 0, used: 0 }); return entries.get(p.canonical); };
 
+  // A sound that wants a second copy of its audio (a reversed one) asks first: the copy counts against the same resident budget, other sounds are released to make
+  // room, and when there is still no room the answer is false and the copy must not be made (0015 F3). Asked once per sound; the copy goes when the sound does.
+  function reserveExtra(name, bytes) {
+    const e = entries.get(names.get(name));
+    if (!e || e.state !== 'ready') return false;
+    if (e.extra) return true;
+    if (!evict(e, bytes)) return false;
+    e.extra = bytes; return true;
+  }
   return {
     // What a module shows. Never starts anything.
     status(spec) { const e = entry(spec); return e ? view(e) : { state: 'error', why: parseSampleSpec(spec).why || 'not a valid reference' }; },
@@ -252,6 +275,7 @@ export function createSourceManager({ fetch: fetchFn, decode, register, unregist
     releaseAll() { for (const e of entries.values()) drop(e); emit(); },
     subscribe(f) { subs.add(f); return () => subs.delete(f); },
     specs() { return [...entries.keys()]; },
+    reserveExtra,
     stats() { return { boardBytes, residentBytes: resident(), maxDecoding, names: [...names.keys()], remembered: remembered() }; },
   };
 }

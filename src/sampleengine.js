@@ -8,12 +8,17 @@ import { pictureOf } from './audiopic.js';
 
 const cutGroups = [];
 
-function playOurs(entry, t, value, onended) {
+function playOurs(name, entry, t, value, onended) {
   let { nudge = 0, cut, loop, clip = undefined, speed = 1, duration, begin = 0, end = 1, loopBegin = 0, loopEnd = 1 } = value;
   if (speed === 0) return;
   const ac = getAudioContext();
   const [attack, decay, sustain, release] = getADSRValues([value.attack, value.decay, value.sustain, value.release]);
-  const buffer = speed < 0 ? (entry.reversed ||= reverseBuffer(entry.buffer)) : entry.buffer;
+  if (speed < 0 && !entry.reversed) {   // a reversed copy doubles this sound's memory: it is asked for from the same budget first, and without room the hit is skipped, not allowed to overshoot
+    const b = entry.buffer;
+    if (!sourceManager().reserveExtra(name, b.length * b.numberOfChannels * 4)) return;
+    entry.reversed = reverseBuffer(b);
+  }
+  const buffer = speed < 0 ? entry.reversed : entry.buffer;
   const src = ac.createBufferSource();
   src.buffer = buffer;
   src.playbackRate.value = Math.abs(speed) * (value.unit === 'c' ? buffer.duration : 1);
@@ -80,7 +85,7 @@ export function sweepSourceNames(owned) {
 }
 
 function registerOurs(name) {
-  registerSound(name, (t, value, onended) => playOurs(decoded.get(name), t, value, onended), { type: 'sample', pbsrc: true });   // no `samples` list, so nothing prefetches or downloads it
+  registerSound(name, (t, value, onended) => playOurs(name, decoded.get(name), t, value, onended), { type: 'sample', pbsrc: true });   // no `samples` list, so nothing prefetches or downloads it
 }
 
 let manager = null;
@@ -88,7 +93,8 @@ export function sourceManager() {
   if (manager) return manager;
   manager = createSourceManager({
     fetch: (url, init) => fetch(url, init),
-    decode: async (bytes) => { const buffer = await getAudioContext().decodeAudioData(bytes); return { buffer, bytes: buffer.length * buffer.numberOfChannels * 4 }; },
+    rate: () => getAudioContext().sampleRate,   // the context that decodes sets how much memory a file takes, so the header check uses its real rate
+    decode: async (bytes) => { const buffer = await getAudioContext().decodeAudioData(bytes); return { buffer, bytes: buffer.length * buffer.numberOfChannels * 4, seconds: buffer.duration }; },
     register: (name, d) => { if (!isSampleName(name)) throw new Error('not a Sample Source name'); decoded.set(name, { buffer: d.buffer }); registerOurs(name); },
     unregister: (name) => removeSoundName(name),
   });
