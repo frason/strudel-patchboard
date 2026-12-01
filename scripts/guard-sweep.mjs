@@ -30,7 +30,7 @@ for (const type of Object.keys(MODULES)) {
       if (srcType === 'melody' || srcType === 'randnotes' || srcType === 'chords') { const syn = N('synth', { wave: 'sawtooth' }); wire(g, head, syn); head = syn; }
       wire(g, head, out);
       normalize(g);
-      let code; try { code = compile(g).code; } catch { continue; }
+      let code; try { code = compile(g).run; } catch { continue; }
       if (!code || !/\$:/.test(code)) continue;
       runs++;
       const why = guardCode(code);
@@ -48,7 +48,7 @@ for (const type of Object.keys(MODULES)) {
       wire(g, src, syn); let head = syn; if (mid) { wire(g, head, mid); head = mid; }
       wire(g, head, out); wire(g, s, mid || out, 'p:' + k.key);
       normalize(g);
-      let code; try { code = compile(g).code; } catch { continue; }
+      let code; try { code = compile(g).run; } catch { continue; }
       if (!code || !/\$:/.test(code)) continue;
       runs++;
       const why = guardCode(code);
@@ -63,7 +63,7 @@ for (const type of ['stack', 'cat', 'arrange', 'mixer', 'duck', 'every', 'someti
   const ports = portsOf(mid).filter((p) => p.dir === 'in' || p.kind === 'in' || !p.id.startsWith('p:')).map((p) => p.id);
   wire(g, a, mid, ports[0] || 'in'); wire(g, b, mid, ports[1] || 'in'); wire(g, c, mid, ports[2] || 'in'); wire(g, mid, out);
   normalize(g);
-  let code; try { code = compile(g).code; } catch { continue; }
+  let code; try { code = compile(g).run; } catch { continue; }
   if (!code || !/\$:/.test(code)) continue;
   runs++;
   const why = guardCode(code);

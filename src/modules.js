@@ -226,17 +226,19 @@ export const MODULES = {
     ],
   },
   sample: {
-    title: 'Sample', cat: 'source', out: 'sound', data: { envelope: true },
-    blurb: 'Plays drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]. Optionally takes a rhythm. Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2.',
+    title: 'Source', cat: 'source', out: 'sound', data: { envelope: true },
+    switchTo: 'samplesource',   // the same module with a switch at the top: Bank (sounds by name, this face) or GitHub file (a Sample Source)
+    blurb: 'Where a sound comes from. The Bank side plays drum or instrument samples by name; the GitHub file side plays one audio file from GitHub (switch at the top). Bank: plays drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]. Optionally takes a rhythm. Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2.',
     inputs: [{ id: 'in', type: 'trigger', label: 'rhythm', required: false }],
     params: [
+      { key: 'env', label: 'envelope', kind: 'select', def: 'off', hide: true, options: [['off', 'off'], ['on', 'on']] },
       { key: 'name', label: 'sound', kind: 'text', def: 'bd', call: 's', str: true, always: true },
       { key: 'bank', label: 'bank', kind: 'select', def: '', options: BANKS, call: 'bank', str: true },
       { key: 'fit', label: 'fit', kind: 'select', def: 'off', options: [['off', 'off'], ['on', 'stretch to its step']], fold: true },
       { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
-      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0.001, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in', fold: true },
-      { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0.05, call: 'decay', unit: 's', tip: 'how long the sound takes to die away', fold: true },
-      { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0.01, call: 'release', unit: 's', tip: 'seconds to fade out', fold: true },
+      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in (0 = none)', fold: true },
+      { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0, call: 'decay', unit: 's', tip: 'how long the sound takes to die away (0 = none: it plays at full level; any decay makes it fade to silence over that time)', fold: true },
+      { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0, call: 'release', unit: 's', tip: 'seconds to fade out after the step ends (0 = none: the whole file plays; any release also cuts it at the end of its step)', fold: true },
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
       { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
       { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
@@ -245,15 +247,17 @@ export const MODULES = {
     ],
   },
   samplesource: {
-    title: 'Sample Source', cat: 'source', out: 'sound', data: { envelope: true },
-    blurb: 'Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code written for it holds only a generated sound name, so copying the code alone will not play the file elsewhere: the address lives in this module. You are responsible for the licence of any recording you use.',
+    title: 'Source', cat: 'source', out: 'sound', data: { envelope: true }, hidden: true,   // not its own tile in the palette: it is the "GitHub file" side of the Source module
+    switchTo: 'sample',
+    blurb: 'The GitHub file side of the Source module (switch at the top for the Bank). Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself; here, the file only plays once you have allowed it in this module. You are responsible for the licence of any recording you use.',
     inputs: [{ id: 'in', type: 'trigger', label: 'rhythm', required: false }],
     params: [
+      { key: 'env', label: 'envelope', kind: 'select', def: 'off', hide: true, options: [['off', 'off'], ['on', 'on']] },
       { key: 'src', label: 'GitHub file', kind: 'text', def: '', tip: 'github:OWNER/REPO@REF/PATH/file.wav' },
       { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
-      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0.001, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in', fold: true },
-      { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0.05, call: 'decay', unit: 's', tip: 'how long the sound takes to die away', fold: true },
-      { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0.01, call: 'release', unit: 's', tip: 'seconds to fade out', fold: true },
+      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in (0 = none)', fold: true },
+      { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0, call: 'decay', unit: 's', tip: 'how long the sound takes to die away (0 = none: it plays at full level; any decay makes it fade to silence over that time)', fold: true },
+      { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0, call: 'release', unit: 's', tip: 'seconds to fade out after the step ends (0 = none: the whole file plays; any release also cuts it at the end of its step)', fold: true },
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
       { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
       { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
@@ -388,6 +392,16 @@ export const MODULES = {
     params: [
       { key: 'n', label: 'pieces', kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true },
       { key: 'mode', label: 'how', kind: 'select', def: 'chop', options: [['chop', 'chop: slices in order'], ['striate', 'striate: slices interleaved']] },
+    ],
+  },
+  slice: {
+    title: 'Slice', cat: 'transform', out: 'through',
+    inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
+    blurb: 'Cuts a recorded sound into equal parts and plays them in the order you write: slice(4, "0 2 1 3") plays the 1st, 3rd, 2nd and 4th quarter of the file (counting from 0). The order is mini-notation, so ~ (rest), <a b>, [a b] and *2 work. Splice also speeds or slows each part so it exactly fills its step, which keeps a break in time. The order decides which part is heard at each moment; a rhythm plugged into the Sample just switches moments on or off, so a rest in it skips whichever part falls there. The numbers count the whole file: a start or end set on the Sample Source is replaced by the slice. With a Sample Source plugged in, the picture shows where the parts lie.',
+    params: [
+      { key: 'n', label: 'parts', kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many equal parts the sound is cut into' },
+      { key: 'order', label: 'order', kind: 'text', def: '0 1 2 3', always: true, tip: 'which part plays at each step, counting from 0: "0 2 1 3", "0*2 ~ 3", "<0 1> 2"' },
+      { key: 'mode', label: 'how', kind: 'select', def: 'slice', options: [['slice', 'slice: parts as they are'], ['splice', 'splice: each part fills its step']] },
     ],
   },
   loopat: {
@@ -857,7 +871,7 @@ export const PALETTE_GROUPS = {
   ],
   transform: [
     ['Time and feel', ['fast', 'slow', 'late', 'swing', 'shuffle', 'hurry', 'linger', 'iter', 'palindrome', 'rev']],
-    ['Density and rhythm', ['ply', 'euclid', 'mask', 'degrade', 'press', 'segment', 'chop', 'loopat']],
+    ['Density and rhythm', ['ply', 'euclid', 'mask', 'degrade', 'press', 'segment', 'chop', 'slice', 'loopat']],
     ['Notes', ['transpose', 'notefilter', 'clip', 'addnotes', 'arp']],
     ['Layers', ['superimpose', 'off', 'jux', 'echo', 'inside', 'chunk']],
     ['Conditions', ['every', 'sometimes', 'when']],
@@ -1096,7 +1110,7 @@ export const slotWidth = (n) => (n <= 1 ? 20 : n * 14 + (n - 1) * 2);
 // What the speaker / power button on a module does: 'silence' mutes a source, 'bypass' lets the sound through untouched.
 export const MUTE_KIND = Object.fromEntries([
   ...['melody', 'notetext', 'rhythm', 'hitpattern', 'chords', 'drums', 'synth', 'sample', 'samplesource', 'randnotes', 'randrhythm', 'codesource', 'take'].map((t) => [t, 'silence']),
-  ...['fast', 'slow', 'rev', 'transpose', 'ply', 'late', 'swing', 'clip', 'degrade', 'euclid', 'every', 'arp', 'filter', 'delay', 'reverb', 'distortion', 'acid', 'vibrato', 'pulsewidth', 'vowel', 'djf', 'lofi', 'pitchenv', 'fm', 'pan', 'tremolo', 'phaser', 'compressor', 'orbit', 'fx', 'shuffle', 'sometimes', 'code', 'harmonics', 'notefilter', 'mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].map((t) => [t, 'bypass']),
+  ...['fast', 'slow', 'rev', 'transpose', 'ply', 'late', 'swing', 'clip', 'degrade', 'euclid', 'every', 'arp', 'slice', 'filter', 'delay', 'reverb', 'distortion', 'acid', 'vibrato', 'pulsewidth', 'vowel', 'djf', 'lofi', 'pitchenv', 'fm', 'pan', 'tremolo', 'phaser', 'compressor', 'orbit', 'fx', 'shuffle', 'sometimes', 'code', 'harmonics', 'notefilter', 'mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].map((t) => [t, 'bypass']),
 ]);
 
 // FM presets: every FM knob is reset to its default and then these are applied, so a preset always sounds the same whatever was set before.

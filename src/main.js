@@ -8,7 +8,7 @@ import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
 import { sourceManager, ensurePlaceholders, soundPicture } from './sampleengine.js';
-import { parseSampleSpec, sampleNameSync } from './samplesource.js';
+import { parseSampleSpec, sampleNameSync, specFromUrl } from './samplesource.js';
 import { createViews } from './views.js';
 import { icon } from './icons.js';
 import { presetCells } from './chords.js';
@@ -42,6 +42,7 @@ import { wavBytes, recordingSeconds, recordingName } from './wav.js';
 import { noteName } from './takecode.js';
 import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
 import { cleanParams } from './validate.js';
+import { flipSource } from './sourceswitch.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
 import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
 import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
@@ -673,7 +674,15 @@ const hooks = {
   sourceStatus(spec) { return sourceManager().status(spec); },
   sourcePicture(spec) { return soundPicture(spec); },
   allowSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().request(spec, { origin: 'own' }); },
-  confirmSource(id) { this.allowSource(id); },
+  // typing or pasting a file address and leaving the box: a web link (github.com/.../blob/main/x.wav, raw.githubusercontent.com/...) is changed into the github:OWNER/REPO@REF/PATH form first, so what is shown and what is allowed is the exact address the module will use
+  confirmSource(id) {
+    const n = nodeById(store.graph, id), text = String(n?.params.src || '').trim();
+    if (!n || !text) return;
+    const c = specFromUrl(text);
+    if (!c.ok) { toast('Not a usable address: ' + c.why + '. Use github:OWNER/REPO@BRANCH/file.wav or a github.com link to a .wav file.', [], 6000); return; }
+    if (c.spec !== text) { store.update((g) => { const m = nodeById(g, id); if (m && m.type === 'samplesource') m.params.src = c.spec; }, { label: 'Source address' }); toast('Address changed to ' + c.spec, [undoAction], 5000); }
+    this.allowSource(id);
+  },
   declineSource(id) { const n = nodeById(store.graph, id), spec = String(n?.params.src || '').trim(); if (spec) sourceManager().decline(spec); },
   // the "+ URL" page of the Sample's sound list asks for the file first: the person pressed Add, so it downloads and is checked now, and the Sample only changes once it is ready
   checkSource(spec) { return sourceManager().request(spec, { origin: 'own' }); },
@@ -682,13 +691,14 @@ const hooks = {
     const p = parseSampleSpec(spec);
     if (!p.ok) { toast('Not a usable address: ' + p.why + '.', [], 5000); return; }
     let changed = false;
-    store.update((g) => {
-      const n = nodeById(g, id);
-      if (!n || n.type !== 'sample') return;
-      const keep = {}; for (const k of ['speed', 'attack', 'decay', 'release', 'lpf', 'gain', 'pan', 'begin', 'end']) if (n.params[k] !== undefined) keep[k] = n.params[k];
-      n.type = 'samplesource'; n.params = cleanParams('samplesource', { ...keep, src: p.canonical }); changed = true;
-    }, { label: 'Sample to Sample Source' });
-    if (changed) { sourceManager().request(p.canonical, { origin: 'own' }); toast('This Sample is now a Sample Source. Downloading the file from github.com/' + p.identity + '…', [undoAction], 5000); }
+    store.update((g) => { const n = nodeById(g, id); if (n && n.type === 'sample') { flipSource(n, 'file', p.canonical); changed = true; } }, { label: 'Source: Bank to GitHub file' });
+    if (changed) { sourceManager().request(p.canonical, { origin: 'own' }); toast('This Source now plays a GitHub file. Downloading it from github.com/' + p.identity + '…', [undoAction], 5000); }
+  },
+  // the switch at the top of a Source: Bank (sounds by name) or GitHub file. The same module changes its kind in place (same spot, same cables, same shared settings); what the other side held is kept, so switching back loses nothing. A file that was there before is NOT downloaded again by the switch: the module asks first.
+  switchSource(id, mode) {
+    let done = false;
+    store.update((g) => { const n = nodeById(g, id); if (n && (n.type === 'sample' || n.type === 'samplesource') && (mode === 'file') === (n.type === 'sample')) { flipSource(n, mode); done = true; } }, { label: mode === 'file' ? 'Source: GitHub file' : 'Source: Bank' });
+    if (done) toast(mode === 'file' ? 'This Source now plays a GitHub file. Paste its address in the box; nothing downloads until you allow it.' : 'This Source plays sounds from the banks again.', [undoAction], 4000);
   },
   setNodeRows(id, nr) {
     store.update((g) => { const n = nodeById(g, id); if (nr) n.nr = nr; else delete n.nr; }, { coalesce: 'resize:' + id });
@@ -944,7 +954,7 @@ function afterChange(meta = {}) {
 }
 async function runEval() {
   evaluated = current;
-  await engine.evaluate(current.code);
+  await engine.evaluate(current.run ?? current.code);
 }
 function renderIssues() {
   issuesEl.replaceChildren(...current.issues.map((i) => h('div', { class: 'issue', onmouseenter: () => hooks.hover({ node: i.node }), onmouseleave: () => hooks.hover(null) }, '• ' + i.msg)), ...(current.issues.some((i) => isTooDense(i.msg)) && getAI().key ? [lightenButton(current.issues)] : []));
@@ -1069,7 +1079,7 @@ engine.onStatus((s) => {
   setPlayUI(engine.playing);
 });
 async function startPlayback() {
-  evaluated = current; const code = current.code;
+  evaluated = current; const code = current.run ?? current.code;   // what the app runs (a Source's hashed name), not the portable text shown in the panel
   try { await engine.start(code, { prepare: () => downloadPiece(code) }); } catch (e) { dl = null; toast('Could not start audio: ' + e.message, [], 8000); }
   setPlayUI(engine.playing);
 }
@@ -1126,7 +1136,7 @@ async function openSnapshot() {
     if (!out) { msg.textContent = 'There is no Output module.'; return; }
     msg.textContent = 'Drawing…';
     try {
-      const lay = layoutSnapshot(await queryPatch(current.code, cycles), { bpm: Number(out.params.bpm) || 120, beats: Number(out.params.beats) || 4, cycles });
+      const lay = layoutSnapshot(await queryPatch(current.run ?? current.code, cycles), { bpm: Number(out.params.bpm) || 120, beats: Number(out.params.beats) || 4, cycles });
       last = lay;
       if (!lay.hits) { canvas.width = 1; canvas.height = 1; msg.textContent = 'Nothing plays in these bars yet.'; return; }
       drawSnapshot(canvas, lay);
@@ -1350,7 +1360,7 @@ function reportDialog(r, label, back) {
     closeModal(); loadImported(r.graph, label);
     if (!want) return;
     approvePacks(packs); engine.warm();
-    try { await engine.addPacks(packs); await downloadPiece(compile(store.graph).code); }
+    try { await engine.addPacks(packs); await downloadPiece(compile(store.graph).run); }
     catch (e) { dl = null; setPlayUI(engine.playing); toast('Could not load the sound pack: ' + (e && e.message ? e.message : e) + '. Is the name right, and are you online?', [], 9000); }
   } }, rep.skipped.length ? 'Import what I can' : 'Import');
   const copySkipped = rep.skipped.length ? h('button', { class: 'btn ghost', id: 'import-copy-skipped', title: 'Copy the code that was left out, so nothing is lost', onclick: async () => { try { await navigator.clipboard.writeText([...new Set(rep.skipped.map((s) => s.full || s.text))].join('\n\n')); toast('Skipped code copied', [], 2500); } catch { toast('Could not copy the code.', [], 4000); } } }, 'Copy the skipped code') : null;
@@ -1725,7 +1735,12 @@ window.addEventListener('blur', () => { clearTimeout(spaceTimer); spaceTimer = n
 window.addEventListener('keydown', (e) => {
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); openAddMenu(); return; }
+  if (mod && e.key.toLowerCase() === 'k') {   // the module search: with the list on screen the cursor goes straight into its box (and its text is selected, so typing replaces it); otherwise the add menu opens, with its own search focused
+    e.preventDefault();
+    const ps = document.querySelector('.pal-search');
+    if (paletteShown && ps && !isNarrow() && ps.offsetParent !== null) { closePop(); ps.focus(); ps.select(); } else openAddMenu();
+    return;
+  }
   if (mod && e.key === '\\') { e.preventDefault(); setCodeShown(!codeShown); return; }
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }

@@ -26,7 +26,7 @@ export function openGrab({ h, showModal, closeModal, onClose, getGraph, nodeId, 
     const from = Math.max(0, Math.floor(Number(start.value) || 0)), cycles = Number(len.value), grid = Number(snap.value), tap = compileTap(getGraph(), nodeId);
     if (tap.error) { status.textContent = tap.error; return; }
     try {
-      const rec = await queryEvents(tap.code, { from, to: from + cycles, kind: 'queried', context: { sliders: sliders() }, admit: () => mine === gen && (auto !== true || !isPlaying()) });   // asked again inside the read's turn: a window closed or a field changed while it queued, and for an automatic read, the music may have started
+      const rec = await queryEvents(tap.run ?? tap.code, { from, to: from + cycles, kind: 'queried', context: { sliders: sliders() }, admit: () => mine === gen && (auto !== true || !isPlaying()) });   // asked again inside the read's turn: a window closed or a field changed while it queued, and for an automatic read, the music may have started
       if (mine !== gen) return;
       const r = grabFrom(rec, { bpm, beatsPerBar: beats, grid }); last = { r, rec, grid };
       status.textContent = r.line + '.';

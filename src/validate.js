@@ -148,12 +148,24 @@ export function cleanGraph(g) {
     if (ids.has(n.id)) throw new Error('duplicate module id');
     ids.add(n.id);
     const hadScale = n.params && typeof n.params === 'object' && 'scale' in n.params;
-    const params = cleanParams(n.type, n.params);
+    let rawParams = n.params;
+    if ((n.type === 'sample' || n.type === 'samplesource') && rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) && !('env' in rawParams)) {
+      // a board from before the envelope switch: its attack, decay and release knobs rested at 0.001, 0.05 and 0.01 and those were not written; now 0 means "none" and the switch says whether they are written. A knob that was moved stays on, one that rested is none, so the code and the sound do not change.
+      const was = (v, rest) => (v === undefined || v === rest ? 0 : v), a = was(rawParams.attack, 0.001), d = was(rawParams.decay, 0.05), r = was(rawParams.release, 0.01);
+      rawParams = { ...rawParams, attack: a, decay: d, release: r, env: Number(a) > 0 || Number(d) > 0 || Number(r) > 0 ? 'on' : 'off' };
+    }
+    const params = cleanParams(n.type, rawParams);
     if (n.type === 'samplesource') { const t = String(params.src || '').trim(); params.src = parseSampleSpec(t).ok ? t : ''; }   // one parser everywhere: a reference that does not pass it is emptied, whatever the board file says
+    let alt = null;   // what the other side of a Source remembers (the bank text, or the GitHub file) so the switch loses nothing; cleaned like real parameters
+    if ((n.type === 'sample' || n.type === 'samplesource') && n.alt && typeof n.alt === 'object') {
+      if (n.type === 'sample') { const t = String(n.alt.src ?? '').trim(); alt = { src: parseSampleSpec(t).ok ? t : '' }; }
+      else { const c = cleanParams('sample', { name: n.alt.name, bank: n.alt.bank, fit: n.alt.fit }); alt = { name: String(c.name).slice(0, 200), bank: c.bank, fit: c.fit }; }
+    }
     if (n.type === 'melody' && !hadScale) params.scale = 'off';   // patches from before keys existed keep their note names
     const o = { id: n.id, type: n.type, x: num(n.x, -1e6, 1e6, 0), y: num(n.y, -1e6, 1e6, 0), params };
     if (isNum(n.w) && n.w >= 100 && n.w <= 2000) o.w = n.w;
     if (n.type === 'melody' && isNum(n.nr) && n.nr >= 5 && n.nr <= 61) o.nr = Math.round(n.nr);   // how many note rows the grid shows, dragged from the corner
+    if (alt) o.alt = alt;
     if (n.collapsed === true) o.collapsed = true;
     if (n.muted === true) o.muted = true;
     nodes.push(o);

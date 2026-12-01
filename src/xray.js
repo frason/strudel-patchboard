@@ -98,8 +98,8 @@ export function createXray({ h, getGraph, isPlaying = () => false, findInvoker =
     try {
       // a one-cycle reading first: when that is already slow (a dense pattern), it is the only one taken, so a heavy pattern costs a quarter of what four cycles would
       const reuse = {};   // the one-cycle probe and the four-cycle reading share one evaluation
-      let timing = {}, rec = await queryEvents(tap.code, { from: 0, to: 1, timing, reuse }), partial = false;
-      let spent = timing.ms || 0; if (timing.ms > PROBE_MS) partial = true; else { timing = {}; rec = await queryEvents(tap.code, { from: 0, to: CYCLES, timing, reuse }); spent += timing.ms || 0; }
+      let timing = {}, rec = await queryEvents(tap.run ?? tap.code, { from: 0, to: 1, timing, reuse }), partial = false;
+      let spent = timing.ms || 0; if (timing.ms > PROBE_MS) partial = true; else { timing = {}; rec = await queryEvents(tap.run ?? tap.code, { from: 0, to: CYCLES, timing, reuse }); spent += timing.ms || 0; }
       if (!el || mine !== gen || nodeId !== node.id) return;   // closed or switched to another module while this one ran
       const now = compileTap(getGraph(), nodeId); if (now.error || now.code !== key) { dirty = true; return; }   // the module's code changed while this one ran: this answer is about old code, so it is dropped and the question asked again
       const t1 = performance.now(), capped = draw(canvas, rec, width()); lastMs = compileMs + spent + (performance.now() - t1);   // the work done on this thread: compiling the tap, guard, evaluation, query, record and drawing; not the wait for the turn

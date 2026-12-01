@@ -1453,12 +1453,14 @@ export function createBoard(root, store, hooks) {
       ctl.inputs.src.addEventListener('change', () => hooks.confirmSource(node.id));   // typing the address and leaving the box is the person adding it: that is what allows it, not each keystroke
       ctl.inputs.src.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ctl.inputs.src.blur(); } });
       ctl.srcStatus = h('div', { class: 'srcstat', role: 'status' });
-      field.after(ctl.srcStatus);
+      ctl.srcBox = h('div', { class: 'srcbox ghost' }, ctl.srcStatus);   // the status line and the file's picture share one box: until the file is loaded the box shows a faint picture of a wave file with the status (and the Allow button) laid over it
+      field.after(ctl.srcBox);
       // the picture of the file (waveform over a spectrogram) with a handle at each end of the part that plays; dragging a handle sets "start at" and "end at"
       ctl.srcPic = h('canvas', { class: 'srcpic', width: 320, height: 116, hidden: true, tabindex: 0, 'aria-label': 'The sample: drag the two handles to choose the part that plays', title: 'The sample, loudness above and pitch below. Drag the two handles to set where it starts and ends.' });
-      ctl.srcStatus.after(ctl.srcPic);
+      ctl.srcStatus.after(ctl.srcPic);   // (the picture sits under the status in the box; the CSS lifts the status over it while ghosted)
       const fracAt = (ev) => { const r = ctl.srcPic.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); };
       ctl.srcPic.addEventListener('pointerdown', (e) => {
+        if (ctl.srcBox.classList.contains('ghost')) return;   // the faint picture has no handles
         const n = store.graph.nodes.find((x) => x.id === node.id); if (!n) return;
         const f = fracAt(e), b = n.params.begin ?? 0, en = n.params.end ?? 1;
         const which = Math.abs(f - b) <= Math.abs(f - en) ? 'begin' : 'end';
@@ -1475,11 +1477,30 @@ export function createBoard(root, store, hooks) {
       });
       ctl.srcPic.addEventListener('keydown', (e) => e.stopPropagation());
     }
+    if ((node.type === 'slice' || node.type === 'chop') && !isCol(node)) {   // the picture of the file this Slice cuts (when a Sample Source is plugged in), with the parts numbered from 0 like the order
+      ctl.slicePic = h('canvas', { class: 'srcpic slicepic', width: 320, height: 116, hidden: true, 'aria-label': node.type === 'chop' ? 'The sample, chopped into pieces' : 'The sample, cut into numbered parts', title: node.type === 'chop' ? 'The part of the sample that plays, chopped into equal pieces.' : 'The sample cut into equal parts, numbered from 0 like the order below.' });
+      ctl.sliceNote = h('div', { class: 'srcstat slicenote' });
+      ctl.sliceBox = h('div', { class: 'srcbox ghost' }, ctl.sliceNote, ctl.slicePic);   // like the Source: until the file is loaded the box shows the faint wave with the message over it
+      body.prepend(ctl.sliceBox);
+    }
     if (node.type === 'sample' && ctl.soundField && ctl.inputs.bank) ctl.soundField.prepend(ctl.inputs.bank.closest('.field'));   // the bank decides which sounds exist, so it comes first, above the sound
     // order for a sound maker: the sound first, then the envelope, then (for a synth wave only) the wave buttons, then the knobs
     if (ctl.wavesEl) { if (ctl.envEl) ctl.envEl.after(ctl.wavesEl); else body.prepend(ctl.wavesEl); }
     if (ctl.soundField) body.prepend(ctl.soundField);
-    if (node.type === 'samplesource' && ctl.envEl && ctl.srcPic) ctl.srcPic.after(ctl.envEl);   // the file first, its picture, then the attack, decay and release picture under it
+    if ((node.type === 'sample' || node.type === 'samplesource') && !isCol(node)) {   // Source: Bank (sounds by name) or GitHub file; the module changes its kind in place, cables and settings stay
+      const mk = (label, type, title) => {   // a quiet segmented control (choose one): a dark track, the chosen side lifted; arrow keys move between the two
+        const on = node.type === type;
+        const b = h('button', { class: 'src-seg' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), tabindex: on ? '0' : '-1', title }, label);
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); const o = [...b.parentElement.children].find((x) => x !== b); if (o) o.click(); } else e.stopPropagation(); });
+        b.addEventListener('click', () => { if (node.type !== type) hooks.switchSource(node.id, type === 'samplesource' ? 'file' : 'bank'); });
+        return b;
+      };
+      ctl.srcSwitch = h('div', { class: 'src-segs', role: 'radiogroup', 'aria-label': 'Where the sound comes from' },
+        mk('Bank', 'sample', 'Sounds by name, from the built-in banks and packs'), mk('GitHub file', 'samplesource', 'One audio file from GitHub (a WAV file; it asks before it downloads)'));
+      body.prepend(ctl.srcSwitch);
+    }
+    if (node.type === 'samplesource' && ctl.envEl && ctl.srcBox) ctl.srcBox.after(ctl.envEl);   // the file first, its picture, then the attack, decay and release picture under it
     const foldSpecs = def.params.filter((sp) => sp.fold && (ctl.inputs[sp.key] || ctl.knobs[sp.key]));
     if (foldSpecs.length && !isCol(node)) {
       const foldBody = h('div', { class: 'fold-body' });
@@ -1686,12 +1707,15 @@ export function createBoard(root, store, hooks) {
       const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
     });
+    // A sample (Source) has no sustain knob. In Strudel a sample with no decay set plays at full level, and any decay at all makes it fall to silence over that time, so the knob's resting value means "no decay" and is drawn as a flat top.
+    const sampleEnv = (node.type === 'sample' || node.type === 'samplesource') && def.data.envelope === true;
+    const noDecay = (p) => !!(sampleEnv && D && p[K.d] === D.def);
     // where each stage starts, in pixels, given the current values
     const layout = (p) => {
-      const x0 = PAD, xa = x0 + (A ? wOf(p[K.a], A) : 0);
-      const xd = xa + (D ? wOf(p[K.d], D) : 0);
-      const pk = peakOf(p), lvl = S ? p[K.s] * pk : (D ? 0 : pk);
-      const xh = xd + (S || !D ? HOLD : 0), xr = xh + (R ? wOf(p[K.r], R) : 0);
+      const x0 = PAD, xa = x0 + (A ? wOf(p[K.a], A) : 0), dOn = D && !noDecay(p);
+      const xd = xa + (dOn ? wOf(p[K.d], D) : 0);
+      const pk = peakOf(p), lvl = S ? p[K.s] * pk : (dOn ? 0 : pk);
+      const xh = xd + (S || !dOn ? HOLD : 0), xr = xh + (R ? wOf(p[K.r], R) : 0);
       return { x0, xa, xd, xh, xr, lvl, pk };
     };
     if (A) drag(mkHandle('a', AMT ? 'Attack and amount: sideways for how fast the filter opens, up or down for how far it opens' : 'Attack: drag sideways for how fast the sound fades in'), ({ x, y }) => {
@@ -1709,13 +1733,28 @@ export function createBoard(root, store, hooks) {
     });
     if (handles.a) onKeys(handles.a, ([dx, dy], sh) => { if (dx) set(K.a, nudge(K.a, A, dx, sh)); if (dy && AMT) set(K.amt, Math.min(AMT.max, Math.max(AMT.min ?? 0, Math.round((paramsOf()[K.amt] + dy * (sh ? 1 : 0.2)) * 10) / 10))); });
     if (handles.d) onKeys(handles.d, ([dx, dy], sh) => { if (dx) set(K.d, nudge(K.d, D, dx, sh)); if (dy && S) set(K.s, Math.min(1, Math.max(0, Math.round((paramsOf()[K.s] + dy * (sh ? 0.1 : 0.02)) * 100) / 100))); });
+    if (handles.d && sampleEnv) handles.d.addEventListener('keydown', (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); set(K.d, D.def); } });   // back to no decay
     if (handles.r) onKeys(handles.r, ([dx], sh) => dx && set(K.r, nudge(K.r, R, dx, sh)));
+    // Source and Bank Sample: an on/off switch for the whole envelope. Off writes none of the three and plays the whole file; the settings are kept for when it is on again. A stage at 0 is none.
+    let swBtns = null, swRow = null;
+    if (sampleEnv) {
+      const mkSw = (label, val) => {
+        const b = h('button', { class: 'src-seg', type: 'button', role: 'radio', title: val === 'on' ? 'Write the attack, decay and release you set (a stage at 0 is none)' : 'Write none of them: the whole file plays as it is. Your settings are kept.' }, label);
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('click', () => { if (paramsOf().env !== val) hooks.setParam(node.id, 'env', val); });
+        return b;
+      };
+      swBtns = [mkSw('Off', 'off'), mkSw('On', 'on')];
+      swRow = h('div', { class: 'env-sw' }, h('span', { class: 'fm-envl' }, 'envelope'), h('div', { class: 'src-segs', role: 'radiogroup', 'aria-label': 'Envelope on or off' }, swBtns));
+    }
     ctl.envelope = {
       draw(p) {
+        const off = sampleEnv && p.env !== 'on';
+        if (off) p = { ...p, [K.a]: 0, [K.d]: 0, [K.r]: 0 };   // drawn flat: the whole file plays
         const l = layout(p);
         const pts = [[l.x0, A ? BASE : yOf(l.pk)]];
         if (A) pts.push([l.xa, yOf(l.pk)]);
-        if (D) pts.push([l.xd, yOf(l.lvl)]);
+        if (D && !noDecay(p)) pts.push([l.xd, yOf(l.lvl)]);
         pts.push([l.xh, yOf(l.lvl)]);
         if (R) pts.push([l.xr, BASE]);
         const d = 'M' + pts.map((q) => q.join(' ')).join('L');
@@ -1723,12 +1762,18 @@ export function createBoard(root, store, hooks) {
         fill.setAttribute('d', d + `L${pts[pts.length - 1][0]} ${BASE}L${l.x0} ${BASE}Z`);
         hold.setAttribute('x1', l.xd); hold.setAttribute('x2', l.xh); hold.setAttribute('y1', yOf(l.lvl)); hold.setAttribute('y2', yOf(l.lvl));
         const at = (n, x, y) => { if (handles[n]) handles[n].querySelectorAll('circle').forEach((c) => { c.setAttribute('cx', x); c.setAttribute('cy', y); }); };
-        at('a', l.xa, yOf(l.pk)); at('d', l.xd, yOf(l.lvl)); at('r', l.xr, BASE);
+        at('a', l.xa, yOf(l.pk)); at('d', noDecay(p) ? l.xh : l.xd, yOf(l.lvl)); at('r', l.xr, BASE);
         if (handles.a) handles.a.setAttribute('aria-valuetext', `attack ${p[K.a]} seconds${AMT ? ', opens by ' + p[K.amt] : ''}`);
-        if (handles.d) handles.d.setAttribute('aria-valuetext', `decay ${p[K.d]} seconds${S ? ', sustain ' + Math.round(p[K.s] * 100) + ' percent' : ''}`);
+        if (handles.d) handles.d.setAttribute('aria-valuetext', noDecay(p) ? 'no decay: the sample plays at full level' : `decay ${p[K.d]} seconds${S ? ', sustain ' + Math.round(p[K.s] * 100) + ' percent' : ''}`);
         if (handles.r) handles.r.setAttribute('aria-valuetext', `release ${p[K.r]} seconds`);
         const f = (v) => (v < 0.1 ? Math.round(v * 1000) + 'ms' : (+v.toFixed(2)) + 's');
-        read.textContent = AMT && !(p[K.amt] > 0) ? 'envelope off: drag the top corner up to open the filter' : [AMT && 'opens ' + p[K.amt], A && 'attack ' + f(p[K.a]), D && 'decay ' + f(p[K.d]), S && 'sustain ' + Math.round(p[K.s] * 100) + '%', R && 'release ' + f(p[K.r])].filter(Boolean).join('  ');
+        read.textContent = AMT && !(p[K.amt] > 0) ? 'envelope off: drag the top corner up to open the filter' : [AMT && 'opens ' + p[K.amt], A && (sampleEnv && !(p[K.a] > 0) ? 'no attack' : 'attack ' + f(p[K.a])), D && (noDecay(p) ? 'no decay' : 'decay ' + f(p[K.d])), S && 'sustain ' + Math.round(p[K.s] * 100) + '%', R && (sampleEnv && !(p[K.r] > 0) ? 'no release' : 'release ' + f(p[K.r]))].filter(Boolean).join('  ');
+        if (sampleEnv) {
+          if (off) read.textContent = 'envelope off: the whole file plays';
+          svg.classList.toggle('env-off', off);
+          swBtns[0].classList.toggle('on', off); swBtns[1].classList.toggle('on', !off);
+          swBtns[0].setAttribute('aria-checked', String(off)); swBtns[1].setAttribute('aria-checked', String(!off));
+        }
       },
     };
     svg.append(read);
@@ -1757,7 +1802,7 @@ export function createBoard(root, store, hooks) {
       ctl.envelope.draw(node.params);
       return h('div', { class: 'fmwrap' }, chips, wrow, svg);
     }
-    return h('div', { class: 'fmwrap' }, svg);
+    return h('div', { class: 'fmwrap' }, swRow, svg);
   }
   // The song strip: one block per section, as wide as its cycle count, in the same colour as its input.
   // The strip always fills the module, so a section can be any length: dragging a block's right edge makes the
@@ -1987,14 +2032,95 @@ export function createBoard(root, store, hooks) {
     if (el.dataset.sig !== sig) { el.dataset.sig = sig; el.replaceChildren(...kids); }
     renderSourcePicture(v, node, ps && ps.ok ? hooks.sourceStatus(spec) : null, spec);
   }
+  // Slice: find the Sample Source that feeds this module (through other cutting or timing modules) and draw its picture with the parts numbered
+  function renderSlicePicture(v, node) {
+    const cv = v.ctl.slicePic, note = v.ctl.sliceNote;
+    if (!cv) return;
+    const g = store.graph; let cur = node, spec = '', other = '', range = [0, 1];
+    for (let hop = 0; hop < 8 && cur; hop++) {
+      const w = wiresInto(g, cur.id, 'in')[0], up = w && nodeById(g, w.from.node);
+      if (!up) break;
+      if (up.type === 'samplesource') { spec = String(up.params.src || '').trim(); range = [Number(up.params.begin) || 0, up.params.end === undefined ? 1 : Number(up.params.end)]; break; }
+      if (up.type === 'sample') { other = 'a Sample'; break; }
+      cur = MODULES[up.type]?.out === 'through' ? up : null;
+    }
+    const ps = spec ? parseSampleSpec(spec) : null, st = ps && ps.ok ? hooks.sourceStatus(spec) : null;
+    const say = (t) => { if (note.textContent !== t) note.textContent = t; };
+    const draw = () => {
+      const base = v.ctl.slicePicBase; if (!base) return;
+      const chop = node.type === 'chop', n = chop ? Math.max(1, Math.min(64, Number(node.params.n) || 8)) : Math.max(2, Math.min(32, Number(node.params.n) || 4)), g2 = cv.getContext('2d'), W = cv.width, H = cv.height, acc = accent();
+      // Both cut the part the Source plays (start at .. end at): the pieces are laid inside that range and the rest is dimmed
+      const b0 = Math.min(0.98, Math.max(0, range[0])), e0 = Math.max(b0 + 0.02, Math.min(1, range[1])), x0 = b0 * W, wide = (e0 - b0) * W;
+      g2.clearRect(0, 0, W, H); g2.drawImage(base, 0, 0);
+      if (b0 > 0 || e0 < 1) { g2.fillStyle = 'rgba(11,15,19,0.6)'; g2.fillRect(0, 0, x0, H); g2.fillRect(x0 + wide, 0, W - x0 - wide, H); }
+      const dense = n > 24, labels = !chop || n <= 16;
+      g2.strokeStyle = acc; g2.fillStyle = acc; g2.lineWidth = 1; g2.setLineDash(dense ? [] : [4, 3]); g2.font = '600 11px ui-monospace, monospace'; g2.textBaseline = 'top';
+      for (let i = 0; i < n; i++) {
+        const x = Math.round(x0 + (i * wide) / n) + 0.5;
+        if (i || b0 > 0) { g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); }
+        if (!labels) continue;
+        const label = String(i), tw = g2.measureText(label).width, lx = Math.min(W - tw - 5, x + 2);
+        g2.setLineDash([]); g2.fillStyle = 'rgba(11,15,19,0.8)'; g2.fillRect(lx - 1, 2, tw + 4, 14); g2.fillStyle = acc; g2.fillText(label, lx + 1, 3); g2.setLineDash(dense ? [] : [4, 3]);
+      }
+      g2.setLineDash([]);
+    };
+    const box = v.ctl.sliceBox;
+    if (!st || st.state !== 'ready') {
+      v.ctl.slicePicFor = null;
+      const nothing = !spec && !other && node.type === 'chop';   // a Chop on a synth has no picture to show
+      if (box) { box.hidden = nothing; box.classList.add('ghost'); }
+      say(!spec ? (other ? 'A built-in Sample has no picture yet: plug in a Source with a GitHub file to see the parts.' : node.type === 'chop' ? '' : 'Plug in a Source with a GitHub file to see the parts on its picture.') : 'The file is not loaded yet (see the Source).');
+      if (nothing) return;
+      if (!v.ctl.sliceGhost) { const off = document.createElement('canvas'); off.width = 320; off.height = 116; paintGhostWave(off); v.ctl.sliceGhost = off; }
+      v.ctl.slicePicBase = v.ctl.sliceGhost; cv.width = 320; cv.height = 116; cv.hidden = false; v.ctl.slicePicDraw = draw; draw();
+      return;
+    }
+    if (box) { box.hidden = false; box.classList.remove('ghost'); }
+    say('');
+    cv.hidden = false; v.ctl.slicePicDraw = draw;
+    if (v.ctl.slicePicFor === spec && v.ctl.slicePicBase) { draw(); return; }
+    v.ctl.slicePicFor = spec;
+    hooks.sourcePicture(spec).then((pic) => {
+      if (!pic || v.ctl.slicePicFor !== spec) return;
+      const off = document.createElement('canvas'); paintPicture(off, pic, accent()); v.ctl.slicePicBase = off;
+      cv.width = off.width; cv.height = off.height; v.ctl.slicePicDraw();
+    });
+  }
+  // A faint picture of a wave file for a Source that has nothing loaded yet: a loudness shape with a few hits above, a soft spectrogram texture below. Always the same picture (a seeded sequence), never real audio.
+  function paintGhostWave(cv) {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, mid = Math.round(H * 0.3);
+    g.clearRect(0, 0, W, H);
+    let seed = 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    g.fillStyle = 'rgba(139,152,166,0.30)';
+    for (let x = 2; x < W - 2; x += 3) {
+      const t = x / W, hit = Math.max(0, Math.sin(t * 17) ** 6) * 0.75 + 0.2 * Math.max(0, Math.sin(t * 5.3 + 1)), amp = Math.min(1, (0.14 + hit) * (0.65 + rnd() * 0.5)) * (mid - 4);
+      g.fillRect(x, mid - amp, 2, amp * 2);
+    }
+    for (let y = Math.round(H * 0.58); y < H - 3; y += 3) for (let x = 2; x < W - 2; x += 4) {
+      const t = x / W, depth = (H - y) / (H * 0.42), v = Math.max(0, Math.sin(t * 17) ** 4 * 0.8 + 0.12) * depth * (0.5 + rnd() * 0.7);
+      if (v > 0.1) { g.fillStyle = `rgba(139,152,166,${Math.min(0.3, v * 0.3).toFixed(3)})`; g.fillRect(x, y, 3, 2); }
+    }
+  }
   function renderSourcePicture(v, node, st, spec) {
     const cv = v.ctl.srcPic;
     if (!cv) return;
-    if (!st || st.state !== 'ready') { cv.hidden = true; v.ctl.srcPicFor = null; return; }
+    v.ctl.srcBox?.classList.toggle('ghost', !st || st.state !== 'ready');
+    if (!st || st.state !== 'ready') { v.ctl.srcPicFor = null; v.ctl.srcPicBase = null; cv.hidden = false; cv.width = 320; cv.height = 116; paintGhostWave(cv); return; }
     const draw = () => {
       const pic = v.ctl.srcPicBase; if (!pic) return;
       const g = cv.getContext('2d'), b = node.params.begin ?? 0, e = node.params.end ?? 1, W = cv.width, H = cv.height, acc = accent();
       g.clearRect(0, 0, W, H); g.drawImage(pic, 0, 0);
+      // attack and decay laid over the file as shade: the darker a stretch, the quieter the sound is there (a hit starting at the left handle). With no decay set the sound holds at full level, as in Strudel; any decay lets it die away over that time. Release is not drawn: it starts when the step ends, which the file does not know.
+      { const secs = v.ctl.srcPicSeconds || 0, P = node.params, on = P.env === 'on', att = on ? Number(P.attack) || 0 : 0, dec = on ? Number(P.decay) || 0 : 0, decSet = dec > 0, spd = Math.abs(Number(P.speed) || 1);
+        if (secs > 0 && (att > 0.002 || decSet)) {
+          const span = Math.max(1, Math.floor((e - b) * W));
+          for (let i = 0; i < span; i += 2) {
+            const t = ((i / span) * (e - b) * secs) / spd;   // seconds of sound since the hit began
+            let gain = att > 0.001 ? Math.min(1, t / att) : 1;
+            if (decSet && t > att) gain = Math.max(0, 1 - (t - att) / Math.max(dec, 0.001));
+            if (gain < 0.995) { g.fillStyle = `rgba(11,15,19,${((1 - gain) * 0.78).toFixed(3)})`; g.fillRect(Math.floor(b * W) + i, 0, 2, H); }
+          }
+        } }
       g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, b * W, H); g.fillRect(e * W, 0, W - e * W, H);   // what does not play is dimmed
       g.fillStyle = acc; g.strokeStyle = acc; g.lineWidth = 2;
       for (const [x, dir] of [[b * W, 1], [e * W, -1]]) { const xx = Math.min(W - 1, Math.max(1, x)); g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, H); g.stroke(); g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx + 9 * dir, 0); g.lineTo(xx, 12); g.closePath(); g.fill(); }
@@ -2004,7 +2130,7 @@ export function createBoard(root, store, hooks) {
     v.ctl.srcPicFor = spec;
     hooks.sourcePicture(spec).then((pic) => {
       if (!pic || v.ctl.srcPicFor !== spec) return;
-      const off = document.createElement('canvas'); paintPicture(off, pic, accent()); v.ctl.srcPicBase = off;
+      const off = document.createElement('canvas'); paintPicture(off, pic, accent()); v.ctl.srcPicBase = off; v.ctl.srcPicSeconds = pic.seconds || 0;
       cv.width = off.width; cv.height = off.height; v.ctl.srcPicDraw();
     });
   }
@@ -2016,6 +2142,7 @@ export function createBoard(root, store, hooks) {
     v.el.classList.toggle('collapsed', isCol(node));
     v.el.classList.toggle('muted', !!node.muted);
     if (node.type === 'samplesource') renderSourceStatus(v, node);
+    if (node.type === 'slice' || node.type === 'chop') renderSlicePicture(v, node);
     v.el.style.minWidth = node.w ? node.w + 'px' : '';   // the saved width is a minimum: more steps still widen the module
     const mb = v.el.querySelector('.n-mute');
     if (mb) mb.classList.toggle('on', !!node.muted);
@@ -2594,6 +2721,7 @@ export function buildPalette(root, hooks, getGraph) {
   let shut = new Set();
   try { shut = new Set(JSON.parse(localStorage.getItem('pb.palShut') || '[]')); } catch { /* private mode */ }
   const search = h('input', { type: 'search', class: 'pal-search', placeholder: 'Search modules', 'aria-label': 'Search the module list' });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } else search.blur(); } });   // Escape clears the search, then leaves the box
   root.append(search);
   for (const [cat, title] of CATEGORIES) {
     // a section heading opens and closes its section (remembered); a search opens every section that has a match
@@ -2611,8 +2739,8 @@ export function buildPalette(root, hooks, getGraph) {
     secs.push(sec);
     // the Write modules are shown in small groups (melody, rhythm, harmony); every other section keeps the module order
     const grouped = PALETTE_GROUPS[cat], order = [];
-    if (grouped) { for (const [label, types] of grouped) { order.push({ label }); for (const t of types) if (MODULES[t]) order.push({ type: t }); } for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat && !grouped.some(([, ts]) => ts.includes(t))) order.push({ type: t }); }
-    else for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat) order.push({ type: t });
+    if (grouped) { for (const [label, types] of grouped) { order.push({ label }); for (const t of types) if (MODULES[t]) order.push({ type: t }); } for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat && !d.hidden && !grouped.some(([, ts]) => ts.includes(t))) order.push({ type: t }); }
+    else for (const [t, d] of Object.entries(MODULES)) if (d.cat === cat && !d.hidden) order.push({ type: t });
     for (const entry of order) {
       if (entry.label) { sec.append(h('div', { class: 'pal-sub' }, entry.label)); continue; }
       // (items remember their section and sub-heading for the search below)

@@ -1,6 +1,7 @@
 // Strudel code -> patch. Reads ordinary Strudel scripts (the same JavaScript Strudel itself runs) and builds modules for
 // what the module list can express. Anything else is reported with its line number and a reason: never silently dropped.
 import { validPack } from './packs.js';
+import { parseSampleSpec } from './samplesource.js';
 import { parse } from 'acorn';
 import { makeNode, normalize, validateShape, wiresInto, singleNoteSource } from './graph.js';
 import { parseMini, Unsupported } from './mini.js';
@@ -23,6 +24,7 @@ const SIGNALS = { sine: 'sine', saw: 'saw', tri: 'tri', square: 'square', rand: 
 const FLAT = { db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#', cb: 'b', fb: 'e' };
 
 // ---------- small helpers on the syntax tree ----------
+let SOURCES = new Map();   // sound name -> the GitHub file spec, from samples({name: ['file.wav']}, 'github:owner/repo'): s("name") then becomes a Source module for that file
 let CONSTS = new Map();   // const name = <number or text> in the code being read: using the name counts as writing the value
 const constOf = (n, depth) => (n && n.type === 'Identifier' && depth < 6 && CONSTS.has(n.name) ? CONSTS.get(n.name) : null);
 const str = (n, depth = 0) => (constOf(n, depth) ? str(constOf(n, depth), depth + 1) : n && n.type === 'Literal' && typeof n.value === 'string' ? n.value : n && n.type === 'TemplateLiteral' && n.expressions.length === 0 ? n.quasis[0].value.cooked : null);
@@ -206,7 +208,7 @@ function splitTop(t) {
 // ---------- the importer ----------
 // sounds: a Set of the plain sound names, or a function (name, bank) => boolean that knows each drum machine's own list
 export function importStrudel(code, { sounds = null } = {}) {
-  CONSTS = new Map();
+  CONSTS = new Map(); SOURCES = new Map();
   const report = { done: [], skipped: [], notes: [], packs: [] };
   if (typeof code !== 'string') return { error: 'There is no code to read.' };
   if (code.length > 300_000) return { error: `This code is too large to read (${Math.round(code.length / 1000)} KB; the limit is 300 KB).` };
@@ -602,7 +604,8 @@ export function importStrudel(code, { sounds = null } = {}) {
     } else if (name === 's' || name === 'sound') {
       const text = override ?? str(root.arguments?.[0]);
       if (text === null) throw new Skip(`${name}() with something other than a plain pattern string`);
-      const sm = add('sample', { name: text }, stmt);
+      const srcSpec = override == null && /^[A-Za-z0-9_-]+$/.test(text.trim()) ? SOURCES.get(text.trim()) : undefined;   // s("thailand") with thailand named in a samples({...}, 'github:...') map: a Source for that file
+      const sm = srcSpec ? add('samplesource', { src: srcSpec }, stmt) : add('sample', { name: text }, stmt);
       S.root = sm; S.sources.push(sm);
     } else if (name === 'stack' || name === 'cat' || name === 'slowcat') {
       const args = root.arguments;
@@ -863,12 +866,12 @@ export function importStrudel(code, { sounds = null } = {}) {
     if (n === 'bank') { const t = str(a[0]); if (t === null) throw new Skip('bank with something other than a name'); const targets = src.filter((s) => s.type === 'sample'), coded = src.filter((s) => s.type === 'codesource'); if (!targets.length && !coded.length) throw new Skip('bank() needs a sample'); targets.forEach((s) => { s.params.bank = t; });
       coded.forEach((s) => { s.params.code = (s.params.code + '.bank(' + JSON.stringify(t) + ')').slice(0, 4000); });   // kept-as-written code takes the bank too, written after the code so it applies the same way
       return; }
-    if (n === 'fit') { src.filter((s) => s.type === 'sample').forEach((s) => { s.params.fit = 'on'; }); return; }
+    if (n === 'fit') { if (src.some((s) => s.type === 'samplesource')) throw new Skip('fit() on a GitHub file Source (only the Sample module has fit)'); src.filter((s) => s.type === 'sample').forEach((s) => { s.params.fit = 'on'; }); return; }
     if (n === 'struct') {
       const root = S.root;
       // a rhythm goes on a single sample (its rhythm input) or on a melody (the Instrument's rhythm input)
       const onNotes = !!(root && S.kind === 'notes' && S.instrument && ['melody', 'notetext', 'randnotes'].includes(root.type));
-      if (!root || (root.type !== 'sample' && !onNotes)) throw new Skip('struct() only on a single sample or a melody');
+      if (!root || (root.type !== 'sample' && root.type !== 'samplesource' && !onNotes)) throw new Skip('struct() only on a single sample or a melody');
       const target = onNotes ? S.instrument : root, port = onNotes ? 'rhythm' : 'in';
       const hitTag = tagged(a[0], 'Hit Pattern');
       // "x*8?0.4" (with an optional .ribbon(n, 1)): what a Random Rhythm module writes
@@ -964,6 +967,22 @@ export function importStrudel(code, { sounds = null } = {}) {
       if (t === null || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(t) || S.kind !== 'notes') throw new Skip('add() of something other than add(note("numbers"))');
       S.pre.push({ type: 'addnotes', params: { pat: t } }); return;
     }
+    if (n === 'slice' || n === 'splice') {
+      // slice([0, 0.12, ..., 0.85], order): the part boundaries a trimmed Source writes (equal parts between its start and end); read back as the Source's start and end plus a plain Slice
+      let bounds = null;
+      if (n === 'slice' && a.length === 2 && a[0].type === 'ArrayExpression' && a[0].elements.length >= 3 && a[0].elements.length <= 33 && a[0].elements.every((x) => x && num(x) !== null)) {
+        const xs = a[0].elements.map((x) => num(x)), k = xs.length - 1, b = xs[0], e = xs[k];
+        if (b >= 0 && e <= 1 && e > b && xs.every((x, i) => Math.abs(x - (b + ((e - b) * i) / k)) <= 2e-5) && src.length && src.every((x) => x.type === 'sample' || x.type === 'samplesource')) bounds = { k, b, e };
+      }
+      const v = bounds ? bounds.k : num(a[0]), raw = a.length === 2 ? str(a[1]) : null, t = raw !== null && raw.length <= 500 && !/["\\\n]/.test(raw) ? raw : null;
+      if (a.length !== 2 || v === null || !Number.isInteger(v) || v < 2 || v > 32) throw new Skip(`${n}() with something other than a whole number of parts from 2 to 32 and an order`);
+      if (t === null || !t.trim() || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(t)) throw new Skip(`${n}() with an order that is not plain numbers in mini-notation`);
+      if (S.kind === 'notes') throw new Skip(`${n}() on notes: it cuts recorded sounds`);
+      for (const k of ['begin', 'end', 'speed', 'unit', 'cut', 'loopAt', 'chop', 'striate', 'hurry', 'segment', 'linger', 'chunk', 'chunkBack', n === 'slice' ? 'splice' : 'slice']) if (S.callNames.has(k) && k !== 'cut') throw new Skip(`${n}() on a line that also sets ${k}(), where the order of the calls matters`);
+      if (S.callNames.has('slice') && S.callNames.has('splice')) throw new Skip('slice() and splice() on one line');
+      if (bounds) src.forEach((x) => { if (bounds.b !== 0) x.params.begin = bounds.b; if (bounds.e !== 1) x.params.end = bounds.e; });
+      S.pre.push({ type: 'slice', params: { n: v, order: t.trim(), mode: n } }); return;
+    }
     if (n === 'chop' || n === 'striate') {
       const v = num(a[0]);
       if (a.length !== 1 || v === null || !Number.isInteger(v) || v < 1 || v > 64) throw new Skip(`${n}() with something other than a whole number from 1 to 64`);
@@ -1047,9 +1066,12 @@ export function importStrudel(code, { sounds = null } = {}) {
     // gain and friends: parameters of the sound maker
     const cutsSample = ['chop', 'striate', 'loopAt', 'slice', 'splice', 'hurry', 'segment', 'linger', 'chunk', 'chunkBack'].some((k) => S.callNames.has(k));   // begin and end next to a call that cuts or re-times the sample: which one comes first changes the sound, so they stay as written
     const synthKey = SYNTH_P[n], sampKey = (n === 'begin' || n === 'end') && (cutsSample || (a[0] && num(a[0]) !== null && !exact(num(a[0])))) ? undefined : SAMP_P[n];
-    if (src.length && (src.some((s) => s.type === 'synth' && synthKey) || src.some((s) => s.type === 'sample' && sampKey))) {
+    if (src.length && (src.some((s) => s.type === 'synth' && synthKey) || src.some((s) => (s.type === 'sample' || s.type === 'samplesource') && sampKey))) {
       const targets = src.filter((s) => (s.type === 'synth' ? SYNTH_P : SAMP_P)[n]);
       targets.forEach((t) => setParam(t, (t.type === 'synth' ? SYNTH_P : SAMP_P)[n], a[0], S.stmt));
+      if (['attack', 'decay', 'release'].includes(SAMP_P[n])) targets.forEach((t) => {   // a sample with an envelope call has its envelope switched on; attack(0) is written as 0.001 (the same sound: the shortest attack Strudel uses) because 0 means "none" here
+        if (t.type === 'sample' || t.type === 'samplesource') { t.params.env = 'on'; if (SAMP_P[n] === 'attack' && t.params.attack === 0) t.params.attack = 0.001; }
+      });
       return;
     }
     if (NO_BROWSER_FX[n]) throw new Skip(`${n}() is ${NO_BROWSER_FX[n]}: Strudel's browser player has no code for it, so Patchboard has no module for it`);
@@ -1156,6 +1178,27 @@ export function importStrudel(code, { sounds = null } = {}) {
       }
       if (cn === 'setcps' || cn === 'setCps') { const v = num(expr.arguments[0]); if (v !== null) { out.bpm = Math.round(v * 60 * 4); out.beats = 4; } else skip(st, 'a tempo that is not a plain number'); continue; }
       if (cn === 'samples') {
+        const mapArg = expr.arguments[0], base = expr.arguments[1] ? str(expr.arguments[1]) : null;
+        if (mapArg && mapArg.type === 'ObjectExpression' && base !== null) {   // samples({thailand: ['Thailand.wav']}, 'github:owner/repo'): each single WAV file becomes a Source module (it asks before downloading); anything else stays ignored and the sound stays silent
+          const bm = /^github:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\/([A-Za-z0-9_.-]+))?\/?$/.exec(base.trim());
+          if (!bm) report.notes.push(`${lineText(st)}: only sample files from github:owner/repo (or github:owner/repo/branch) can become Sources, so this line is ignored`);
+          else {
+            const ref = bm[3] || 'main', made = [], left = [];
+            for (const pr of mapArg.properties) {
+              const key = pr.type === 'Property' && !pr.computed ? (pr.key.type === 'Identifier' ? pr.key.name : pr.key.type === 'Literal' ? String(pr.key.value) : null) : null;
+              const val = pr.type === 'Property' ? pr.value : null;
+              const files = val && val.type === 'ArrayExpression' ? val.elements.map((e) => (e ? str(e) : null)) : val ? [str(val)] : [null];
+              if (key === null || !/^[A-Za-z0-9_-]+$/.test(key)) { left.push(key ?? '?'); continue; }
+              if (files.length !== 1 || files[0] === null) { left.push(key + ' (needs one file name)'); continue; }
+              const ps = parseSampleSpec(`github:${bm[1]}/${bm[2]}@${ref}/${files[0].replace(/^\/+/, '')}`);
+              if (!ps.ok) { left.push(`${key} (${ps.why})`); continue; }
+              SOURCES.set(key, ps.canonical); made.push(key);
+            }
+            if (made.length) report.notes.push(`${lineText(st)}: ${made.join(', ')} ${made.length === 1 ? 'becomes a Source module' : 'become Source modules'} for the GitHub file${made.length === 1 ? '' : 's'} (from ${ref === 'main' ? 'the main branch, which can change' : 'branch ' + ref}). Nothing downloads until you allow it in the module.`);
+            if (left.length) report.notes.push(`${lineText(st)}: not turned into Sources, so these sounds are silent: ${left.join(', ')}`);
+          }
+          continue;
+        }
         const spec = str(expr.arguments[0]);
         if (spec !== null && validPack(spec)) { if (!report.packs.includes(spec.trim())) report.packs.push(spec.trim()); report.notes.push(`${lineText(st)}: a sample pack from GitHub. It downloads only if you say so when importing.`); }
         else report.notes.push(`${lineText(st)}: the app loads its own sound libraries (and GitHub packs written github:user/repo), so this line is ignored`);

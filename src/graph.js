@@ -13,7 +13,10 @@ export const emptyGraph = () => ({ v: 1, nodes: [], wires: [] });
 export const clone = (g) => JSON.parse(JSON.stringify(g));
 
 export function makeNode(type, x, y, params = {}) {
-  return { id: uid('n'), type, x, y, params: { ...defaultParams(type), ...params } };
+  const p = { ...defaultParams(type), ...params };
+  // a Source or Bank Sample made with attack, decay or release values (a lesson, an import, a test) has its envelope on: the values are there to be written
+  if ((type === 'sample' || type === 'samplesource') && !('env' in params) && ['attack', 'decay', 'release'].some((k) => Number(params[k]) > 0)) p.env = 'on';
+  return { id: uid('n'), type, x, y, params: p };
 }
 
 export const nodeById = (g, id) => g.nodes.find((n) => n.id === id);

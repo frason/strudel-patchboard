@@ -73,7 +73,12 @@ export const isSampleName = (s) => typeof s === 'string' && /^pbsrc_[0-9a-f]{64}
 export function specFromUrl(text) {
   const t = String(text || '').trim();
   if (!t) return { ok: false, why: 'paste an address first' };
-  if (t.startsWith('github:')) { const p = parseSampleSpec(t); return p.ok ? { ok: true, spec: p.canonical } : { ok: false, why: p.why }; }
+  if (t.startsWith('github:')) {
+    // github:OWNER/REPO/blob/REF/PATH (what the website's page links look like with the scheme swapped): in a box that wants a file, a pack with a branch called blob or raw makes no sense, so it is read as the file link it is
+    const q = t.slice(7).split('/');
+    if (q.length >= 5 && (q[2] === 'blob' || q[2] === 'raw') && !t.includes('@')) { const p = parseSampleSpec(`github:${q[0]}/${q[1]}@${q[3]}/${q.slice(4).join('/')}`); return p.ok ? { ok: true, spec: p.canonical } : { ok: false, why: p.why }; }
+    const p = parseSampleSpec(t); return p.ok ? { ok: true, spec: p.canonical } : { ok: false, why: p.why };
+  }
   let u;
   try { u = new URL(t); } catch { return { ok: false, why: 'that is not a web address or a github: reference' }; }
   if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return { ok: false, why: 'only plain https addresses are accepted' };

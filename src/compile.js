@@ -84,14 +84,14 @@ export function compile(g) {
   spent = 0; cap = MAX_CHARS;
   try { return compileBoard(g); } catch (e) {
     if (e !== OVER) throw e;
-    return { code: 'setcpm(120/4)\n\n// this board is too large to write: it would produce more code than the safety check accepts', segments: [], lines: [{ from: 0, to: 0, text: '', notes: [] }], issues: [{ msg: `This board would write more than ${MAX_CHARS.toLocaleString('en')} characters of code (cables that fan out repeat modules, and a Take repeats all its notes each time): nothing is written. Plug fewer cables into the same module, or bake the part into one.` }], played: 0, refused: true };
+    return { code: 'setcpm(120/4)\n\n// this board is too large to write: it would produce more code than the safety check accepts', run: 'setcpm(120/4)\n\n// this board is too large to write: it would produce more code than the safety check accepts', segments: [], lines: [{ from: 0, to: 0, text: '', notes: [] }], issues: [{ msg: `This board would write more than ${MAX_CHARS.toLocaleString('en')} characters of code (cables that fan out repeat modules, and a Take repeats all its notes each time): nothing is written. Plug fewer cables into the same module, or bake the part into one.` }], played: 0, refused: true };
   } finally { cap = Infinity; }
 }
 function compileBoard(g) {
   const issues = [];
   // the compiler writes a module once for every path that reaches it: a board whose cables fan out so that this is past the limit is not written at all (a few modules can ask for gigabytes), on every route a board takes in
   const cost = expansionCost(g);
-  if (cost > MAX_EXPANSION) return { code: 'setcpm(120/4)\n\n// this board is too tangled to write: its cables fan out so that modules would be written over and over', segments: [], lines: [{ from: 0, to: 0, text: '', notes: [] }], issues: [{ msg: `The cables fan out so that this board would be written ${cost >= 1e12 ? 'more than a trillion' : cost.toLocaleString('en')} times over (the limit is ${MAX_EXPANSION.toLocaleString('en')}): nothing is written.` }], played: 0, refused: true };
+  if (cost > MAX_EXPANSION) return { code: 'setcpm(120/4)\n\n// this board is too tangled to write: its cables fan out so that modules would be written over and over', run: 'setcpm(120/4)\n\n// this board is too tangled to write: its cables fan out so that modules would be written over and over', segments: [], lines: [{ from: 0, to: 0, text: '', notes: [] }], issues: [{ msg: `The cables fan out so that this board would be written ${cost >= 1e12 ? 'more than a trillion' : cost.toLocaleString('en')} times over (the limit is ${MAX_EXPANSION.toLocaleString('en')}): nothing is written.` }], played: 0, refused: true };
   let acidNode = null;
   const mutedOut = new Set(); // modules that are silent on purpose (muted, or fed only by muted ones): not worth a warning
   const stack = [];
@@ -114,6 +114,23 @@ function compileBoard(g) {
     const syms = chordCycles(cn).filter(Boolean);
     return syms.length && syms.every((sym) => { const c = parseChord(sym); return c && LEGACY_NOTES[c.q] }) ? chordCycles(cn) : null;
   }
+  // A Slice sets its own begin and end for every part, and in Strudel a begin or end already on the sound wins over it ({begin, end, ...sound}), so
+  // s("x").end(0.85).slice(7, "0 1 3 6") ends every part at 0.85. A trimmed Source (or Bank Sample) feeding a Slice therefore does not write its own begin and end:
+  // the Slice writes the trim itself as the part boundaries, slice([0, 0.12, ...], order).
+  // Source names. The code a person sees, copies and opens in strudel.cc must play in Strudel, which has no sound called pbsrc_<hash>: so it names each file the way
+  // Strudel itself does, samples({ thailand: ['Thailand.wav'] }, 'github:owner/repo/ref') and s("thailand"). The hashed name stays what the app runs (`run`).
+  const sourceAlias = new Map();   // canonical spec -> readable name
+  const aliasTaken = new Set();
+  const bankWords = new Set(g.nodes.filter((x) => x.type === 'sample').flatMap((x) => String(x.params.name || '').split(/[^A-Za-z0-9_]+/)).filter(Boolean));
+  const aliasFor = (ps) => {
+    if (sourceAlias.has(ps.canonical)) return sourceAlias.get(ps.canonical);
+    const file = ps.path.split('/').pop(), stem = file.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
+    let base = stem || 'sample'; if (/^[0-9]/.test(base)) base = 'src_' + base;
+    let a = base, i = 2; while (aliasTaken.has(a) || bankWords.has(a)) a = base + '_' + i++;
+    aliasTaken.add(a); sourceAlias.set(ps.canonical, a); return a;
+  };
+  const sliceTrim = new Set();
+  const upstreamSounds = (id) => { const seen = new Set(), out = [], todo = [id]; while (todo.length && seen.size < 300) { const c = todo.pop(); if (seen.has(c)) continue; seen.add(c); for (const w of g.wires) if (w.to.node === c && w.to.port === 'in') { const u = nodeById(g, w.from.node); if (u) { if (u.type === 'sample' || u.type === 'samplesource') out.push(u); else todo.push(u.id); } } } return out; };
   function input(n, portId, depth, inline) {
     const ws = wiresInto(g, n.id, portId);
     if (!ws.length) return null;
@@ -469,7 +486,7 @@ function compileBoard(g) {
         }
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence. Each hit plays whichever sound sits at that point of the cycle.' }), ...trig, S(')', m)]);
         if (p.fit === 'on') calls.push([S('.fit()', { ...m, role: 'knob', key: 'fit', note: 'fit() stretches the sample so it lasts exactly as long as its step: a loop then fills the whole cycle.' })]);
-        calls.push(...paramCalls(n, depth, ['name']));
+        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['name', 'begin', 'end'] : ['name']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'release'])]));   // the envelope is written only when its switch is on, and then only the stages above 0
         return chain(base, calls, depth, inline);
       }
       case 'samplesource': {   // the code holds only the generated sound name, never an address: the address lives in the module, and the player only has the sound once it was allowed and loaded
@@ -479,10 +496,10 @@ function compileBoard(g) {
         if (!ps.ok) { issues.push({ node: n.id, msg: `Sample Source: ${ps.why}.` }); return silent(n, 'a valid GitHub file'); }
         const trig = input(n, 'in', depth, true);
         if (!trig && wiresInto(g, n.id, 'in').length) return silent(n, 'rhythm');
-        const sname = sampleNameSync(spec), calls = [];
-        const base = [S('s(', { ...m, role: 'fn', note: `s("${sname.slice(0, 14)}…") plays the file ${ps.canonical}. The long name is made from the address; the file only plays here once it has been allowed and downloaded in this module.` }), S(q(sname), { ...m, role: 'mini' }), S(')', m)];
+        const sname = sampleNameSync(spec), alias = aliasFor(ps), calls = [];
+        const base = [S('s(', { ...m, role: 'fn', note: `s("${alias}") plays the file ${ps.canonical}, named in the samples({…}) line at the top: in Strudel that line loads it from GitHub, so this code plays on strudel.cc too. Inside Patchboard the file only plays once it has been allowed and downloaded in this module.` }), S(q(alias), { ...m, role: 'mini', run: q(sname) }), S(')', m)];
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence.' }), ...trig, S(')', m)]);
-        calls.push(...paramCalls(n, depth, ['src']));
+        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['src', 'begin', 'end'] : ['src']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'release'])]));
         return chain(base, calls, depth, inline);
       }
       case 'fast': case 'slow': case 'ply': case 'late': case 'clip': case 'degrade': case 'transpose': {
@@ -563,6 +580,24 @@ function compileBoard(g) {
         const calls = [[S(`.sometimesBy(${fmt(p.p)}, ${f.code})`, { ...m, role: 'knob', key: 'p', note: `sometimesBy(${fmt(p.p)}, …) ${f.say} for about ${Math.round(p.p * 100)}% of the events, picked at random, and leaves the others alone.` })]];
         if (p.loop > 0) calls.push([S(`.ribbon(${p.loop}, 1)`, { ...m, role: 'knob', key: 'loop', note: `ribbon(${p.loop}, 1) takes cycle ${p.loop} and repeats it forever, so the choices stop changing.` })]);
         return chain(up, calls, depth, inline);
+      }
+      case 'slice': {
+        const srcs = upstreamSounds(n.id), trimOf = (u) => [Number(u.params.begin) || 0, u.params.end === undefined ? 1 : Number(u.params.end)], trimmed = srcs.filter((u) => { const [b, e] = trimOf(u); return b !== 0 || e !== 1; });
+        trimmed.forEach((u) => sliceTrim.add(u.id));
+        let up; try { up = input(n, 'in', depth, inline); } finally { trimmed.forEach((u) => sliceTrim.delete(u.id)); }
+        if (!up) return silent(n, 'sound');
+        const k = Math.max(2, Math.min(32, Math.round(Number(p.n)) || 4)), ord = String(p.order || '').replace(/[\r\n"\\]+/g, ' ').trim().slice(0, 500);
+        if (!ord || !/^[-\d\s.~<>\[\]!@*\/,]+$/.test(ord)) { issues.push({ node: n.id, msg: `Slice: the order "${ord}" should be numbers and ~ in mini-notation, for example 0 2 1 3. The sound plays uncut until it is.` }); return up; }
+        const fn = p.mode === 'splice' ? 'splice' : 'slice';
+        let first = String(k), cutsNote = '';
+        if (trimmed.length) {
+          const [b, e] = trimOf(trimmed[0]);
+          if (fn === 'slice' && trimmed.every((u) => trimOf(u)[0] === b && trimOf(u)[1] === e)) {   // the parts are laid inside the trim: the boundaries are written out
+            first = '[' + Array.from({ length: k + 1 }, (_, i) => String(Math.round((b + ((e - b) * i) / k) * 1e5) / 1e5)).join(', ') + ']';
+            cutsNote = ` The ${k} parts are laid between the Source's start (${fmt(b)}) and end (${fmt(e)}), so the list holds the ${k + 1} boundaries.`;
+          } else issues.push({ node: n.id, msg: fn === 'splice' ? 'Splice cuts the whole file, so the Source\'s start and end are not used (Strudel\'s splice cannot take part boundaries). Use Slice to cut only the part between the handles.' : 'Two sounds with different start and end points feed this Slice, so their start and end are not used: it cuts each whole file.' });
+        }
+        return chain(up, [[S(`.${fn}(${first}, ${q(ord)})`, { ...m, role: 'knob', key: 'order', note: (fn === 'splice' ? `splice(${first}, "${ord}") cuts the sound into ${k} equal parts and plays the ones the order names, each sped up or slowed down to fill its step. Parts are counted from 0.` : `slice(${first}, "${ord}") cuts the sound into ${k} equal parts and plays the ones the order names, at their own length. Parts are counted from 0.`) + cutsNote })]], depth, inline);
       }
       case 'mask': case 'chop': case 'loopat': case 'when': case 'superimpose': case 'off': case 'jux': case 'echo': case 'iter': case 'addnotes': case 'segment': case 'linger': case 'hurry': case 'chunk': case 'inside': case 'press': case 'palindrome': {
         const up = input(n, 'in', depth, inline);
@@ -852,6 +887,18 @@ function compileBoard(g) {
     if (masterCalls.length) parts.push(NL(0), NL(0), S('all(x => x', { node: o.id, role: 'fn', note: 'all(x => x.effect()) applies an effect to every pattern at once: a global effect.' }), ...masterCalls, S(')', { node: o.id }));
     for (const b of blocks) parts.push(NL(0), NL(0), ...b);
   }
+  if (sourceAlias.size) {   // one samples({...}, 'github:owner/repo/ref') line per repository and ref, at the top; Patchboard does not run these lines (it loads each file itself, after it was allowed)
+    const groups = new Map();
+    for (const [spec, alias] of sourceAlias) { const ps = parseSampleSpec(spec); if (!ps.ok) continue; const key = `${ps.owner}/${ps.repo}/${ps.ref}`; if (!groups.has(key)) groups.set(key, []); groups.get(key).push([alias, ps.path]); }
+    const owner = g.nodes.find((x) => x.type === 'samplesource' && parseSampleSpec(String(x.params.src || '').trim()).ok);
+    const sq = (t) => "'" + t + "'";   // single quotes: Strudel reads a double-quoted string as a mini-notation pattern, which these paths and addresses are not
+    const lines = [...groups].map(([key, files]) => `samples({ ${files.map(([a, f]) => `${a}: [${sq(f)}]`).join(', ')} }, ${sq('github:' + key)})`);
+    const mh = { node: owner ? owner.id : outputs[0]?.id, role: 'fn', run: '', note: "samples({…}, 'github:owner/repo/ref') tells Strudel to load these files from GitHub and call each one by the name before the colon. Patchboard does not run this line itself: it loads each file in its Source module, after you allow it." };
+    const top = [];
+    lines.forEach((t, i) => { if (i) top.push({ nl: 0, runSkip: true }); top.push({ ...S(t, mh) }); });
+    top.push({ nl: 0, runSkip: true }, { nl: 0, runSkip: true });
+    parts.unshift(...top);
+  }
   if (!outputs.length) parts.push(S(EMPTY_NOTE));
   else if (!played) parts.push(NL(0), NL(0), S('// nothing to play yet: wire a sound into Output'));
 
@@ -894,7 +941,7 @@ export function compileTap(g, nodeId) {
   const sharedOrbit = [...new Set(g.nodes.filter((n) => !before.has(n.id) && !n.muted && reachesOut(n.id) && soundOn(n.id) && !(n.type === 'orbit' && orbitDownstream(n.id))).flatMap(orbitsOf).filter((o) => mine.has(o)))].sort((x, y) => x - y);
   const r = compile(copy);
   return {
-    code: r.code, issues: r.issues,
+    code: r.code, run: r.run, issues: r.issues,
     outside: {
       downstream: downstream.map((n) => MODULES[n.type].title),
       master: out.params.mvol !== 1 || out.params.mphaser > 0 || out.params.mtrem > 0 || masterWired,
@@ -996,16 +1043,17 @@ const SAY = {
 };
 
 function flatten(parts, issues, played) {
-  let code = '';
+  let code = '', run = '';   // run is what the app evaluates: the same code with each Source's readable name swapped for its hashed one and the samples({...}) lines left out
   const segments = [];
   const notes = [];
   for (const p of parts) {
     if (p.nl !== undefined) {
       code += '\n' + '  '.repeat(p.nl);
+      if (!p.runSkip) run += '\n' + '  '.repeat(p.nl);
       continue;
     }
     const from = code.length;
-    code += p.t;
+    code += p.t; run += p.run !== undefined ? p.run : p.t;
     if (p.node) segments.push({ from, to: code.length, node: p.node, role: p.role, key: p.key, step: p.step, track: p.track });
     if (p.note) notes.push({ at: from, node: p.node, key: p.key, text: p.note });
   }
@@ -1020,6 +1068,6 @@ function flatten(parts, issues, played) {
     const line = lines.find((l) => n.at >= l.from && n.at <= l.to);
     if (line) line.notes.push(n);
   }
-  return { code, segments, lines, issues, played };
+  return { code, run, segments, lines, issues, played };
 }
 

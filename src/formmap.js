@@ -46,7 +46,7 @@ export async function buildFormMap(graph, { from = 0, cycles = 32, onProgress = 
       if (cancelled()) return res;
       const t0 = performance.now();
       try {
-        const rec = await queryEvents(tap.code, { from: from + c, to: from + Math.min(cycles, c + CHUNK), reuse, admit }), a = activityFromRecord(rec, from + c, Math.min(CHUNK, cycles - c));
+        const rec = await queryEvents(tap.run ?? tap.code, { from: from + c, to: from + Math.min(cycles, c + CHUNK), reuse, admit }), a = activityFromRecord(rec, from + c, Math.min(CHUNK, cycles - c));
         a.counts.forEach((n, i) => { row.counts[c + i] = n; });
         if (a.lo !== null) { row.lo = row.lo === null ? a.lo : Math.min(row.lo, a.lo); row.hi = row.hi === null ? a.hi : Math.max(row.hi, a.hi); }
         if (a.warnings.length) { row.incomplete = true; if (!row.note) row.note = 'the read was cut or left things out, so some counts are lower than the truth'; }   // a capped read is not shown as a full one
