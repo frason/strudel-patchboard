@@ -4,6 +4,7 @@ import './style.css';
 document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 if (import.meta.env.DEV) import('./capture.js');   // developer-only audio capture; stripped from the build
 import { createStore, storage } from './store.js';
+import { startCursors, fakeRoomTransport } from './cursors.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
@@ -874,6 +875,8 @@ const hooks = {
   },
 };
 const board = createBoard(boardEl, store, hooks);
+// Rooms, rehearsal only: with ?fakeroom=Name in the address, other tabs of this browser that did the same show their pointers here (no server, no board is sent)
+{ const fr = new URLSearchParams(location.search).get('fakeroom'); if (fr !== null) { const cur = startCursors({ board, transport: fakeRoomTransport(), name: fr }); if (import.meta.env.DEV) window.__cursors = cur; } }
 if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });

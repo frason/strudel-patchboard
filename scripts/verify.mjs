@@ -2304,6 +2304,21 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       check('attack(0) is read as attack 0.001 (the shortest attack Strudel uses, the same sound; 0 means none in the module) with the envelope on, and release kept', a0n.params.env === 'on' && a0n.params.attack === 0.001 && a0n.params.release === 0.5 && a0.report.skipped.length === 0);
       const rb = importStrudel('$: s("bev").release(0.01)'), rbc = compile(rb.graph).code;
       check('release(0.01) is written back as release(0.01), not dropped', /\.release\(0\.01\)/.test(rbc)); }
+    // Rooms, presence: names are cleaned, positions are validated, the sender is rate limited, colours are handed out in turn, a still pointer fades, a ninth person is refused
+    { const P = await import('../src/presence.js'); let t = 0; const now = () => t;
+      check('Presence: names lose markup and control marks, are cut to 24 characters and never come out empty', P.cleanName('<b>Sam</b>') === 'bSamb' && P.cleanName('  A   B ') === 'A B' && P.cleanName('x'.repeat(60)).length === 24 && P.cleanName('\u0000\u202e') === 'Guest' && P.cleanName(null) === 'Guest');
+      check('Presence: a pointer message must be real numbers near the board; an editing id must be short and plain', P.cleanPresence({ x: 10.04, y: -3 }).x === 10 && P.cleanPresence({ x: NaN, y: 0 }) === null && P.cleanPresence({ x: 1e9, y: 0 }) === null && P.cleanPresence('x') === null && P.cleanPresence({ x: 1, y: 2, editing: '<script>' }).editing === null && P.cleanPresence({ x: 1, y: 2, editing: 'n_12' }).editing === 'n_12');
+      const lim = P.createLimiter({ now }); t = 1000;
+      const a = lim.take({ x: 0, y: 0 }); t = 1010; const b = lim.take({ x: 50, y: 0 }); t = 1100; const c = lim.take({ x: 50.5, y: 0 }); t = 1200; const d = lim.take({ x: 80, y: 0 });
+      check('Presence: the sender sends at most one pointer message every 50 ms and skips moves under 2 units', a === true && b === false && c === true && d === true && lim.take({ x: 80.5, y: 0 }) === false);
+      t = 0; const pe = P.createPeers({ now }); const ids = [];
+      for (let i = 0; i < 9; i++) ids.push(pe.join('p' + i, 'N' + i));
+      check('Presence: eight people are let in, each with a different colour; the ninth is refused', ids.slice(0, 8).every(Boolean) && ids[8] === null && new Set(pe.all().map((x) => x.color)).size === 8);
+      pe.leave('p3'); const again = pe.join('p9', 'Late');
+      check('Presence: a colour freed by someone leaving is the next one given out', again && again.color === ids[3].color);
+      t = 0; const p2 = P.createPeers({ now }); p2.join('a', 'Ann'); p2.move('a', { x: 5, y: 6 });
+      check('Presence: a cursor is drawn at full strength, fades after 5 s of stillness, is gone 1.5 s later, and comes back when it moves', (t = 4999, p2.visible()[0].alpha === 1) && (t = 5750, Math.abs(p2.visible()[0].alpha - 0.5) < 0.01) && (t = 6600, p2.visible().length === 0) && (p2.move('a', { x: 7, y: 8 }), p2.visible()[0].alpha === 1));
+      check('Presence: a move from someone who never joined, or with bad numbers, changes nothing; a person who has not moved has no cursor', p2.move('ghost', { x: 1, y: 1 }) === false && p2.move('a', { x: 'no', y: 1 }) === false && (p2.join('b', 'Bo'), p2.visible().every((v) => v.id !== 'b'))); }
     // Rooms (G2), phase 0: the pure operations a shared board is built from (docs/design-rooms.md). Diff then apply gives the same board, hostile messages are refused, three simulated clients with optimistic replay always end on the server's board, and undo is per person.
     { const R = await import('../src/roomops.js'), { MODULES: MOD } = await import('../src/modules.js'), { flipSource } = await import('../src/sourceswitch.js'), { normalize: norm, clone: cl, makeNode: mk, uid } = await import('../src/graph.js');
       let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296), pick = (a) => a[Math.floor(rnd() * a.length)];
