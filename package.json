@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build && node scripts/build-docs.mjs --out dist",
-    "plan":"node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs",
+    "plan": "node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs",
     "rubric": "node --import ./scripts/stub-loader.mjs scripts/rubric.mjs",
     "test": "node --import ./scripts/stub-loader.mjs scripts/verify.mjs && npm run test:reconcile && npm run test:guard && npm run test:rooms && node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs --check && npm run handoff:check",
     "preview": "vite preview --port 4173",
     "test:import": "node --import ./scripts/stub-loader.mjs scripts/import-test.mjs",
     "test:reconcile": "node --import ./scripts/stub-loader.mjs scripts/reconcile-test.mjs",
     "test:guard": "node --import ./scripts/stub-loader.mjs scripts/guard-sweep.mjs",
+    "test:rooms-live": "node --import ./scripts/stub-loader.mjs scripts/room-live-test.mjs",
+    "rooms:dev": "wrangler dev --config worker/wrangler.toml --port 8787",
+    "rooms:deploy": "wrangler deploy --config worker/wrangler.toml",
     "test:rooms": "node --import ./scripts/stub-loader.mjs scripts/room-server-test.mjs",
     "perf": "node --import ./scripts/stub-loader.mjs scripts/perf.mjs",
     "handoff:list": "node scripts/handoff.mjs list",
@@ -43,7 +46,8 @@
     "@strudel/mini": "1.2.6",
     "@strudel/tonal": "1.2.6",
     "@strudel/transpiler": "1.2.6",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "wrangler": "^4.170.0"
   },
   "license": "AGPL-3.0-or-later"
 }

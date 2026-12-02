@@ -6,6 +6,7 @@
 //   await room.message(conn, text)   a frame from a connection (conn: { send(text), close(reason), meta })
 //   room.closed(conn)                a connection went away
 //   room.due(now) / room.snapshot()  save batching (the free plan limits storage writes): save when due, then room.saved(now)
+//   room.saveAt()                    when the next batched save is due
 //   room.alarmAt() / room.expired(now)   when to delete (24 h after the last person left)
 //   room.setEnabled(false)           the kill switch: everyone is closed with a plain reason
 import { createRoomCore, bytesOf } from '../src/roomops.js';
@@ -36,7 +37,7 @@ export function cleanName(v, fallback = 'Guest') {
 const num = (v, lo, hi) => (Number.isFinite(Number(v)) && v !== null && v !== '' && typeof v !== 'boolean' ? Math.min(hi, Math.max(lo, Number(v))) : null);
 const cleanId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null);
 
-export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, facts = {}, snapshot = null, onSave = () => {} } = {}) {
+export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, facts = {}, snapshot = null, onSave = () => {}, onMeta = () => {} } = {}) {
   const L = { ...ROOM_LIMITS, ...limits };
   let core = createRoomCore(snapshot ? snapshot.graph : graph), enabled = true, deleted = false;
   if (snapshot) core = restoreCore(snapshot);
@@ -72,6 +73,7 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     const same = joined().filter((x) => x.meta.name === cleanName(m.name, '')).length;
     c.meta = { clientId, principal: who.principal, role: who.role, name: cleanName(m.name, `Guest ${joined().length + 1}`) + (same ? ` ${same + 1}` : ''), color };
     lastLeft = null;   // somebody is here: no deletion pending
+    try { onMeta(c); } catch { /* the host could not remember it: a woken room then asks them to say hello again */ }
     out(c, { t: 'welcome', you: clientId, role: who.role === 'viewer' ? 'watch' : 'edit', maker: who.role === 'owner', rev: core.rev, graph: core.graph, people: people(), limits: { frame: L.frame, perSecond: L.perSecond } });
     others(c).forEach((x) => out(x, { t: 'people', people: people() }));
   }
@@ -141,6 +143,7 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     due(t = now()) { return dirty && (t - lastSaved >= L.saveEveryMs || !joined().length); },
     snapshot() { return { graph: core.graph, rev: core.rev, lastLeft, facts }; },
     saved(t = now()) { dirty = false; lastSaved = t; onSave(); },
+    saveAt() { return dirty ? lastSaved + L.saveEveryMs : null; },   // when the next batched save is due, if there is one
     alarmAt() { return lastLeft === null ? null : lastLeft + L.lifeMs; },
     expired(t = now()) { return deleted || (lastLeft !== null && !joined().length && t >= lastLeft + L.lifeMs); },
     get rev() { return core.rev; },

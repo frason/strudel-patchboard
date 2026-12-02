@@ -133,13 +133,15 @@ Cursor position (in board coordinates), selection and "editing module X" are kep
 
 ## 11. What the owner would deploy, and what it costs
 
-1. `worker/` (Worker with the Durable Object class) deployed with `wrangler deploy`; a SQLite-backed Durable Object migration in `wrangler.toml`.
-2. `functions/api/room/[id].js` (and the create route) deployed with the Pages site, with a Durable Object binding to that Worker.
-3. Environment variables: `ROOMS_ENABLED`, the limits.
-4. Whether the owner's Cloudflare plan allows Durable Objects, and what they cost per room-hour and per message at expected use, **is not known to me**: the owner needs to check the plan, and the first deploy should be a small spike (one room, two browsers) with the Cloudflare dashboard open.
-5. The rest of the site does not change; the security headers change only if the spike shows `connect-src 'self'` is not enough.
+Phase 2 is built and tested locally (D78). To try it for real, in this order:
 
-**Free plan (D77, 2026-12-02).** The owner's plan is Workers Free: the cost cap is $0 and a limit means the room stops, not a bill. Saves are batched (every 5 s and when the last person leaves) because storage writes are limited; the Worker refuses new rooms at 90% of the day's allowance (`createBudget`). Phase 1 is built: `worker/roomauth.js`, `worker/roomlogic.js`, `scripts/room-server-test.mjs`.
+1. `npx wrangler login`, then `npm run rooms:deploy`: deploys the Worker `strudel-patchboard-rooms` and creates the SQLite-backed `Room` and `Registry` objects. It gives an address ending in `workers.dev`; nothing on the site changes yet.
+2. In the Cloudflare dashboard, Pages project `strudel-patchboard` > Settings > Bindings (Functions): add a **Service binding** named `ROOMS` pointing at `strudel-patchboard-rooms`, for Production.
+3. `npm run build`, then the usual `npx wrangler pages deploy dist --project-name strudel-patchboard --branch main`. The deploy now also uploads `functions/`; static files and `_headers` work as before (headers are not added to the API's own answers).
+4. Watch the Workers and Durable Objects usage pages while two browsers use one room (the spike). The kill switch is the variable `ROOMS_ENABLED` = `0` on the Worker (dashboard, or edit `worker/wrangler.toml` and redeploy).
+5. The security headers change only if a browser blocks the same-origin socket: measured fine in Chrome-engine; Safari and Firefox are to be tried in the spike.
+
+The plan is Workers Free (D77): the cost is $0 and a limit stops rooms for the day. No per-address limit on making rooms exists (that needs a custom domain); the daily allowance at 90% is the brake.
 
 ## 12. Build plan, and the tests that come first
 

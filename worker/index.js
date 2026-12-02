@@ -1,0 +1,126 @@
+// Rooms (G2), phase 2: the Cloudflare wiring around worker/roomlogic.js. This file is only glue (sockets, storage, the alarm); every rule lives in roomlogic.js and roomauth.js,
+// which are tested in plain Node (npm run test:rooms). Deployed as its own Worker (worker/wrangler.toml); the site reaches it through a Pages Function and a service binding.
+// Routes:  POST /api/room                    make a room from the maker's board -> { id, links: { edit, watch, maker } } (the links are shown once)
+//          GET  /api/room/<id>  (WebSocket)  join
+import { DurableObject } from 'cloudflare:workers';
+import { createRoom, createBudget } from './roomlogic.js';
+import { authorize, rotate, newRoomSecrets } from './roomauth.js';
+import { LIMITS } from '../src/validate.js';
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const ID = /^[0-9a-f]{32}$/;
+const off = (env) => String(env.ROOMS_ENABLED ?? '1') === '0';
+// a browser always sends Origin on a WebSocket; one from another site is refused (a page on another site must not open a socket with someone's link)
+const sameSite = (request) => { const o = request.headers.get('origin'); if (!o) return true; try { return new URL(o).host === new URL(request.url).host; } catch { return false; } };
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);   // ['api', 'room', id?]
+    if (parts[0] !== 'api' || parts[1] !== 'room' || parts.length > 3) return json({ error: 'not found' }, 404);
+    if (off(env)) return json({ error: 'rooms are switched off for now' }, 503);
+    if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
+    if (parts.length === 2) {
+      if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+      const len = Number(request.headers.get('content-length') || 0);
+      if (len > LIMITS.bytes + 4096) return json({ error: 'that board is too large to share' }, 413);
+      const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
+      const can = await (await reg.fetch('https://registry/can')).json();
+      if (!can.ok) return json({ error: "today's room allowance is used up: try again tomorrow (UTC)" }, 429);
+      let body; try { body = JSON.parse(await request.text()); } catch { return json({ error: 'bad request' }, 400); }
+      if (!body || typeof body.graph !== 'object') return json({ error: 'the board is missing' }, 400);
+      const secrets = await newRoomSecrets();
+      const stub = env.ROOM.get(env.ROOM.idFromName(secrets.id));
+      const r = await stub.fetch('https://room/init', { method: 'POST', body: JSON.stringify({ graph: body.graph, facts: secrets.facts }) });
+      if (!r.ok) return json({ error: (await r.json().catch(() => ({}))).error || 'the room could not be made' }, 400);
+      await reg.fetch('https://registry/made', { method: 'POST' });
+      return json({ id: secrets.id, links: secrets.links }, 201);
+    }
+    const id = parts[2];
+    if (!ID.test(id)) return json({ error: 'not found' }, 404);
+    if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'a WebSocket is needed' }, 426);
+    return env.ROOM.get(env.ROOM.idFromName(id)).fetch(new Request('https://room/ws', request));
+  },
+};
+
+// ---- one room ----
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.conns = new WeakMap(); this.msgs = 0; this.reported = Date.now();
+    this.ready = ctx.blockConcurrencyWhile(async () => { const snap = await ctx.storage.get('snap'); if (snap) this.boot(snap); });
+  }
+  boot(snap) {
+    this.room = createRoom({ snapshot: snap, auth: { authorize, rotate }, facts: snap.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* it will say hello again */ } } });
+    for (const ws of this.ctx.getWebSockets()) this.room.open(this.wrap(ws));   // a room woken from sleep: its people are still connected
+  }
+  wrap(ws) {
+    let c = this.conns.get(ws);
+    if (!c) { c = { ws, meta: (() => { try { return ws.deserializeAttachment() || undefined; } catch { return undefined; } })(), send: (t) => ws.send(t), close: (why) => { try { ws.close(1000, String(why).slice(0, 120)); } catch { /* already closed */ } } }; this.conns.set(ws, c); }
+    return c;
+  }
+  async fetch(request) {
+    await this.ready;
+    const path = new URL(request.url).pathname;
+    if (path === '/init') {
+      if (this.room) return json({ error: 'exists' }, 409);
+      let body; try { body = await request.json(); this.room = createRoom({ graph: body.graph, auth: { authorize, rotate }, facts: body.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* ignore */ } } }); }
+      catch (e) { this.room = null; return json({ error: 'the board is not valid: ' + String((e && e.message) || e).slice(0, 120) }, 400); }
+      await this.save(); return json({ ok: true });
+    }
+    if (path === '/ws') {
+      if (!this.room) return json({ error: 'not found' }, 404);
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1]);
+      this.room.open(this.wrap(pair[1]));
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    return json({ error: 'not found' }, 404);
+  }
+  async webSocketMessage(ws, msg) {
+    await this.ready; if (!this.room) return;
+    this.msgs++; this.room.setEnabled(!off(this.env));
+    await this.room.message(this.wrap(ws), typeof msg === 'string' ? msg : '\u0000binary');
+    await this.after();
+  }
+  async webSocketClose(ws) {
+    await this.ready; if (!this.room) return;
+    this.room.closed(this.wrap(ws)); try { ws.close(); } catch { /* closed */ }
+    await this.after();
+  }
+  async webSocketError(ws) { await this.webSocketClose(ws); }
+  async alarm() {
+    await this.ready; if (!this.room) return;
+    this.room.sweep();
+    if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.ctx.storage.deleteAll(); this.room = null; return; }
+    await this.after();
+  }
+  async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); await this.report(); }
+  // the day's counters live in one object (each room cannot see the others); told in batches, with the saves
+  async report() {
+    const now = Date.now(), seconds = this.room.count ? (now - this.reported) / 1000 : 0, messages = this.msgs; this.msgs = 0; this.reported = now;
+    if (!messages && !seconds) return;
+    try { await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds }) }); } catch { /* the count is a guide, not a gate */ }
+  }
+  async after() {
+    if (this.room.isDeleted) { await this.ctx.storage.deleteAll(); this.room = null; return; }
+    if (this.room.due()) await this.save();
+    const at = [this.room.saveAt(), this.room.alarmAt()].filter((t) => t !== null);
+    const next = at.length ? Math.min(...at) : null, cur = await this.ctx.storage.getAlarm();
+    if (next !== null && cur !== next) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 50));
+    else if (next === null && cur !== null) await this.ctx.storage.deleteAlarm();
+  }
+}
+
+// ---- the day's allowance (one object, named "day") ----
+export class Registry extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); this.ready = ctx.blockConcurrencyWhile(async () => { this.budget = createBudget(await ctx.storage.get('budget') || {}); }); }
+  async fetch(request) {
+    await this.ready; const path = new URL(request.url).pathname;
+    if (path === '/can') return json({ ok: this.budget.canMakeRoom(), used: this.budget.used() });
+    if (path === '/made') { this.budget.request(3); }
+    else if (path === '/usage') { const b = await request.json().catch(() => ({})); this.budget.message(Math.max(0, Number(b.messages) || 0)); this.budget.active(Math.max(0, Number(b.seconds) || 0)); }
+    else return json({ error: 'not found' }, 404);
+    await this.ctx.storage.put('budget', this.budget.state());
+    return json({ ok: true, used: this.budget.used() });
+  }
+}

@@ -1,0 +1,19 @@
+# The rooms Worker (docs/design-rooms.md, D77). Run locally: npm run rooms:dev. Deploy by the owner: npm run rooms:deploy (needs wrangler login).
+name = "strudel-patchboard-rooms"
+main = "index.js"
+compatibility_date = "2025-10-01"
+
+[vars]
+ROOMS_ENABLED = "1"          # "0" is the kill switch: every connection is closed and no room is made
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Registry"]   # SQLite-backed objects are the only kind the free plan allows
