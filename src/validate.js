@@ -96,7 +96,7 @@ export function cleanParams(type, raw) {
   }
   if (def.data?.mixer) {
     const st = Array.isArray(src.strips) ? src.strips.slice(0, 6) : [];
-    out.strips = Array.from({ length: 6 }, (_, i) => { const s = st[i] || {}; return { vol: num(s.vol, 0, 2, 1), pan: num(s.pan, 0, 1, 0.5), mute: s.mute === true, solo: s.solo === true }; });
+    out.strips = Array.from({ length: 6 }, (_, i) => { const s = st[i] || {}; return { vol: num(s.vol, 0, 2, 1), pan: num(s.pan, 0, 1, 0.5), mute: s.mute === true, solo: s.solo === true, label: typeof s.label === 'string' ? s.label.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20) : '' }; });
   }
   if (def.data?.notefilter) { const pc = Array.isArray(src.pcs) ? src.pcs : []; out.pcs = Array.from({ length: 12 }, (_, i) => pc[i] === true); }
   if (def.data?.take) {   // a recording: notes with start and length in beats, kept to sensible sizes

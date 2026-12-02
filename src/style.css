@@ -593,9 +593,19 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; h
 @media (pointer: coarse) { .fx-track { height: 30px; } .fx-toggle { min-height: 48px; } }
 /* Mixer */
 .mixer { display: flex; gap: 4px; margin-bottom: 6px; }
+.mx-rail { flex: none; width: 45px; display: flex; flex-direction: column; justify-content: space-around; margin-left: -21px; z-index: 3; }   /* the jack's centre is on the module's edge, like every other input */
+.mx-rail-row { display: flex; align-items: center; gap: 5px; }
+.mx-num { font: 700 11px var(--mono); color: hsl(var(--hue) 70% 72%); }
+.mx-pump { width: 92%; height: 18px; background: #0b0f13; border-radius: 3px; }
 .mx-strip { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; background: #151c24; border: 1px solid #27313b; border-top: 3px solid hsl(var(--hue) 70% 62%); border-radius: 6px; padding: 3px 2px 4px; }
 .mx-strip.silenced { opacity: .45; }
-.mx-label { font-size: 9px; color: hsl(var(--hue) 70% 72%); }
+.mx-label { width: 92%; box-sizing: border-box; min-width: 0; font: 600 10px/14px var(--mono); text-align: center; color: hsl(var(--hue) 70% 72%); background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 0 2px; }
+.mx-label::placeholder { color: hsl(var(--hue) 70% 72%); opacity: .8; }
+.mx-label:hover { border-color: #27313b; }
+.mx-label:focus { outline: none; border-color: hsl(var(--hue) 70% 62%); background: #0b0f13; }
+.mx-main { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.mx-meter { position: absolute; inset: auto 0 0 0; height: 0; background: hsl(var(--hue) 80% 70%); opacity: .85; pointer-events: none; }
+.mx-gr { position: absolute; inset: 0 0 auto 0; height: 0; background: repeating-linear-gradient(135deg, #f3c9a0aa 0 3px, #f3c9a033 3px 6px); border-bottom: 2px solid #f3c9a0; pointer-events: none; }
 .mx-fader { position: relative; width: 22px; height: 96px; background: #0b0f13; border-radius: 4px; cursor: ns-resize; touch-action: none; overflow: hidden; }
 .mx-fill { position: absolute; inset: auto 0 0 0; background: hsl(var(--hue) 55% 45%); }
 .mx-unity { position: absolute; left: 0; right: 0; bottom: 66.6%; height: 1px; background: #fff8; pointer-events: none; }

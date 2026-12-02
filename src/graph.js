@@ -276,3 +276,22 @@ export function expansionCost(graph) {
   const cost = (id) => { if (memo.has(id)) return memo.get(id); if (visiting.has(id)) return 1; visiting.add(id); let c = 1; for (const f of into.get(id) || []) { c += cost(f); if (c > 1e12) { c = 1e12; break; } } visiting.delete(id); memo.set(id, c); return c; };
   const outs = graph.nodes.filter((n) => n.type === 'output'); return outs.reduce((m, o) => m + cost(o.id), 0);
 }
+
+// the Mixer strips a Duck dips: the ones that carry its output (downstream), and every strip of a Mixer whose sound goes into its "ducked" input (upstream)
+export function duckStrips(g, duck) {
+  const out = [], seen = new Set([duck.id]), queue = [duck.id];
+  while (queue.length) for (const w of wiresFrom(g, queue.shift())) {
+    if (w.to.port.startsWith('p:')) continue;
+    const to = nodeById(g, w.to.node);
+    if (to?.type === 'mixer') out.push([to.id, w.to.port]);
+    if (to && !seen.has(to.id)) { seen.add(to.id); queue.push(to.id); }
+  }
+  const up = new Set(), uq = g.wires.filter((w) => w.to.node === duck.id && w.to.port === 'lead').map((w) => w.from.node);
+  while (uq.length) {
+    const id = uq.shift(); if (up.has(id)) continue; up.add(id);
+    const n = nodeById(g, id);
+    if (n?.type === 'mixer') { for (const w of g.wires) if (w.to.node === id && /^in\d+$/.test(w.to.port)) out.push([id, w.to.port]); continue; }
+    for (const w of g.wires) if (w.to.node === id && !w.to.port.startsWith('p:')) uq.push(w.from.node);
+  }
+  return out;
+}

@@ -1618,6 +1618,22 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   g.nodes.find((n) => n.type === 'output').params.mvol = 0.85;
   const code = compile(g).code, p = await evaluate(code, false), pg = Object.fromEntries(p.queryArc(0, 1).map((h) => [h.value.s, h.value.postgain]));
   check('Mixer: a strip at 0.3 under a master volume of 0.85 plays at 0.255 (the master multiplies)', Math.abs(pg.bd - 0.255) < 1e-9 && Math.abs(pg.hh - 0.85) < 1e-9);
+  {
+    const { checkBoard: cbm } = await import('../src/share.js');
+    const { emptyGraph: eg } = await import('../src/graph.js'), g = eg(), m = makeNode('mixer', 0, 0); m.params.n = 3; m.params.strips = [{ vol: 1, pan: 0.5, mute: false, solo: false, label: '  Kick\u0007 ' + 'x'.repeat(40) }, { vol: 1, pan: 0.5, mute: false, solo: false, label: 42 }, { vol: 1, pan: 0.5, mute: false, solo: false }]; g.nodes.push(m);
+    const r = cbm(g), st = r.graph ? r.graph.nodes.find((n) => n.type === 'mixer').params.strips : [];
+    check('Mixer: input names are kept (trimmed, no control characters, at most 20 characters); a non-text name or none is empty', st[0]?.label === ('Kick ' + 'x'.repeat(40)).slice(0, 20) && st[1]?.label === '' && st[2]?.label === '', JSON.stringify(st.map((x) => x.label)));
+    const w = compile(g).code || '';
+    check('Mixer: a name changes nothing in the code', !/Kick/.test(w), w.slice(0, 80));
+  }
+  {
+    const { emptyGraph: eg2, duckStrips } = await import('../src/graph.js'), g = eg2(), k = makeNode('sample', 0, 0), b = makeNode('synth', 0, 0), d = makeNode('duck', 0, 0), m1 = makeNode('mixer', 0, 0), m2 = makeNode('mixer', 0, 0), o = makeNode('output', 0, 0);
+    g.nodes.push(k, b, d, m1, m2, o);
+    const wr = (a, an, c, cn) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: an }, to: { node: c.id, port: cn } });
+    wr(k, 'out', d, 'kick'); wr(b, 'out', m2, 'in2'); wr(m2, 'out', d, 'lead'); wr(d, 'out', m1, 'in3'); wr(m1, 'out', o, 'in');
+    const r = duckStrips(g, d).map(([id, port]) => (id === m1.id ? 'M1' : id === m2.id ? 'M2' : '?') + ':' + port).sort().join();
+    check('Mixer: a Duck dips the strip that carries its output and the wired strips of a Mixer feeding its "ducked" input', r === 'M1:in3,M2:in2', r);
+  }
   const { guardCode } = await import('../src/guard.js');
   check('Mixer: the code with mul(postgain(..)) passes the safety guard', !guardCode(code));
   const back = importStrudel(code).graph;

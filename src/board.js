@@ -1268,10 +1268,11 @@ export function createBoard(root, store, hooks) {
       return q;
     };
     const ins = portsOf(node).filter((p) => p.dir === 'in' && !p.param);
-    const inHeader = ins.length <= 1; // one input and one output sit in the title bar; modules with several inputs keep a rail
+    const mixerOpen = node.type === 'mixer' && !isCol(node);   // an open Mixer has its input jacks in its strips, so it has no rail of its own
+    const inHeader = ins.length <= 1 || mixerOpen; // one input and one output sit in the title bar; modules with several inputs keep a rail
     const headKids = [h('span', { class: 'n-title' }, def.title), muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
     if (inHeader) {
-      if (ins[0]) { const j = makeJack(ins[0]); j.classList.add('hj-l'); const q = makeQ(ins[0]); q.classList.add('hq'); headKids.unshift(j, q); }
+      if (ins[0] && !mixerOpen) { const j = makeJack(ins[0]); j.classList.add('hj-l'); const q = makeQ(ins[0]); q.classList.add('hq'); headKids.unshift(j, q); }
       if (def.out) { const j = makeJack('out'); j.classList.add('hj-r'); headKids.push(j); }
     }
     const head = h('div', { class: 'n-head' }, headKids);
@@ -1443,7 +1444,7 @@ export function createBoard(root, store, hooks) {
     if (def.preview && !isCol(node)) { ctl.preview = h('canvas', { class: 'previewcanvas', width: 240, height: 72 }); body.prepend(ctl.preview); }
     if (def.canvas && !isCol(node)) { ctl.canvas = h('canvas', { class: 'viewcanvas', width: 260, height: 110 }); body.prepend(ctl.canvas); }
     if (def.data?.arrange && !isCol(node)) body.prepend(buildArrange(node, ctl));
-    if (def.data?.mixer && !isCol(node)) body.prepend(buildMixer(node, ctl, { store, hooks, h }));
+    if (def.data?.mixer && !isCol(node)) body.prepend(buildMixer(node, ctl, { store, hooks, h, jackFor: (i) => (ins[i] ? makeJack(ins[i]) : null) }));
     if (def.data?.fxrack && !isCol(node)) body.prepend(buildFxRack(node, ctl, { store, hooks, h }));
     if (def.data?.envelope && !isCol(node)) { ctl.envEl = buildEnvelope(node, ctl, def); body.prepend(ctl.envEl); }
     if (def.data?.fmdiagram && !isCol(node)) body.prepend(buildFmDiagram(node, ctl, { store, hooks, h, relayout: () => setTimeout(drawCables, 0) }));
@@ -2674,6 +2675,9 @@ export function createBoard(root, store, hooks) {
       clearTimeout(v.liveT);
       v.liveT = setTimeout(() => v.el.classList.remove('live'), ms);
     },
+    // a Mixer's strip moves with the sound (a hit) and shows a Duck's dip
+    mixerHit(id, port, level, ms) { const m = /^in(\d+)$/.exec(port); if (m) views.get(id)?.ctl.mixer?.hit(Number(m[1]) - 1, level, ms); },
+    mixerDuck(id, port, depth, attack) { const m = /^in(\d+)$/.exec(port); if (m) views.get(id)?.ctl.mixer?.duck(Number(m[1]) - 1, depth, attack); },
     // light up the part of a Sample's pattern text (characters from..to) that is sounding now
     flashText(id, from, to, ms = 200) { views.get(id)?.ctl.hlText?.flash(from, to, ms); },
     flashStep(id, step, ms = 160, track) {

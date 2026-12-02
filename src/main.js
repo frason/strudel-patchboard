@@ -47,7 +47,7 @@ import { cleanParams } from './validate.js';
 import { flipSource } from './sourceswitch.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
 import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
-import { effectiveKey, makeNode, nodeById, wiresFrom, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
+import { effectiveKey, makeNode, nodeById, wiresFrom, duckStrips, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
 
 // Link to this app's source code (the AGPL asks public copies to offer it). Fill in once the repository exists.
 const SOURCE_URL = 'https://github.com/frason/strudel-patchboard';
@@ -1018,7 +1018,7 @@ function segmentsAt(loc) {
   for (const s of evaluated.segments) if (loc.start >= (s.rfrom ?? s.from) && loc.end <= (s.rto ?? s.to)) hit.push(s);   // event positions come from the code that ran, which differs from the text shown when a Source has a readable name
   return hit;
 }
-engine.onHap(({ locations, delayMs, durMs }) => {
+engine.onHap(({ locations, delayMs, durMs, value }) => {
   if (getPrefs().animations === false) return;
   const nodes = new Set(), steps = [], ranges = [], textHits = [];
   for (const loc of locations) {
@@ -1049,6 +1049,12 @@ engine.onHap(({ locations, delayMs, durMs }) => {
     steps.forEach(([n, s, tr]) => board.flashStep(n, s, Math.min(Math.max(durMs, 120), 600), tr));
     if (ranges.length && !panel.diverged) panel.flash(ranges, Math.min(Math.max(durMs, 140), 700));
     textHits.forEach(([nid, a, b]) => board.flashText(nid, a, b, Math.min(Math.max(durMs, 120), 600)));
+    const lvl = Math.min(1, (Number.isFinite(Number(value?.velocity)) ? Number(value.velocity) : 1) * (Number.isFinite(Number(value?.gain)) ? Number(value.gain) : 1));
+    for (const [w] of edges) {
+      const to = nodeById(g, w.to.node);
+      if (to?.type === 'mixer') board.mixerHit(to.id, w.to.port, lvl, durMs);
+      else if (to?.type === 'duck' && w.to.port === 'kick') duckStrips(g, to).forEach(([m, port]) => board.mixerDuck(m, port, Number(to.params.depth) || 0, Number(to.params.attack) || 0.16));
+    }
     for (const [w, d] of edges) {
       board.pulse(w.id, d * 170, 200);
       setTimeout(() => board.flashNode(w.to.node, 160), d * 170 + 200);
