@@ -1634,6 +1634,15 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
     const r = duckStrips(g, d).map(([id, port]) => (id === m1.id ? 'M1' : id === m2.id ? 'M2' : '?') + ':' + port).sort().join();
     check('Mixer: a Duck dips the strip that carries its output and the wired strips of a Mixer feeding its "ducked" input', r === 'M1:in3,M2:in2', r);
   }
+  {
+    // 0020 F1: a played event lights only the strip whose branch wrote it. One source feeding Fast(4) -> in1 and Slow(2) -> in2 is written out twice; each stretch of code carries its own strip tag.
+    const { emptyGraph: eg3 } = await import('../src/graph.js'), g = eg3(), src = makeNode('melody', 0, 0), f = makeNode('fast', 0, 0), sl = makeNode('slow', 0, 0), sy = makeNode('synth', 0, 0), m = makeNode('mixer', 0, 0), o = makeNode('output', 0, 0);
+    m.params.n = 3; g.nodes.push(src, f, sl, sy, m, o);
+    const wr = (a, an, c, cn) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: an }, to: { node: c.id, port: cn } });
+    wr(src, 'out', sy, 'in'); wr(sy, 'out', f, 'in'); wr(sy, 'out', sl, 'in'); wr(f, 'out', m, 'in1'); wr(sl, 'out', m, 'in2'); wr(m, 'out', o, 'in');
+    const c = compile(g), tags = (id) => c.segments.filter((x) => x.node === id).map((x) => (x.mix || []).join('+'));
+    check('Mixer: each branch of a shared source carries the tag of its own strip', tags(src.id).length >= 2 && tags(src.id).includes(m.id + ':in1') && tags(src.id).includes(m.id + ':in2') && !tags(src.id).some((t) => t.includes('in1') && t.includes('in2')), JSON.stringify(tags(src.id)));
+  }
   const { guardCode } = await import('../src/guard.js');
   check('Mixer: the code with mul(postgain(..)) passes the safety guard', !guardCode(code));
   const back = importStrudel(code).graph;

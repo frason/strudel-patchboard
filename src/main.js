@@ -1020,10 +1020,11 @@ function segmentsAt(loc) {
 }
 engine.onHap(({ locations, delayMs, durMs, value }) => {
   if (getPrefs().animations === false) return;
-  const nodes = new Set(), steps = [], ranges = [], textHits = [];
+  const nodes = new Set(), steps = [], ranges = [], textHits = [], mixTags = new Set(), trigTags = new Set();
   for (const loc of locations) {
     for (const s of segmentsAt(loc)) {
       nodes.add(s.node);
+      s.mix?.forEach((t) => mixTags.add(t)); s.trig?.forEach((t) => trigTags.add(t));
       const rf = s.rfrom ?? s.from;
       if (s.role === 'mini' && s.key === undefined && store.graph.nodes.find((x) => x.id === s.node)?.type === 'sample') textHits.push([s.node, loc.start - rf - 1, loc.end - rf - 1]);
       if (s.step !== undefined) steps.push([s.node, s.step, s.track]);
@@ -1050,10 +1051,12 @@ engine.onHap(({ locations, delayMs, durMs, value }) => {
     if (ranges.length && !panel.diverged) panel.flash(ranges, Math.min(Math.max(durMs, 140), 700));
     textHits.forEach(([nid, a, b]) => board.flashText(nid, a, b, Math.min(Math.max(durMs, 120), 600)));
     const lvl = Math.min(1, (Number.isFinite(Number(value?.velocity)) ? Number(value.velocity) : 1) * (Number.isFinite(Number(value?.gain)) ? Number(value.gain) : 1));
-    for (const [w] of edges) {
-      const to = nodeById(g, w.to.node);
-      if (to?.type === 'mixer') board.mixerHit(to.id, w.to.port, lvl, durMs);
-      else if (to?.type === 'duck' && w.to.port === 'kick') duckStrips(g, to).forEach(([m, port]) => board.mixerDuck(m, port, Number(to.params.depth) || 0, Number(to.params.attack) || 0.16));
+    // strips and Duck dips come from the code that played this very event (each stretch of code knows which strip it feeds), not from every cable out of the source
+    for (const t of mixTags) { const [mid, port] = t.split(':'); if (nodeById(g, mid)?.type === 'mixer') board.mixerHit(mid, port, lvl, durMs); }
+    const num = (v, d) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+    for (const id of trigTags) {
+      const duck = nodeById(g, id); if (duck?.type !== 'duck') continue;
+      duckStrips(g, duck).forEach(([m, port]) => board.mixerDuck(m, port, num(value?.duckdepth, num(duck.params.depth, 0)), num(value?.duckattack, num(duck.params.attack, 0.16))));   // the depth and attack the event really carried (a wired Slider changes them)
     }
     for (const [w, d] of edges) {
       board.pulse(w.id, d * 170, 200);

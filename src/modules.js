@@ -528,7 +528,7 @@ export const MODULES = {
   },
   mixer: {
     title: 'Mixer', cat: 'combine', out: 'through', data: { mixer: true },
-    inputs: 'multi', blurb: 'Plays several parts at the same time, like Stack, with a fader, pan, mute and solo for each. Volume scales the part after its effects (postgain), so it keeps its own balance.',
+    inputs: 'multi', blurb: 'Plays several parts at the same time, like Stack, with a fader, pan, mute and solo for each. Volume scales the part after its effects (postgain), so it keeps its own balance. The moving bars show when each input plays and how hard (drawn from the played notes, before the fader), not a measured level.',
     params: [{ key: 'n', label: 'inputs', kind: 'select', def: 3, options: [2, 3, 4, 5, 6], num: true }],
   },
   cat: {

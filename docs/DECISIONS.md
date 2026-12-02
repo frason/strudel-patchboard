@@ -467,3 +467,7 @@ The owner asked for the empty top of the Mixer to go, the input jacks to sit lef
 
 **D75 addendum 2 (2026-12-01).** The "ducked by Duck" tag was removed at the owner's request (it could only ever say Duck). The jack column is wider, with each jack's input number beside it in the strip's colour. The dip band and the pump trace stay.
 
+## D76 (2026-12-02) — Mixer activity follows the branch that played (handoff 0020)
+- **Context.** Codex found the moving bars lit every strip downstream of a source, used the Duck's knob instead of the event's depth, kept moving after mute, counted solo on unwired strips, and a late audio wake looked like playing.
+- **Decision.** Each stretch of written code carries the strip it feeds (`mix`) and the Duck trigger it belongs to (`trig`), so an event lights only its own strip. The Duck dip reads `duckdepth`/`duckattack` from the event. A strip that goes silent clears its bar, dip and trace; solo counts only wired strips, as the compiler does. `engine.wake()` reports whether the sound runs; a failed wake leaves Play stopped with a warning. The Mixer help says the bars are an activity picture before the fader, not a level meter.
+- **Consequences.** The code text is unchanged (tags are metadata on segments). Still unverified: real Safari after sleep, `warm()`/preview with `interrupted`, queued visual timers across a rewire. Source: handoff 0020.

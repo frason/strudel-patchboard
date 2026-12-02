@@ -618,7 +618,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; h
 .mx-btn.mute.on { background: #7a2f2f; color: #fff; border-color: #a44; }
 .mx-btn.solo.on { background: #8a6d12; color: #fff; border-color: #cb3; }
 .mx-fader:focus-visible, .mx-pan:focus-visible, .mx-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-@media (pointer: coarse) { .mx-fader { width: 30px; height: 110px; } .mx-pan { height: 22px; } .mx-btn { width: 28px; height: 28px; } }
+@media (pointer: coarse) { .mx-fader { width: 30px; height: 110px; } .mx-pan { height: 22px; } .mx-btns { gap: 2px; } .mx-btn { width: 24px; height: 28px; } }   /* six strips are 58 px wide on a phone: two buttons and the gap must fit inside the padding */
 
 .over { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: #8a3b12; color: #ffd9b8; font-size: 11px; }
 .over[hidden] { display: none; }

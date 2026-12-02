@@ -11,6 +11,8 @@ const FM_WAVES = new Set(['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 
 
 let spent = 0, cap = Infinity;   // characters written so far in this compile, and the most the guard would accept: writing stops there instead of building megabytes the guard then refuses
 const OVER = new Error('the board would write more code than the guard accepts');
+// which Mixer strip (or Duck trigger) a stretch of code feeds, so a played event lights only the strip whose branch made it. Copies the parts: they may be shared between branches.
+const tagParts = (parts, key, val) => parts.map((q) => (q.nl !== undefined ? q : { ...q, [key]: [...(q[key] || []), val] }));
 const S = (t, meta = {}) => { spent += String(t).length; if (spent > cap) throw OVER; return { t, ...meta }; };
 const NL = (d) => { spent += 1 + 2 * d; if (spent > cap) throw OVER; return { nl: d }; };   // a new line and its indentation count too: the guard measures the whole code
 
@@ -489,7 +491,7 @@ function compileBoard(g, reserved) {
         ];
         const leadCall = [[S(`.orbit(${orbit})`, { ...m, role: 'knob', key: 'orbit', note: `orbit(${orbit}) puts this sound on mix bus ${orbit}, the one the triggers duck.` })]];
         // the ducked sounds come first: an orbit only exists once something has played on it, and a trigger that fires before that logs "duck target orbit N does not exist"
-        const items = [...leads.map((l) => chain(l, leadCall, depth + 1, false)), ...triggers.map((t) => chain(t, trigCalls, depth + 1, false))];
+        const items = [...leads.map((l) => chain(l, leadCall, depth + 1, false)), ...triggers.map((t) => chain(tagParts(t, 'trig', n.id), trigCalls, depth + 1, false))];
         const parts = [S('stack(', { ...m, role: 'fn', note: 'stack(a, b) plays the trigger and ducked sounds together; each trigger dips the sounds on the ducked orbit.' })];
         items.forEach((it, i) => { parts.push(NL(depth + 1), ...it); if (i < items.length - 1) parts.push(S(',', m)); });
         parts.push(NL(depth), S(')', m));
@@ -704,7 +706,7 @@ function compileBoard(g, reserved) {
           const mm = { ...m, role: 'knob', key: 'strips', step: i - 1 };
           if (st.vol !== 1) calls.push([S(`.postgain(${fmt(st.vol)})`, { ...mm, note: `postgain(${fmt(st.vol)}) is this strip's fader: it scales the part after its effects (1 = unchanged).` })]);
           if (st.pan !== 0.5) calls.push([S(`.pan(${fmt(st.pan)})`, { ...mm, note: `pan(${fmt(st.pan)}) is this strip's pan: 0 left, 0.5 middle, 1 right. It replaces any pan the part set itself.` })]);
-          args.push(chain(a, calls, depth + 1, false));
+          args.push(chain(tagParts(a, 'mix', n.id + ':in' + i), calls, depth + 1, false));
         }
         if (!args.length) { if (wired.length) mutedOut.add(n.id); else issues.push({ node: n.id, msg: 'Mixer has nothing plugged into it — silent' }); return null; }
         const parts = [S('stack(', { ...m, role: 'fn', note: 'stack(a, b) plays the parts at the same time; each strip adds its own .postgain() (fader) and .pan(). Muted strips, and strips silenced by a solo, are left out.' })];
@@ -1112,7 +1114,7 @@ function flatten(parts, issues, played) {
     const from = code.length, rfrom = run.length;
     code += p.t; run += p.run !== undefined ? p.run : p.t;
     // rfrom/rto are the same place in `run` (what Strudel really evaluates and reports event positions in); from/to are the place in the text shown
-    if (p.node) segments.push({ from, to: code.length, rfrom, rto: run.length, node: p.node, role: p.role, key: p.key, step: p.step, track: p.track });
+    if (p.node) segments.push({ from, to: code.length, rfrom, rto: run.length, node: p.node, role: p.role, key: p.key, step: p.step, track: p.track, mix: p.mix, trig: p.trig });
     if (p.note) notes.push({ at: from, node: p.node, key: p.key, text: p.note });
   }
   // collapse runs of 3+ newlines produced by empty indents, trim trailing whitespace

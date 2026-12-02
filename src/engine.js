@@ -199,12 +199,12 @@ export function createEngine() {
     }
   };
   // bring a stopped audio context back (state 'suspended', or Safari's 'interrupted'). Safe to call at any time; resolves whatever happens.
+  // Resolves true when the sound can run (or there is no context to ask), false when it is still not running after the wait.
   async function wake() {
-    try {
-      const c = getAudioContext();
-      if (c.state !== 'running') await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 1500))]);
-      if (!watchingState) { watchingState = true; c.addEventListener('statechange', () => { if (c.state !== 'running' && playing) setStatus('warn', 'the sound was interrupted: press Play again'); }); }
-    } catch { /* no audio context yet */ }
+    let c; try { c = getAudioContext(); } catch { return true; /* no audio context yet */ }
+    try { if (c.state !== 'running') await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 1500))]); } catch { /* the state below says what happened */ }
+    if (!watchingState) { watchingState = true; c.addEventListener('statechange', () => { if (c.state !== 'running' && playing) setStatus('warn', 'the sound was interrupted: press Play again'); }); }
+    return c.state === 'running';
   }
   let watchingState = false;
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) wake(); });
@@ -254,8 +254,9 @@ export function createEngine() {
       trackSources();
       unlockAudioSession();                // inside the click: lets sound play with the iPhone silent switch on
       const audio = initAudio();           // inside the click, before any await that could lose the gesture
-      await wake();                        // Safari leaves the audio 'interrupted' after the computer sleeps or the output changes, and only resume() (from a click) brings it back
+      const awake = await wake();          // Safari leaves the audio 'interrupted' after the computer sleeps or the output changes, and only resume() (from a click) brings it back
       await audio; if (gone()) return;
+      if (!awake) { setStatus('warn', 'the browser would not start the sound: press Play again'); return; }
       await ensure(); if (gone()) return;
       routeSafeOutput();
       // prepare() runs before the first note: it downloads the sounds the piece will use, so playing starts only once they are here. It may return false to cancel.

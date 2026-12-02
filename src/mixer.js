@@ -5,6 +5,7 @@
 // Each strip has its own input jack on the left of its fader, and a name (the box on top; empty shows "in 1" ...). The bar moves with the sound: a hit raises it and
 // it falls back, drawn from the events that are really played (a picture of when and how loud, not a level meter). When a Duck module dips the sound on a strip,
 // the dip hangs from the top of the bar and shrinks as the sound swells back (depth and attack of the Duck).
+import { wiresInto } from './graph.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const VMAX = 1.5;
 
@@ -91,7 +92,8 @@ export function buildMixer(node, ctl, { store, hooks, h, jackFor }) {   // jackF
   const level = (s, now) => { if (!s.lvl) return 0; const age = now - s.t, hold = s.ms * 0.3, k = age < hold ? 1 : 1 - (age - hold) / (s.ms * 0.7 + 140); return k > 0 ? s.lvl * k : 0; };
   const dip = (s, now) => { if (!s.duck) return 0; const k = 1 - (now - s.duck.t) / (s.duck.attack * 1000); return k > 0 ? s.duck.depth * k : 0; };
   const frame = () => {
-    raf = 0; const now = performance.now(); let busy = false;
+    raf = 0; if (!root.isConnected) return;   // the module was removed or rebuilt: its old view stops drawing
+    const now = performance.now(); let busy = false;
     for (const s of strips) {
       const l = level(s, now), d = dip(s, now);
       if (!l) s.lvl = 0; if (!d) s.duck = null;
@@ -116,7 +118,8 @@ export function buildMixer(node, ctl, { store, hooks, h, jackFor }) {   // jackF
     },
     draw(p) {
       const st = (p.strips || []);
-      const anySolo = st.slice(0, n).some((s) => s && s.solo);
+      const wired = (i) => wiresInto(store.graph, node.id, 'in' + (i + 1)).length > 0;
+      const anySolo = st.slice(0, n).some((s, i) => s && s.solo && wired(i));   // the compiler counts only strips with a cable in, so the picture does too
       strips.forEach((s, i) => {
         const v = { vol: 1, pan: 0.5, mute: false, solo: false, label: '', ...(st[i] || {}) };
         s.vol = v.vol;
@@ -128,7 +131,9 @@ export function buildMixer(node, ctl, { store, hooks, h, jackFor }) {   // jackF
         s.panMark.style.left = `${(v.pan * 100).toFixed(1)}%`;
         s.mute.classList.toggle('on', v.mute); s.mute.setAttribute('aria-pressed', String(v.mute));
         s.solo.classList.toggle('on', v.solo); s.solo.setAttribute('aria-pressed', String(v.solo));
-        s.el.classList.toggle('silenced', v.mute || (anySolo && !v.solo));
+        const off = v.mute || (anySolo && !v.solo);
+        s.el.classList.toggle('silenced', off);
+        if (off) { s.lvl = 0; s.duck = null; s.hist.fill(0); s.meter.style.height = '0%'; s.gr.style.height = '0%'; drawPump(s, 0); }   // a strip that goes quiet stops showing sound at once
       });
     },
   };
