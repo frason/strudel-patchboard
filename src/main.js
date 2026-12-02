@@ -26,6 +26,7 @@ import { queryPatch, layoutSnapshot, drawSnapshot } from './snapshot.js';
 import { patchText, checkSync } from './textsync.js';
 import { LESSONS } from './starters.js';
 import { patternToDrums } from './todrums.js';
+import { loopToPattern, resultToTracks } from './onsets.js';
 import { CONVERTERS } from './convert.js';
 import { openRecorder } from './recordui.js';
 import { mergeGraph } from './recorder.js';
@@ -187,6 +188,7 @@ const learnBtn = h('button', { class: 'btn', id: 'learn-btn' }, 'Learn ▾');
 const savesBtn = h('button', { class: 'btn', id: 'saves-btn' }, 'Saves ▾');
 const exportBtn = h('button', { class: 'btn', id: 'export-btn' }, 'Export ▾');
 const fileInput = h('input', { type: 'file', accept: '.json,.strudel,.txt,.js,.mid,.midi', style: 'display:none', id: 'import-file' });
+const loopInput = h('input', { type: 'file', accept: 'audio/*,.wav,.mp3,.ogg,.m4a,.flac', style: 'display:none', id: 'import-loop-file' });
 const importBtn = h('button', { class: 'btn', id: 'import-btn', onclick: () => openImport() }, 'Import');
 const aiBtn = h('button', { class: 'btn', id: 'ai-btn', title: 'AI helper: make a starter patch, or get a review of yours (bring your own key)', onclick: () => openAI() }, 'AI');
 const popHost = h('div', { class: 'pop-host' });
@@ -229,7 +231,7 @@ const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the b
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Strudel'), ' Patchboard'),
   h('div', { class: 'transport' }, playBtn, recBtn, bpmBox, tapBtn, beatsBox, scopeCv, statusEl, overEl, busyEl),
-  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput);
+  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
   h('button', { class: 'pal-burger', id: 'modules-toggle', title: 'Show or hide the module list', onclick: () => setPaletteShown(!paletteShown) }, '☰'),
@@ -878,7 +880,7 @@ const hooks = {
 let roomApi = null;   // set when the rehearsal rooms are on (?rooms): while in a room, undo and redo are per person (src/roomsync.js)
 const board = createBoard(boardEl, store, hooks);
 if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
-if (roomsEnabled()) { const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo() }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
+if (roomsEnabled()) { const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo(), onLeft: () => { const own = storage.personal(); if (own) toast('You left the room. The board you had before you joined is saved.', [{ label: 'Get my board back', fn: () => { store.replace(own, 'my own board'); storage.clearPersonal(); board.fit?.(); } }], 20000); } }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });
 views.start();
@@ -1554,6 +1556,7 @@ function openImport() {
       h('button', { class: 'btn', id: 'import-paste-go', onclick: () => importText(area.value, 'pasted code', openImport) }, 'Import this code'),
       h('button', { class: 'btn ghost', id: 'import-choose', onclick: () => fileInput.click() }, 'Choose a file…'),
       h('button', { class: 'btn ghost', id: 'import-library', title: 'Boards that come with the app, each with a button that runs the read-back check', onclick: () => { closeModal(); openLibrary(); } }, 'Library of boards…'),
+      h('button', { class: 'btn ghost', id: 'import-loop', title: 'Listen to a short drum loop from your computer and write down its kick, snare and hats (approximate; stays in your browser)', onclick: () => loopInput.click() }, 'Audio loop…'),
       h('button', { class: 'btn ghost', id: 'import-record', title: 'Play a MIDI keyboard (or the computer keyboard) and add what you play to the board', onclick: () => { closeModal(); openRecord(); } }, 'Record notes…'),
       h('button', { class: 'btn ghost', id: 'import-rebuild', title: 'Read the code this board writes and build the board again from it, the way an import would make it now. Useful for a board made by an older import.', onclick: () => { closeModal(); rebuildFromCode(); } }, 'Rebuild this board'),
       h('button', { class: 'btn ghost', onclick: closeModal }, 'Cancel')));
@@ -1599,6 +1602,71 @@ function openMidiImport(name, r) {
   sync();
   showModal('Import a MIDI file', body);
 }
+// An audio loop (roadmap D, spike): decode here, find kick/snare/hat hits and the tempo (src/onsets.js), show them over the waveform, let the person fix the tempo, and add a Drum Machine.
+// Nothing is uploaded. Approximate, and tuned on synthetic loops only: the dialog says so.
+function openLoopImport(name, x, sr) {
+  const view = (bpm) => loopToPattern(x, sr, { bpm });
+  let res = view(0), bar = 0;
+  const canvas = h('canvas', { class: 'loop-wave', width: 560, height: 110, id: 'loop-wave', role: 'img', 'aria-label': 'The loop with the hits found marked' });
+  const bpmBox = h('input', { class: 'txt', id: 'loop-bpm', type: 'number', min: 50, max: 220, step: 0.5, value: res.bpm || '', 'aria-label': 'Tempo in beats per minute' });
+  bpmBox.addEventListener('keydown', (e) => e.stopPropagation());
+  const barSel = h('select', { class: 'txt', id: 'loop-bar', 'aria-label': 'Which bar to use' });
+  const grid = h('div', { class: 'loop-grid', id: 'loop-grid' }), note = h('p', { class: 'imp-hint', id: 'loop-note' });
+  const tempo = h('input', { type: 'checkbox', id: 'loop-tempo', checked: !!store.graph.nodes.find((n) => n.type === 'output') });
+  const go = h('button', { class: 'btn', id: 'loop-add' }, 'Add a Drum Machine');
+  const COLORS = { bd: '#e0584f', sd: '#e0a64f', hh: '#4fa3e0' };
+  const draw = () => {
+    const c = canvas.getContext('2d'), W = canvas.width, H = canvas.height, per = Math.max(1, Math.floor(x.length / W));
+    c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(128,128,128,.55)';
+    for (let px = 0; px < W; px++) { let m = 0; for (let i = px * per; i < Math.min(x.length, (px + 1) * per); i++) m = Math.max(m, Math.abs(x[i])); c.fillRect(px, H / 2 - m * H / 2, 1, Math.max(1, m * H)); }
+    for (const o of res.onsets) { c.fillStyle = COLORS[o.kind]; const px = Math.round((o.t * sr / x.length) * W); c.fillRect(px, 0, 2, H * (0.35 + 0.65 * o.strength)); }
+  };
+  const paint = () => {
+    draw();
+    const t = resultToTracks(res, bar);
+    barSel.replaceChildren(...Array.from({ length: t.bars }, (_, i) => h('option', { value: i, selected: i === bar }, `bar ${i + 1}`)));
+    barSel.disabled = t.bars < 2;
+    grid.replaceChildren(...['bd', 'sd', 'hh'].map((k) => { const tr = t.tracks.find((q) => q.name === k); return h('div', { class: 'loop-row' }, h('span', { class: 'loop-k' }, k), ...Array.from({ length: 16 }, (_, i) => h('span', { class: 'loop-c' + (tr?.cells[i].on ? ' on' : '') + (i % 4 === 0 ? ' beat' : ''), style: tr?.cells[i].on ? `background:${COLORS[k]}` : '' }))); }));
+    go.disabled = !t.tracks.length;
+    note.textContent = res.hits ? `${res.onsets.length} hits found, ${res.bpm} BPM, laid on 16ths (off the grid by ${res.errMs} ms on average). ${res.candidates?.length > 1 ? 'If the tempo is half or double, type it in.' : ''}` : 'No drum hits were found in this file.';
+  };
+  const retempo = () => { const v = Number(bpmBox.value); if (v >= 50 && v <= 220) { res = view(v); bar = 0; paint(); } };
+  bpmBox.addEventListener('change', retempo);
+  barSel.addEventListener('change', () => { bar = Number(barSel.value) || 0; paint(); });
+  go.addEventListener('click', () => {
+    const t = resultToTracks(res, bar); if (!t.tracks.length) return;
+    const o = makeNode('output', 0, 0), d = makeNode('drums', 0, 0, cleanParams('drums', { steps: 16, mode: 'steps', tracks: t.tracks })), g = { v: 1, nodes: [o, d], wires: [{ id: uid('w'), from: { node: d.id, port: 'out' }, to: { node: o.id, port: 'in' } }] };
+    let added = [];
+    store.update((cur) => {
+      added = mergeGraph(cur, g);
+      const co = cur.nodes.find((n) => n.type === 'output');
+      if (tempo.checked && co && res.bpm) co.params.bpm = res.bpm;
+    }, { label: 'add a drum loop from audio' });
+    closeModal();
+    requestAnimationFrame(() => added[0] && board.reveal?.(added[0]));
+    toast(`Added a Drum Machine from ${name}: ${t.tracks.length} row${t.tracks.length === 1 ? '' : 's'}, one bar.`, [undoAction], 7000);
+  });
+  showModal('Audio loop', h('div', { class: 'rec' },
+    h('p', { class: 'imp-hint' }, `${name}, ${(x.length / sr).toFixed(1)} s. Kick (red), snare (amber) and hats (blue) are found by ear-like rules and are approximate: made for short, clean drum loops. Nothing leaves your browser. Check the marks, fix the tempo if it is off, then add.`),
+    canvas,
+    h('div', { class: 'loop-ctl' }, h('label', { class: 'field rec-field' }, h('span', {}, 'tempo (BPM)'), bpmBox), h('label', { class: 'field rec-field' }, h('span', {}, 'bar'), barSel)),
+    grid, note,
+    store.graph.nodes.find((n) => n.type === 'output') ? h('label', { class: 'field rec-field' }, tempo, h('span', {}, "set the board's tempo to match")) : '',
+    h('div', { class: 'modal-btns' }, go, h('button', { class: 'btn ghost', onclick: closeModal }, 'Cancel'))));
+  paint();
+}
+loopInput.addEventListener('change', async () => {
+  const f = loopInput.files[0]; loopInput.value = '';
+  if (!f) return;
+  if (f.size > 12_000_000) return toast(`That file is too large (${Math.round(f.size / 1e6)} MB; the limit is 12 MB).`, [], 7000);
+  try {
+    const ctx = new OfflineAudioContext(1, 1, 44100), buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    const n = Math.min(buf.length, 30 * buf.sampleRate), x = new Float32Array(n);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < n; i++) x[i] += d[i] / buf.numberOfChannels; }
+    openLoopImport(f.name, x, buf.sampleRate);
+    if (buf.length > n) toast('Only the first 30 seconds were listened to.', [], 5000);
+  } catch (e) { toast('Could not read that audio file: ' + (e.message || e), [], 8000); }
+});
 fileInput.addEventListener('change', async () => {
   const f = fileInput.files[0];
   fileInput.value = '';

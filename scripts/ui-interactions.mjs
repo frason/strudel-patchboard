@@ -96,6 +96,26 @@ await mouse('mouseMoved', at(0.1), p.y); await mouse('mousePressed', at(0.1), p.
 const trimmed = JSON.parse(await ev('JSON.stringify(window.__heard)'));
 check('Slice: with the Source trimmed to its second half the first part is 0.5 to 0.625 of the file', trimmed.length === 1 && Math.abs(trimmed[0].begin - 0.5) < 1e-6 && Math.abs(trimmed[0].end - 0.625) < 1e-6, JSON.stringify(trimmed));
 
+// ---------- Audio loop import ----------
+await ev(`(()=>{ const sr=44100, bpm=120, step=60/bpm/4, bars=2, n=Math.round(sr*step*16*bars)+4000, x=new Float32Array(n); let seed=7; const rnd=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296)*2-1;
+  const BD='x.....x...x.....', SD='....x.......x...', HH='x.x.x.x.x.x.x.x.';
+  for (let b=0;b<bars;b++) for (let k=0;k<16;k++) { const s0=Math.round(((b*16+k)*step+0.02)*sr);
+    if (BD[k]==='x') for (let i=0;i<0.25*sr;i++){ const t=i/sr; x[s0+i]+=0.9*Math.sin(2*Math.PI*(50*t+(120*(1-Math.exp(-t*25)))/25))*Math.exp(-t*14); }
+    if (SD[k]==='x') for (let i=0;i<0.2*sr;i++){ const t=i/sr; x[s0+i]+=(0.55*rnd()+0.3*Math.sin(2*Math.PI*190*t))*Math.exp(-t*22); }
+    if (HH[k]==='x') { let q=0; for (let i=0;i<0.05*sr;i++){ const t=i/sr, r=rnd(); x[s0+i]+=0.3*(r-q*0.95)*Math.exp(-t*90); q=r; } } }
+  const buf=new ArrayBuffer(44+n*2), v=new DataView(buf), w=(o,t)=>{ for(let i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4,36+n*2,true); w(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
+  for (let i=0;i<n;i++) v.setInt16(44+i*2, Math.max(-1,Math.min(1,x[i]))*32767, true);
+  const dt=new DataTransfer(); dt.items.add(new File([buf],'test-loop.wav',{type:'audio/wav'}));
+  const inp=document.getElementById('import-loop-file'); inp.files=dt.files; inp.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+await sleep(2500);
+const loopOn = (k) => ev(`(()=>{ const r=[...document.querySelectorAll('#loop-grid .loop-row')].find(e=>e.firstChild.textContent==='${k}'); return r ? [...r.querySelectorAll('.loop-c')].map((c,i)=>c.classList.contains('on')?i:-1).filter(i=>i>=0).join(',') : null; })()`);
+check('Audio loop: a dropped 120 BPM loop opens the dialog with a waveform and a tempo near 120', (await ev(`!!document.getElementById('loop-wave')`)) && Math.abs(Number(await ev(`document.getElementById('loop-bpm')?.value`)) - 120) <= 1, await ev(`document.getElementById('loop-bpm')?.value`));
+check('Audio loop: the kick row is steps 0, 6, 10 and the snare row 4, 12', (await loopOn('bd')) === '0,6,10' && (await loopOn('sd')) === '4,12', `${await loopOn('bd')} | ${await loopOn('sd')}`);
+await ev(`document.getElementById('loop-add').click()`); await sleep(500);
+const made = JSON.parse(await ev(`JSON.stringify(window.__app.store.graph.nodes.filter(n=>n.type==='drums').map(n=>({steps:n.params.steps, rows:n.params.tracks.map(t=>t.name)})))`));
+check('Audio loop: Add puts a 16-step Drum Machine with the rows found on the board', made.length >= 1 && made.some((m) => m.steps === 16 && m.rows.includes('bd') && m.rows.includes('sd')), JSON.stringify(made));
+
 // ---------- Cmd+K ----------
 await ev(`document.activeElement.blur?.()`);
 const META = 4;

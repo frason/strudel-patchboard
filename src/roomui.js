@@ -14,7 +14,7 @@ const linkFor = (room, role) => `${location.origin}${location.pathname}?rooms=1&
 
 export const roomsEnabled = () => new URLSearchParams(location.search).has('rooms');
 
-export function createRoomUI({ board, store, showModal, closeModal, notify = () => {}, onUndoChange = () => {} }) {
+export function createRoomUI({ board, store, showModal, closeModal, notify = () => {}, onUndoChange = () => {}, onLeft = () => {} }) {
   const dot = h('span', { class: 'room-dot', 'aria-hidden': 'true' });
   const label = h('span', { class: 'room-label' }, 'Room');
   const button = h('button', { class: 'btn room-btn', id: 'room-btn', type: 'button', 'aria-haspopup': 'dialog', title: 'Work on this board with other people' }, dot, label);
@@ -86,9 +86,11 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   }
   function leave() {
     closePanel();
+    const joined = !!session?.sync.joined;
     session?.sync.stop();
     session?.cursors.stop();
     session = null;
+    if (joined) onLeft({ joined });   // the person's own board was saved when they joined: main offers to bring it back
     paintButton(); onUndoChange();
     if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname + '?rooms=1');   // the address no longer points at the room
   }

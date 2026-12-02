@@ -1263,3 +1263,13 @@ html, body { overscroll-behavior: none; }
 .rollvel .vcol { position: absolute; top: 0; bottom: 0; cursor: ns-resize; touch-action: none; }
 .rollvel .vb { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cat, #f2b134); opacity: .55; border-radius: 2px 2px 0 0; min-height: 2px; pointer-events: none; }
 .rollvel .vcol:hover .vb { opacity: 1; }
+
+.loop-wave { width: 100%; max-width: 560px; height: 110px; border: 1px solid var(--line, #8884); border-radius: 6px; }
+.loop-ctl { display: flex; gap: 16px; flex-wrap: wrap; }
+.loop-ctl .txt { width: 90px; }
+.loop-grid { display: flex; flex-direction: column; gap: 3px; }
+.loop-row { display: flex; gap: 2px; align-items: center; }
+.loop-k { width: 28px; font-size: 12px; opacity: .7; }
+.loop-c { width: 22px; height: 18px; border-radius: 3px; background: rgba(128,128,128,.18); }
+.loop-c.beat { box-shadow: inset 2px 0 0 rgba(128,128,128,.4); }
+@media (max-width: 520px) { .loop-c { width: 14px; } }

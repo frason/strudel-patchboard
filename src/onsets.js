@@ -99,3 +99,14 @@ export function loopToPattern(x, sr, { bpm = 0, steps = 0, sensitivity = 1 } = {
   }
   return { bpm: est.bpm, steps: total, rows: { bd: rows.bd.join(' '), sd: rows.sd.join(' '), hh: rows.hh.join(' ') }, hits: used, errMs: used ? Math.round(Math.sqrt(sq / used) * 10) / 10 : 0, onsets, candidates: est.candidates };
 }
+
+// the detected rows as the tracks of a Drum Machine (16 steps = one bar of 16ths): `bar` picks which bar of a longer loop. Empty rows are left out.
+export function resultToTracks(res, bar = 0) {
+  const names = { bd: 'bd', sd: 'sd', hh: 'hh' }, from = bar * 16, tracks = [];
+  for (const k of ['bd', 'sd', 'hh']) {
+    const cells = String(res.rows[k] || '').split(' ').slice(from, from + 16);
+    while (cells.length < 16) cells.push('~');
+    if (cells.some((c) => c === 'x')) tracks.push({ name: names[k], mute: false, cells: cells.map((c) => ({ on: c === 'x' })) });
+  }
+  return { steps: 16, tracks, bars: Math.max(1, Math.ceil((res.steps || 0) / 16)) };
+}

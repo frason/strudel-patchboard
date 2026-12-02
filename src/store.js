@@ -1,7 +1,7 @@
 // Single source of truth + undo/redo + autosave + named saves + history snapshots (all localStorage, all JSON).
 import { clone, normalize, validateShape, emptyGraph } from './graph.js';
 
-const K = { auto: 'pb.autosave', prev: 'pb.previousSession', hist: 'pb.history', saves: 'pb.saves' };
+const K = { auto: 'pb.autosave', prev: 'pb.previousSession', hist: 'pb.history', saves: 'pb.saves', personal: 'pb.roomPersonal' };
 const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
@@ -18,6 +18,10 @@ export const storage = {
   deleteSave(name) { const s = storage.saves(); const old = s[name]; delete s[name]; lsSet(K.saves, s); return old; },
   restoreSave(name, entry) { const s = storage.saves(); s[name] = entry; lsSet(K.saves, s); },
   history: () => lsGet(K.hist) || [],
+  // the person's own board, kept on its own when they join a room (0019 F5): not part of the undo stack, the autosave or the history
+  personal: () => lsGet(K.personal),
+  putPersonal(graph) { return lsSet(K.personal, graph); },
+  clearPersonal() { try { localStorage.removeItem(K.personal); } catch { /* ignore */ } },
 };
 
 export function createStore(initial) {
@@ -31,8 +35,10 @@ export function createStore(initial) {
 
   const emit = (meta = {}) => subs.forEach((f) => f(graph, meta));
 
+  let held = false;   // while in somebody else's room the autosave and snapshots are held: a reload brings back the person's own board
   function scheduleSave() {
     clearTimeout(autosaveTimer);
+    if (held) return;
     autosaveTimer = setTimeout(() => {
       const json = JSON.stringify(graph);
       const saved = lsSet(K.auto, graph);
@@ -68,7 +74,7 @@ export function createStore(initial) {
       lastKey = coalesce; lastAt = now;
       redo = [];
       graph = draft;
-      emit({ label, removed });
+      emit({ label, removed, coalesce });
       scheduleSave();
       return removed;
     },
@@ -115,7 +121,8 @@ export function createStore(initial) {
       emit({ label: 'redo', replaced: true }); scheduleSave();
       return true;
     },
-    flush() { clearTimeout(autosaveTimer); lsSet(K.auto, graph); },
+    flush() { clearTimeout(autosaveTimer); if (!held) lsSet(K.auto, graph); },
+    holdSaves(on) { held = !!on; if (!held) scheduleSave(); },
   };
   return store;
 }

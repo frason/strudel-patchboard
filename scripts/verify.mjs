@@ -754,7 +754,17 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   tg.wires.push({ id: 'a', from: { node: tm.id, port: 'out' }, to: { node: tt.id, port: 'in' } }, { id: 'b', from: { node: tt.id, port: 'out' }, to: { node: ts.id, port: 'in' } }, { id: 'c', from: { node: ts.id, port: 'out' }, to: { node: to.id, port: 'in' } }, { id: 'd', from: { node: tr.id, port: 'out' }, to: { node: tt.id, port: 'p:n' } });
   const tc = compile(tg);
   let played = false; try { played = (await evaluate(tc.code, false)).queryArc(0, 4).filter((h) => h.hasOnset()).length > 0; } catch { /* reported below */ }
-  check('Random: "whole numbers only" rounds, a smaller dial range still limits it (0 to 40 becomes 0 to 24 on transpose), and it plays', /rand\.range\(0, 24\)\.segment\(4\)\.round\(\)/.test(tc.code) && played);
+  check('Random: "whole numbers only" rounds, a smaller dial range still limits it (0 to 40 becomes 0 to 24 on transpose), and it plays', /rand\.range\(-0\.5, 24\.5\)\.segment\(4\)\.round\(\)/.test(tc.code) && played);
+  // 0018 F6: whole numbers come from the whole numbers inside the dial, never from rounding past an end
+  { const mk = (target, port, rp) => { const g = emptyGraph(), m = TN('melody'), d = TN(target), sy = TN('synth', { wave: 'sine' }), o = TN('output'), r = TN('random', { rate: 'step', steps: 4, whole: 'whole', ...rp }); g.nodes.push(m, d, sy, o, r);
+      g.wires.push({ id: 'a', from: { node: m.id, port: 'out' }, to: { node: sy.id, port: 'in' } }, { id: 'b', from: { node: sy.id, port: 'out' }, to: { node: d.id, port: 'in' } }, { id: 'c', from: { node: d.id, port: 'out' }, to: { node: o.id, port: 'in' } }, { id: 'd', from: { node: r.id, port: 'out' }, to: { node: d.id, port: port } }); return compile(g); };
+    const fb = mk('delay', 'p:feedback', { min: 0, max: 0.95 }); let worst = 0, n = 0;
+    try { for (const h of (await evaluate(fb.code, false)).queryArc(0, 24).filter((x) => x.hasOnset())) { const v = h.value.delayfeedback; if (typeof v === 'number') { n++; worst = Math.max(worst, v); } } } catch { /* counted below */ }
+    check('Random whole (0018 F6): into delay feedback (0 to 0.95) no event is above 0.95 [' + n + ' events, highest ' + worst + '] and the code stretches over -0.5 to 0.5', n > 0 && worst <= 0.95 && /range\(-0\.5, 0\.5\)/.test(fb.code));
+    const pw = mk('pulsewidth', 'p:width', { min: 0, max: 1 });
+    check('Random whole (0018 F6): where no whole number fits the dial (pulse width 0.05 to 0.95) nothing is rounded and the issue says why', !/\.round\(\)/.test(pw.code) && pw.issues.some((i) => /no whole number between/.test(i.msg)), pw.code.slice(0, 200));
+    const ok = mk('delay', 'p:feedback', { min: 0, max: 1 });
+    check('Random whole (0018 F6): a range with whole numbers inside it (0 to 1 on a dial that ends at 0.95 keeps only 0)', /range\(-0\.5, 0\.5\)\.segment\(4\)\.round\(\)/.test(ok.code)); }
 }
 {
   const { parseArrangeOrder, MODULES } = await import('../src/modules.js');
@@ -2400,7 +2410,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
         check('Rooms sync (0017 F6): a duplicate acknowledgement of an old change does not undo a newer remote one (x stays 20)', first === 'apply' && r2 === 'apply' && again === 'unknown' && s.confirmed.nodes.find((n) => n.id === 'a').x === 20);
         check('Rooms sync (0017 F6): a revision already seen is ignored, one that skips ahead is a gap and applies nothing', s.remote([{ op: 'setField', id: 'a', key: 'x', value: 99 }], 2) === 'duplicate' && s.remote([{ op: 'setField', id: 'a', key: 'x', value: 99 }], 5) === 'gap' && s.confirmed.nodes.find((n) => n.id === 'a').x === 20 && s.rev === 2);
         s.local('q', [{ op: 'setField', id: 'a', key: 'x', value: 7 }]); const held = s.replaceConfirmed(board(), 9);
-        check('Rooms sync (0017 F6): a welcome hands back the pending changes to resubmit or abandon, instead of replaying or dropping them silently', held.length === 1 && held[0].opId === 'q' && s.pending.length === 0 && s.rev === 9); } }
+        check('Rooms sync (0017 F6): a welcome hands back the pending changes to send again under their ids, and keeps them pending (0019 F1), instead of replaying or dropping them silently', held.length === 1 && held[0].opId === 'q' && s.pending.length === 1 && s.rev === 9); } }
     // 0018 F1 to F3: no rhythm into Chop or Jux, Output stacks in cable order whatever the layout, chords never leave their scale
     { const G = await import('../src/graph.js'), { chordSymbol, chordFits, chordSemis, ROOT_NAMES } = await import('../src/chords.js'), MM = await import('../src/modules.js'), { cleanGraph } = await import('../src/validate.js');
       const mk = (g, t, id, x = 0, y = 0, p = {}) => { const n = G.makeNode(t, x, y, p); n.id = id; g.nodes.push(n); return n; }, W = (g, a, b, port = 'in', fp = 'out') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: fp }, to: { node: b.id, port } });
@@ -2434,12 +2444,13 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
     // Rooms rehearsal: the shared board between tabs (src/roomsync.js): three clients on a message bus, the first one standing in for the server
     { const { startRoomSync } = await import('../src/roomsync.js'), { createStore } = await import('../src/store.js'), P = await import('../src/presence.js'), G = await import('../src/graph.js');
       const base = () => { const g = G.emptyGraph(); const a = G.makeNode('melody', 0, 0, {}); a.id = 'm'; const b = G.makeNode('synth', 300, 0, {}); b.id = 's'; const o = G.makeNode('output', 600, 0, {}); o.id = 'o'; g.nodes.push(a, b, o); g.wires.push({ id: 'w1', from: { node: 'm', port: 'out' }, to: { node: 's', port: 'in' } }, { id: 'w2', from: { node: 's', port: 'out' }, to: { node: 'o', port: 'in' } }); G.normalize(g); return g; };
+      const base0 = () => JSON.parse(JSON.stringify(base()));
       const make = (names) => { const queue = [], clients = []; const bus = (id) => { const handlers = []; clients.push({ id, handlers }); return { send: (m) => queue.push({ id, m: JSON.parse(JSON.stringify(m)) }), onmessage: (f) => handlers.push(f), close() {} }; };
         const flush = () => { let guard = 0; while (queue.length && guard++ < 5000) { const { id, m } = queue.shift(); for (const c of clients) if (c.id !== id) for (const f of c.handlers) f(m); } };
         const all = names.map(([id, role, host]) => { const store = createStore(host ? base() : G.emptyGraph()), peers = P.createPeers(), told = []; return { id, role, host, store, peers, told, t: bus(id) }; });
         for (const c of all) for (const o of all) if (o !== c) c.peers.join(o.id, o.id, o.role);
         for (const c of all) c.rs = startRoomSync({ store: c.store, transport: c.t, me: c.id, peers: c.peers, host: c.host, role: c.role, notify: (t) => c.told.push(t) });
-        flush(); return { all, flush }; };
+        flush(); return { all, flush, queue, step: () => { const x = queue.shift(); if (x) for (const c of clients) if (c.id !== x.id) for (const f of c.handlers) f(x.m); }, inject: (to, m) => { for (const c of clients) if (c.id === to) for (const f of c.handlers) f(JSON.parse(JSON.stringify(m))); } }; };
       const { all, flush } = make([['H', 'edit', true], ['E', 'edit', false], ['W', 'watch', false]]); const [H, E, W] = all;
       const nodes = (c) => c.store.graph.nodes.map((n) => n.id).sort().join(',');
       const nodeOf = (c, id) => c.store.graph.nodes.find((n) => n.id === id);
@@ -2464,6 +2475,51 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       flush();
       const same = (a, b) => JSON.stringify(a.store.graph.nodes.map((n) => [n.id, n.x, n.y])) === JSON.stringify(b.store.graph.nodes.map((n) => [n.id, n.x, n.y]));
       check('Room sync: 40 mixed edits from the host and the editor with messages in flight leave all three tabs on one board', same(H, E) && same(H, W) && E.rs.pending === 0 && H.rs.pending === 0);
+      // Codex 0019: the six findings, each as its own small room
+      { const x = (c, id) => c.store.graph.nodes.find((n) => n.id === id).x;
+        // F1: a welcome that was already on its way while my edit was pending does not lose the edit
+        { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all;
+          R.queue.push({ id: 'E', m: { t: 'sync?', from: 'E' } }); R.step();   // the host has answered: its welcome (at revision 0) is queued
+          e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 10; }); R.flush();
+          check('0019 F1: an edit made while a welcome was on its way is kept on its author\'s screen and everywhere else (x 10, revision 1, nothing pending)', x(e, 'm') === 10 && x(h, 'm') === 10 && e.rs.rev === 1 && e.rs.pending === 0 && !e.told.length, JSON.stringify([x(e, 'm'), x(h, 'm'), e.rs.rev, e.rs.pending, e.told])); }
+        // F1 second control: an old welcome is refused
+        { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all;
+          e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 10; }); R.flush(); e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 20; }); R.flush();
+          R.inject('E', { t: 'welcome', from: 'H', to: 'E', graph: base0(), rev: 1 }); R.flush();
+          check('0019 F1: a welcome older than what this screen has seen changes nothing', x(e, 'm') === 20 && e.rs.rev === 2); }
+        // F2: the same operation sent twice is applied once and answered twice
+        { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all;
+          e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 10; }); R.flush(); h.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 20; }); R.flush();
+          R.inject('H', { t: 'submit', from: 'E', opId: 'E:1', ops: [{ op: 'setField', id: 'm', key: 'x', value: 10 }] }); R.flush();
+          check('0019 F2: sending one operation id again does not run it again (x stays 20 everywhere, the host\'s revision does not move)', x(h, 'm') === 20 && x(e, 'm') === 20 && h.rs.rev === 2 && e.rs.rev === 2); 
+          R.inject('H', { t: 'submit', from: 'E', opId: 'E:0', ops: [{ op: 'setField', id: 'm', key: 'x', value: 5 }] }); R.flush();
+          check('0019 F2: an old id the host no longer remembers is refused, never run as new work', x(h, 'm') === 20 && x(e, 'm') === 20 && h.rs.rev === 2); }
+        // F3: undo checks at the host, at the moment it applies
+        { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all;
+          e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 111; }); R.flush();
+          e.rs.undo(); h.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 500; }); R.flush();
+          check('0019 F3: an undo that reaches the host after somebody else changed the same thing leaves their change (x 500 on every screen) and says so', x(h, 'm') === 500 && x(e, 'm') === 500 && e.told.some((t) => /changed .*since|left/.test(t)), JSON.stringify([x(h, 'm'), x(e, 'm'), e.told]));
+          e.store.update((g) => { g.nodes.find((n) => n.id === 's').x = 7; }); R.flush(); e.rs.undo(); R.flush();
+          check('0019 F3: an undo with nobody in the way still works', x(h, 's') === 300 && x(e, 's') === 300); }
+        // F4: only the host speaks for the board
+        { const R = make([['H', 'edit', true], ['E', 'edit', false], ['W', 'watch', false]]), [h, e, w] = R.all;
+          R.inject('E', { t: 'applied', from: 'W', by: 'W', opId: 'W:1', ok: true, rev: 1, applied: [{ op: 'setField', id: 'm', key: 'x', value: 444 }], dropped: [] });
+          R.inject('E', { t: 'welcome', from: 'W', to: 'E', graph: base0(), rev: 8 });
+          R.inject('E', { t: 'applied', from: 'H', by: 'H', opId: 'H:1', ok: true, rev: 1, applied: [{ op: 'setField', id: 'm', key: '__proto__', value: 1 }], dropped: [] });
+          R.inject('E', { t: 'welcome', from: 'H', to: 'E', graph: {}, rev: 9 }); R.flush();
+          check('0019 F4: an answer or a welcome from a watcher, a malformed answer and a malformed board from the host all change nothing', x(e, 'm') === 0 && e.rs.rev === 0 && x(h, 'm') === 0); }
+        // F5: the person's own board is kept on its own, and the autosave is held while in the room
+        { const mem = new Map(); globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+          try { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all, { storage } = await import('../src/store.js');
+            const own = storage.personal();
+            for (let i = 0; i < 12; i++) e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 100 + i; }); R.flush(); e.store.flush();
+            check('0019 F5: joining saves the person\'s own board on its own; edits in the room do not overwrite the autosave', !!own && own.nodes.length === 0 && !mem.has('pb.autosave'), JSON.stringify([!!own, mem.has('pb.autosave')]));
+            e.rs.stop(); e.store.flush(); check('0019 F5: leaving the room lets the autosave run again', mem.has('pb.autosave')); } finally { delete globalThis.localStorage; } }
+        // F6: one drag is one undo step
+        { const R = make([['H', 'edit', true], ['E', 'edit', false]]), [h, e] = R.all;
+          for (let i = 1; i <= 12; i++) { e.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = i * 10; }, { coalesce: 'drag:m' }); R.flush(); }
+          e.rs.undo(); R.flush();
+          check('0019 F6: twelve updates of one drag are one undo step (x back to 0 on every screen, and one redo puts the whole drag back)', x(h, 'm') === 0 && x(e, 'm') === 0 && (e.rs.redo(), R.flush(), x(h, 'm') === 120), JSON.stringify([x(h, 'm'), x(e, 'm')])); } }
       for (const c of all) c.rs.stop();
       const wn = W.store.graph.nodes.length; W.store.update((g) => { g.nodes.push(G.makeNode('slow', 0, 0, {})); });
       check('Room sync: after leaving the room the watcher\'s board accepts edits again', W.store.graph.nodes.length === wn + 1); }
@@ -2503,6 +2559,15 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const lay = tempi[0], one = (row) => row.split(' ').join('');
       check('Onsets (spike): the kick row is laid on the grid exactly as played (two bars of x.....x...x.....)', one(lay.rows.bd) === (BD + BD).replace(/\./g, '~') && lay.steps === 32);
       check('Onsets (spike): silence and very short audio give no hits, and the tempo of fewer than three hits is not guessed', detectOnsets(new Float32Array(sr), sr).length === 0 && detectOnsets(new Float32Array(100), sr).length === 0 && estimateBpm([{ t: 0, strength: 1 }, { t: 0.5, strength: 1 }]).bpm === 0 && loopToPattern(new Float32Array(sr), sr).hits === 0); }
+    // Audio to pattern: the detected rows become the tracks of a Drum Machine (one bar of 16 steps; the bar can be chosen)
+    { const { resultToTracks } = await import('../src/onsets.js'); const row = (s) => s.split('').map((c) => (c === 'x' ? 'x' : '~')).join(' ');
+      const res = { steps: 32, rows: { bd: row('x.....x...x.....' + 'x...x.x.........'), sd: row('....x.......x...' + '................'), hh: row('x.x.x.x.x.x.x.x.' + '................') } };
+      const a = resultToTracks(res, 0), b = resultToTracks(res, 1), on = (t) => t.cells.map((c, i) => (c.on ? i : -1)).filter((i) => i >= 0).join(',');
+      check('Audio to pattern: a detected loop becomes Drum Machine rows of 16 steps: first bar bd 0,6,10, sd 4,12, hh on the eighths; two bars are offered', a.steps === 16 && a.bars === 2 && a.tracks.map((t) => t.name).join() === 'bd,sd,hh' && on(a.tracks[0]) === '0,6,10' && on(a.tracks[1]) === '4,12' && on(a.tracks[2]) === '0,2,4,6,8,10,12,14');
+      check('Audio to pattern: the second bar has its own hits and a row with no hits is left out', b.tracks.map((t) => t.name).join() === 'bd' && on(b.tracks[0]) === '0,4,6' && resultToTracks({ steps: 0, rows: { bd: '', sd: '', hh: '' } }).tracks.length === 0);
+      const g = { v: 1, nodes: [{ id: 'd1', type: 'drums', x: 0, y: 0, params: { ...(await import('../src/modules.js')).defaultParams('drums'), steps: 16, tracks: a.tracks } }, { id: 'o1', type: 'output', x: 300, y: 0, params: (await import('../src/modules.js')).defaultParams('output') }], wires: [{ id: 'w1', from: { node: 'd1', port: 'out' }, to: { node: 'o1', port: 'in' } }], groups: [] };
+      const code = compile(g).code;
+      check('Audio to pattern: that Drum Machine writes the three rows as a stack in the code [' + code.replace(/\s+/g, ' ').slice(0, 160) + ']', /s\("bd"\)\s*\.struct\("x ~ ~ ~ ~ ~ x ~ ~ ~ x ~ ~ ~ ~ ~"\)/.test(code) && /s\("sd"\)/.test(code) && /s\("hh"\)/.test(code)); }
     // Rooms, presence: names are cleaned, positions are validated, the sender is rate limited, colours are handed out in turn, a still pointer fades, a ninth person is refused
     { const P = await import('../src/presence.js'); let t = 0; const now = () => t;
       check('Presence: names lose markup and control marks, are cut to 24 characters and never come out empty', P.cleanName('<b>Sam</b>') === 'bSamb' && P.cleanName('  A   B ') === 'A B' && P.cleanName('x'.repeat(60)).length === 24 && P.cleanName('\u0000\u202e') === 'Guest' && P.cleanName(null) === 'Guest');

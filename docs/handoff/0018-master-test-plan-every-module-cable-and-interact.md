@@ -188,7 +188,6 @@ Keep this as **Pass 1**, not a completed master audit. Next: reproduce/fix F1–
 
 Source: written by Codex on 2026-12-01.
 
-
 ### Pass 2 — 2026-12-01 — committed baseline `afa36f2` (D58/D59)
 
 Verdict: **two new P1 regressions: output routing after reset, and queued decoded-memory admission. Fix these before treating the sample/Stop work as ready.** This pass preserves Pass 1 as a historical result at `66d8b64`; its open-finding statements are not claims about `afa36f2`. The present branch carries both passes because main had not ingested Pass 1 when this work started. No production source was edited.
@@ -274,6 +273,87 @@ Next: address/review F4 and F5, then finish B4.7 and the four Arrange-number con
 
 Source: written by Codex on 2026-12-01.
 
+### Pass 3 — 2026-12-01 — committed baseline `a99dbe7` (D60/D61)
+
+Verdict: **one new number-wiring fault (F6), with the earlier three Pass 1 repairs passing their specific controls.** This pass completes the basic symbolic number-to-knob sweep, resolves the four Arrange cases as explicitly unsupported, and begins the example/corpus replay. It does not certify browser controls, sample memory or audio routing. D63-related work was uncommitted in main when this worktree was created and was deliberately not copied or tested.
+
+#### Counts for this pass
+
+These are plan IDs, not the number of assertions, and are not summed across revisions.
+
+| Part | pass | FAIL | could not test completely | n/a |
+|---|---:|---:|---:|---:|
+| A | 0 | 0 | 0 | 0 |
+| B | 1,722 | 1 | 3 | 4 |
+| C | 1 | 2 | 1 | 0 |
+
+B3 has **1,725** current advertised direct IDs, reduced by D61's removal of six invalid trigger pairs: **1,721 pass, four n/a**. Other B rows counted here: B4.5 passes; B4.7 fails; B4.4/B4.6/B4.8 retain incomplete variants despite their repaired controls passing. C: X1.1 passes; X2.1 fails **strict** event equality with the precision qualification below; X9.2 fails the Random range contract; X1.2 has passing targeted controls but an incomplete broader sweep. All Part A sheets/parameter sweeps remain outstanding.
+
+The main new priority is F6. Pass 2 F4/F5 still need verification against a committed fix; those are not new findings here. No five new defects are claimed. This pass's strict gain-rewrite discrepancy is reported separately from wrong-sounding music.
+
+#### New finding
+
+6. **[P1: incorrect sound controls; audible consequence inferred] Whole-number Random escapes the knob's promised range after rounding. [observed]**
+   - IDs: **B4.7 FAIL, X9.2 FAIL**. The sweep covered **49 wirable knobs**, all five number-source kinds, 17 fixed variants per knob: **833 cases, 800 pass, 33 fail**. All failures are Whole Random on eleven fractional-bound parameters, across step/cycle/glide modes.
+   - Small input: Code Source `note("c3 e3 g3 c4").s("sine")` → Delay → Output, with a Random into `p:feedback`, `min=0`, `max=0.95`, `whole="whole"`. The compiler writes `.delayfeedback(rand.range(0, 0.95).segment(4).round())`, with **no warning**. Real Strudel events include **`delayfeedback:1`** at cycle 2, although the knob's maximum is **0.95**. The numeric signal also produces 0 on other events.
+   - Additional concrete failures include Delay time **0** below **0.01**, and Pulse width **0 or 1** outside **0.05–0.95**. The failed parameters are `fast.n`, `slow.n`, `delay.time`, `delay.feedback`, `pulsewidth.width`, `pulsewidth.rate`, `fm.harm`, `fm.harm2`, `tremolo.rate`, `phaser.rate`, `duck.attack`. The 33 failures are one shared defect, not 33 independent bugs.
+   - **Inferred location:** `src/compile.js:183–199`, `randomTokens`. It intersects the configured and target ranges, emits `.range(lo,hi)`, then appends `.round()` after that constraint. Rounding can escape either fractional endpoint. This contradicts the Random module's “never outside” description and the code's own bounded-range promise.
+   - Unity feedback can change the intended decaying-delay behavior; zero rate/harmonic values can likewise change sound. This pass measured emitted controls, not processor PCM or dangerous high-volume feedback. No claim about the exact audible severity of each connection is made.
+   - Recommendation: choose Whole values from the **integer subset of the final configured/target intersection**, rather than rounding an arbitrary bounded float afterward. Where that subset is empty (Pulse width 0.05–0.95, or a deliberately narrow fractional source range), clearly refuse Whole for that connection or give an explicit bounded fallback. Clamping the rounded result to 0.95 silently breaks the Whole contract instead. Keep the change in the existing per-target number compiler; no new dependency or general signal framework is needed.
+   - Regression: all eleven fractional-bound parameters in step/cycle/glide, including configured subranges containing zero, one or no valid integers; assert final event controls as well as signal bounds. Preserve ordinary Random's range and the existing Slider/Macro behaviors.
+
+#### Result ledger and coverage detail
+
+| ID | result | evidence |
+|---|---|---|
+| B3: 1,721 current usable C-IDs | pass, scoped | Fresh four-cycle compile/guard/native-composition run at `a99dbe7`, with the extended Pass 2 references. Zero runtime/reference failures. Source taps remain compiler-derived; this is composition evidence, not an independent source/audio oracle. |
+| `C-{slider,macro,wave,random}->arrange.order` | n/a | Current Arrange explicitly ignores these sources and emits a warning requiring Number Pattern. Changing each source from 1 to 2 changes neither compiled code nor events; unplugged code is identical. They are intentionally unsupported order drivers despite the broad number jack, not successful musical connections. This classification resolves the test expectation, not the product's deferred jack-design choice. |
+| `C-numpat->arrange.order` | pass | `1@2 2@2` versus `2@2 1@2` changes the section sequence; unlike the four cases above it changes events and differs from unplugged fallback. |
+| B4.4 | could not test completely | **All 18** Fast/Slow/Output fan-in controls now preserve forward/reverse cable order at 2/3/8 inputs. Other combiner/Duck fan-ins and audio cut-group comparisons remain. This confirms the earlier Output-order repair in the tested cases. |
+| B4.5 | pass, scoped | 70 self-loop and 43 two-node-through cycle cases still refuse/remove the loop without hanging. Parameter-wire and larger adversarial shapes remain. |
+| B4.6 | could not test completely | **All 82** disconnected-branch controls now preserve the audible branch's events. Muted/parallel branch variants and shared DSP effects were not exhausted. |
+| B4.7 | FAIL | F6. All 833 cases queried the emitted number argument against its mapping/range contract; the 800 passing cases also queried the final four-cycle pattern. The 33 failing bounds stop that case before its final-pattern query. All **833 unplug checks** restored identical baseline code, and all **196 wrong-type cases** were refused at the jack and removed through validate/normalize. |
+| B4.8 | could not test completely | The 60 root/scale/receiver controls no longer emit an out-of-scale pitch. Unsupported chord steps may be rests **with a message**, accepted as a refusal control rather than as successful chord synthesis. Every degree/extension, unplug/replug and no-Key variants remain. |
+| X1.1 | pass, scoped | **34 LESSONS graphs plus five library boards**, loaded through validate/normalize, compiled and queried for eight cycles in real Strudel with the evaluated tempo: all 39 nonempty, no compile/guard/query errors. This is event playback, not downloaded samples or actual speakers. |
+| X1.2 | could not test completely | Identical-graph, position and ID controls now keep Output code unchanged. Parameter-key permutations and every module/Source-name case remain. |
+| X2.1 | FAIL under strict event fields; incomplete originals | The 39 normalized example boards round-trip with equal musical events/tempo after enharmonic pitch normalization. Of eight `tools/*.strudel` originals: bell, Corporeal, dash-train pass strict comparisons; Made to Stray changes gain/velocity representation with the tiny numerical error below; four originals are refused by the unchanged guard, so were not executed. `scripts/corpus/` is absent at this revision. |
+| X9.2 | FAIL | F6 violates the number range contract. No UI/persistence/driven-knob display pass is claimed. |
+
+**Number-sweep rule.** Slider values were tested at target low/middle/high; Macro sweep and multiply at 0/0.5/1, including the documented logarithmic curve; Wave inside its configured endpoints; Random step/cycle/glide in Any and Whole with deliberately over-wide configured bounds; Number Pattern at the target midpoint. Source expressions were extracted from the guarded compiler output and sampled 64 times/cycle over four cycles. Expected values/bounds came from the independent source/target contract, not from treating that output as its own reference. Literal formatting comparisons allow 0.00051 for the compiler's three-decimal number spelling. Live slider movement, all wave shapes and every source parameter are not completed A2/A8 checks.
+
+**Admission control.** The fresh 3,160-case type sweep has zero jack/validate-normalize mismatches. The six former `trigger -> Chop/Jux` C-IDs are now negative-admission cases rather than passing sound transformations. This pass does not treat silently deleting an unsupported connection as identical playback of the old invalid board.
+
+**Chord refusal qualification.** D61 fixes the out-of-scale emission by refusing unsupported step shapes. Do not describe silent pentatonic/blues chord steps as a recovered chord. The broad statement “pentatonic and blues keys have no ordinary triads” is too strong: the C-minor-pentatonic pitch set in `SCALES` contains C/Eb/G. The implemented skip-two-degree-to-named-chord algorithm may not represent a requested shape; that limitation is what the warning/documentation should describe. No additional voicing feature is proposed here.
+
+#### Precision note: exact fields versus near-equal amplitude
+
+Made to Stray still has **132 events over eight cycles** before and after import. Onsets, ends, pitches and all controls except gain/velocity match. The importer intentionally combines compatible lanes and rewrites their gains as one gain times velocities. The largest measured default-linear effective-gain error is **0.000016**; e.g. gain 0.29 becomes `0.36 * 0.8056 = 0.290016`, and 0.24 becomes `0.36 * 0.6667 = 0.240012`.
+
+- **Observed:** strict event-object equality fails. An explicitly separate comparison of `gain * velocity` passes a **0.00002** absolute tolerance; it was not silently substituted for the strict result.
+- **Inferred source:** `src/importer.js:1334–1336` rounds the lane gain ratio to four decimals. The installed `superdough/superdough.mjs:606–611` multiplies gain and velocity after their gain curves; the default curve is identity (`:65`). Non-default gain curves or future velocity behavior are not covered by this equivalence.
+- Existing `scripts/verify.mjs:1654–1661` compares combined gain to three decimals. That supports its rounded amplitude claim, not exact raw control equality. Preserve the strict and musical/tolerance reports separately. No audible degradation is claimed, and I do **not** recommend sacrificing the useful folding optimization or adding modules just to erase an imperceptibility assumption. State the tolerance rather than call this bit-exact.
+
+The four original song refusals were **coastline** (`samples`), **feel-good** (`sound` as a top-level function), **oleander** (`setcps`) and **riding-46** (variable declaration). These are observations of the unchanged admission boundary, not requests to expand it. No original was evaluated around the guard or allowed to download a pack. The corresponding import/original reference work therefore remains incomplete.
+
+#### Method, artifacts and limits
+
+- Isolated branch `codex/review-handoff-0018-pass3`, baseline `a99dbe7`; locked install and full **`npm test` exited 0** (`/tmp/patchboard-0018-pass3-baseline.log`). Ran handoff context/list. Read D60/D61 and the changed module/compiler/chord contracts alongside the standing plan/instructions. No src/scripts/plan/main/music files edited.
+- Run from this checkout: `node --import ./scripts/stub-loader.mjs /tmp/patchboard-0018-pass3-numbers.mjs`. Supporting scripts with the same prefix: `random-minimal.mjs`, `arrange.mjs`, `cables.mjs`, `wiring.mjs`, `keys-cycles.mjs`, `id-order.mjs`, `examples.mjs`, `songs.mjs`; shared helper `fixture.mjs`. Their named `-results.json` files and `.log` files stay under `/tmp`, outside the commit. Numbers has a case-by-case checkpoint. All probes run at one fixed committed revision.
+- The example runner initially used old serialized graphs directly and compared flat/sharp spellings as different strings. It was corrected to use the app's actual validate/normalize admission and normalize enharmonic spellings, then rerun before reporting product findings. Those preliminary mismatches are not bugs. Each evaluation resets the reference tempo, and event queries use its actual CPS; round-trip tempo is compared too.
+- X2.1's strict/tolerant Made-to-Stray difference was retained, not hidden by that correction. Controls other than the explicitly analyzed gain/velocity pair are still compared. No processor PCM, loudness, sample availability or actual keyboard UI is inferred from these Node queries.
+
+#### X1–X12 continuation / not done
+
+**X1:** 39 admitted examples passed eight-cycle compilation; broad determinism, Source portable/run equivalence, source spans and stress remain. **X2:** examples and eight guarded original attempts are recorded above; blocked originals, full mini/adversarial corpus and per-module/non-default import still remain. **X3:** no new full Source switch/trim/envelope/picture work.
+
+**X4:** no new browser memory or lifecycle test; do not infer closure of Pass 2 F4/F5 from this pass. `src/engine.js` and `src/samplesource.js` have no committed change between `afa36f2` and this baseline. Uncommitted main fixes were left alone. **X5:** every executable probe string was checked; no broad new escape/share-bomb audit or guard extension. **X6:** unplug code equality is not save/undo/export/storage certification; those checks remain.
+
+**X7:** no audio engine, performance gate, long session, phone, recording or live feedback verification this pass. **X8:** only the scoped key/refusal and example data controls; no full grid/MIDI interaction pass. **X9:** the number data path was tested, with F6; rendering/live values/persistence and view diagrams remain. **X10:** no browser/accessibility/layout/device pass. **X11:** no rooms work or new design review. **X12:** example event checks do not establish every lesson's UI text, library dialog or AI helper behavior.
+
+Next: repair/verify F6; verify Pass 2's audio/memory fixes once committed; complete the unfinished fan-in/mute/key and compile/import/save checks, then move through Part A as planned. All unlisted IDs remain **not done**. This is another bounded partial pass, not completion of the master audit.
+
+Source: written by Codex on 2026-12-01.
+
 ## Disposition
 <!-- sender: after reading the Response, one line per numbered finding: accepted | rejected | deferred, with the reason and where it went (ROADMAP section, DECISIONS entry, or a task) -->
 
@@ -294,3 +374,8 @@ Ingested 2026-12-01, Pass 2 (D63). Pass 2 ran at `afa36f2`, which is BEFORE the 
 - D58 precision correction: accepted. The scanner accepts an overstated final `data` size as a streamed WAV and counts the bytes actually present; it refuses overlong JUNK and other chunks that run past the end. The decision text and the plan wording will say so.
 - X1.2, X4.5, X5.2, B4.8: statuses at this baseline are stale or partial as described above; rerun at `a99dbe7` or later.
 - Confirmed by Codex as fixed at `afa36f2`: 0014 F1, F2, F3 (display), F4 (bracket grids), 0015 F1 to F3 (ambiguous WAV, decoder rate, reverse accounting), F4, F5, F7. Two checks are partial: F6 (see F4 above) and flat literal patterns (excluded on purpose, D59).
+
+Update 2026-12-01 (D74), Pass 3 ingested.
+- F6 (Pass 3): accepted - confirmed (the generated code and events reproduced it: delay feedback 1 on a dial that stops at 0.95). Whole numbers now come from the whole numbers inside the dial: the range is stretched from (first whole number - 0.5) to (last whole number + 0.5) and then rounded, so none lands outside and each gets an equal share; where no whole number fits (pulse width 0.05 to 0.95) nothing is rounded and an issue says why. `src/compile.js` (`randomTokens`). Tests: "Random whole (0018 F6)" x3 (events checked, not only the code) and the updated transpose test. Consequence the owner should know: a Whole Random on a dial like delay feedback (0 to 0.95) can only give 0.
+- Arrange: the four Random-like sources on the order jack are confirmed unsupported by design (resolved in Pass 3).
+- Still open for the next pass: the real-browser Sample Source memory checks, the Stop recorder control with a positive control, B4.4 other fan-ins, X-series.

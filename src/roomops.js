@@ -73,6 +73,11 @@ export function checkOps(ops) {
   for (const o of ops) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return 'a change is not an object';
     const idOk = (v) => typeof v === 'string' && ID.test(v);
+    if (o.expect !== undefined) {   // an undo says what it expects to find: { is: value } or { none: true } (0019 F3)
+      const e = o.expect;
+      if (!e || typeof e !== 'object' || Array.isArray(e) || !('is' in e || e.none === true)) return 'a change has an unusable condition';
+      if ('is' in e && bytesOf(e.is) > OP_LIMITS.value) return 'a condition is too large';
+    }
     switch (o.op) {
       case 'addNode': case 'replaceNode':
         if (!o.node || typeof o.node !== 'object' || !idOk(o.node.id)) return 'a module has no valid id';
@@ -233,7 +238,44 @@ export function guardedInverse(forward, before, current) {
       default: break;
     }
   }
-  return { ops: out, skipped };
+  // each kept operation carries what it expects to find, and the server checks that at the moment it applies it: the check above ran on this screen, and somebody may have changed it since (0019 F3)
+  // several changes to one setting (a drag) come back as one: only the last of them, which puts back the oldest value, is kept; each would expect the value the whole group left
+  const lastOf = new Map(); out.forEach((o, i) => { if (o.op === 'setField' || o.op === 'setParam') lastOf.set(key(o), i); });
+  const withExpect = out.filter((o, i) => !(o.op === 'setField' || o.op === 'setParam') || lastOf.get(key(o)) === i).map((o) => {
+    switch (o.op) {
+      case 'setField': case 'setParam': { const w = left.get(key(o)); return { ...o, expect: w === undefined ? { none: true } : { is: copy(w) } }; }
+      case 'removeNode': return left.has(`node:${o.id}`) ? { ...o, expect: { is: copy(left.get(`node:${o.id}`)) } } : o;
+      case 'replaceNode': return left.has(`node:${o.node.id}`) ? { ...o, expect: { is: copy(left.get(`node:${o.node.id}`)) } } : o;
+      case 'removeWire': return left.has(`wire:${o.id}`) ? { ...o, expect: { is: copy(left.get(`wire:${o.id}`)) } } : o;
+      case 'setGroups': return { ...o, expect: { is: copy(left.get('groups') || []) } };
+      default: return o;
+    }
+  });
+  return { ops: withExpect, skipped };
+}
+
+// What an operation's condition looks at, on a board
+const stateFor = (g, o) => {
+  const node = (id) => g.nodes.find((n) => n.id === id);
+  switch (o.op) {
+    case 'setField': return node(o.id)?.[o.key];
+    case 'setParam': return (node(o.id)?.params || {})[o.key];
+    case 'removeNode': return node(o.id);
+    case 'replaceNode': return node(o.node.id);
+    case 'removeWire': return g.wires.find((w) => w.id === o.id);
+    case 'setGroups': return g.groups || [];
+    default: return undefined;
+  }
+};
+// Applies the conditions one operation at a time: an operation whose condition no longer holds is left out and reported, the others go on. The conditions are removed before applying.
+function applyConditions(graph, ops) {
+  let g = graph; const kept = [], left = [];
+  for (const o of ops) {
+    if (o.expect === undefined) { kept.push(o); g = applyOps(g, [o]).graph; continue; }
+    const { expect, ...bare } = o, now = stateFor(g, bare), ok = 'is' in expect ? same(now, expect.is) : now === undefined;
+    if (ok) { kept.push(bare); g = applyOps(g, [bare]).graph; } else left.push(`somebody changed ${bare.key || 'that'} since, so that part of the undo was left`);
+  }
+  return { ops: kept, left };
 }
 
 // ---------- a client's side (section 7) ----------
@@ -264,7 +306,9 @@ export function createSync(graph, startRev = null) {
     get rev() { return lastRev; },
     reject(opId) { pending = pending.filter((p) => p.opId !== opId); },                         // the server refused it: it never happened
     // a welcome: the server's whole board. My pending changes are NOT silently replayed or dropped: they are returned for the caller to resubmit or to tell the person they were abandoned.
-    replaceConfirmed(g, rev) { confirmed = clone(g); if (rev !== undefined && lastRev !== null) lastRev = rev; const was = pending; pending = []; return was; },
+    // 0019 F1: they are kept, not cleared: the server may have taken them (its answer is still coming, or its board already holds them) and the caller sends them again under the same id.
+    // A welcome older than what this client has already seen is refused (null).
+    replaceConfirmed(g, rev) { if (rev !== undefined && lastRev !== null && rev < lastRev) return null; confirmed = clone(g); if (rev !== undefined && lastRev !== null) lastRev = rev; return pending.slice(); },
   };
 }
 
@@ -278,12 +322,15 @@ export function createRoomCore(graph) {
     receive(ops) {
       const bad = checkOps(ops); if (bad) return { ok: false, reason: bad };
       let next;
+      const cond = ops.some((o) => o.expect !== undefined) ? applyConditions(current, ops) : { ops, left: [] };
+      ops = cond.ops;
+      if (!ops.length) return { ok: true, rev, applied: [], dropped: cond.left };
       // all or nothing: a change that cannot make sense (a module or cable that already exists, no room, a cable to something that is not there) refuses the whole message;
       // only "already gone" and "an edit to a module somebody removed" are harmless races, and those are reported, not hidden (0017 F5)
       const run = applyOps(current, ops), harmless = (d) => /already gone|that module is gone/.test(d.why), hard = run.dropped.filter((d) => !harmless(d));
       if (hard.length) return { ok: false, reason: 'the change was refused as a whole: ' + hard[0].why };
       try { next = settle(run.graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
-      const applied = diffGraph(current, next), dropped = run.dropped.map((d) => d.why);
+      const applied = diffGraph(current, next), dropped = [...cond.left, ...run.dropped.map((d) => d.why)];
       if (!applied.length) return { ok: true, rev, applied, dropped };
       current = next; rev++;
       return { ok: true, rev, applied, dropped };

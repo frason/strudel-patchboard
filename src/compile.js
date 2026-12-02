@@ -198,6 +198,14 @@ function compileBoard(g, reserved) {
       const a = Math.max(lo, spec.min), b = Math.min(hi, spec.max);
       if (a <= b) { lo = a; hi = b; } else { lo = spec.min; hi = spec.max; }
     }
+    // Whole numbers come from the whole numbers INSIDE the range (0018 F6): rounding a number that was only bounded could land outside it (a feedback of 1 on a knob that stops at 0.95).
+    // Stretching 0 to 1 over (first whole number - 0.5) to (last whole number + 0.5) and then rounding gives each whole number inside an equal share. Where there is none, no rounding is written and the issue says so.
+    let whole = p.whole === 'whole';
+    if (whole) {
+      const first = Math.ceil(lo - 1e-9), last = Math.floor(hi + 1e-9);
+      if (first > last) { whole = false; issues.push({ node: src.id, msg: `Random is set to whole numbers, but there is no whole number between ${fmt(lo)} and ${fmt(hi)}${bounded ? ' (the range of "' + spec.label + '")' : ''}, so it gives numbers with decimals.` }); }
+      else { lo = first - 0.5; hi = last + 0.5; }
+    }
     const glide = p.rate === 'glide', log = !!(bounded && spec.log);
     const base = glide ? 'perlin' : 'rand';
     const toks = [S(base, { ...m, note: glide ? 'perlin is smooth random noise: it drifts between 0 and 1 instead of jumping.' : 'rand is a random number between 0 and 1, different every time it is asked.' })];
@@ -205,7 +213,7 @@ function compileBoard(g, reserved) {
     toks.push(S(`.range(${fmt(lo)}, ${fmt(hi)})`, { ...m, note: `.range(${fmt(lo)}, ${fmt(hi)}) stretches 0 to 1 across the range${bounded ? ' of this dial' : ''}.` }));
     if (glide) { if (Number(p.slow) !== 1) toks.push(S(`.slow(${fmt(Number(p.slow))})`, { ...m, note: `.slow(${fmt(Number(p.slow))}) makes the wandering take ${fmt(Number(p.slow))} cycles.` })); }
     else { const n = p.rate === 'cycle' ? 1 : Math.max(1, Math.round(Number(p.steps))); toks.push(S(`.segment(${n})`, { ...m, note: `.segment(${n}) takes ${n} random number${n > 1 ? 's' : ''} per cycle and holds each one until the next.` })); }
-    if (p.whole === 'whole') toks.push(S('.round()', { ...m, note: '.round() makes every number a whole number.' }));
+    if (whole) toks.push(S('.round()', { ...m, note: '.round() makes every number a whole number (the range above is stretched half a step past the first and last whole numbers, so every whole number inside the dial gets an equal share and none lands outside it).' }));
     if (!glide && Number(p.loop) > 0) toks.push(S(`.ribbon(${Number(p.loop)}, 1)`, { ...m, role: 'knob', key: 'loop', note: `ribbon(${Number(p.loop)}, 1) takes cycle ${Number(p.loop)} of the randomness and repeats it forever, so it stops changing.` }));
     return toks;
   }
