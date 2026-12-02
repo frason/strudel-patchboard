@@ -139,6 +139,8 @@ Cursor position (in board coordinates), selection and "editing module X" are kep
 4. Whether the owner's Cloudflare plan allows Durable Objects, and what they cost per room-hour and per message at expected use, **is not known to me**: the owner needs to check the plan, and the first deploy should be a small spike (one room, two browsers) with the Cloudflare dashboard open.
 5. The rest of the site does not change; the security headers change only if the spike shows `connect-src 'self'` is not enough.
 
+**Free plan (D77, 2026-12-02).** The owner's plan is Workers Free: the cost cap is $0 and a limit means the room stops, not a bill. Saves are batched (every 5 s and when the last person leaves) because storage writes are limited; the Worker refuses new rooms at 90% of the day's allowance (`createBudget`). Phase 1 is built: `worker/roomauth.js`, `worker/roomlogic.js`, `scripts/room-server-test.mjs`.
+
 ## 12. Build plan, and the tests that come first
 
 Each phase ends with `npm test` passing, and no phase after 0 starts before the review in section 14.

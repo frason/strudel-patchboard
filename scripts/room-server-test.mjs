@@ -1,0 +1,162 @@
+// Rooms (G2) phase 1: the server's logic run in Node against simulated sockets. No Cloudflare, no network. Run: npm run test:rooms
+import { readFileSync } from 'node:fs';
+import { createRoom, createBudget, cleanName, can, ROOM_LIMITS, DAY } from '../worker/roomlogic.js';
+import { newRoomSecrets, authorize, rotate, sha256hex } from '../worker/roomauth.js';
+import { emptyGraph, makeNode } from '../src/graph.js';
+import { diffGraph } from '../src/roomops.js';
+
+let failures = 0;
+const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond || !extra ? '' : '  [' + extra + ']')); if (!cond) failures++; };
+let clock = 1_000_000; const now = () => clock;
+const board = () => { const g = emptyGraph(), a = makeNode('melody', 10, 10), s = makeNode('synth', 200, 10), o = makeNode('output', 400, 10); g.nodes.push(a, s, o); g.wires.push({ id: 'w0', from: { node: a.id, port: 'out' }, to: { node: s.id, port: 'in' } }, { id: 'w1', from: { node: s.id, port: 'out' }, to: { node: o.id, port: 'in' } }); return g; };
+const sock = () => { const c = { got: [], closed: null, meta: undefined, send(t) { c.got.push(JSON.parse(t)); }, close(why) { c.closed = why; } }; return c; };
+const last = (c, t) => [...c.got].reverse().find((m) => m.t === t);
+const say = (room, c, m) => room.message(c, typeof m === 'string' ? m : JSON.stringify(m));
+const link = (value) => ({ kind: 'link', value });
+let seq = 0;
+async function join(room, value, name = 'Ann', clientId = 'c' + ++seq) { const c = sock(); room.open(c); await say(room, c, { t: 'hello', v: 1, credential: link(value), name, clientId, rev: 0 }); c.id = clientId; return c; }
+const edit = (g, f) => { const b = JSON.parse(JSON.stringify(g)); f(b); return diffGraph(g, b); };
+
+// ---- authorize: good and hostile credentials ----
+const S = await newRoomSecrets();
+check('authorize: the three links give owner, editor and viewer', (await authorize(link(S.links.maker), S.facts)).role === 'owner' && (await authorize(link(S.links.edit), S.facts)).role === 'editor' && (await authorize(link(S.links.watch), S.facts)).role === 'viewer');
+const hostile = [null, undefined, 'abc', {}, { kind: 'link' }, { kind: 'link', value: 5 }, { kind: 'link', value: '' }, { kind: 'link', value: 'z'.repeat(32) }, { kind: 'link', value: S.links.edit.toUpperCase() }, { kind: 'link', value: S.links.edit + '0' }, { kind: 'link', value: S.links.edit.slice(1) }, { kind: 'account', value: S.links.edit }, { kind: 'link', value: '__proto__' }, { kind: 'link', value: [S.links.edit] }, { kind: 'link', value: { toString: () => S.links.edit } }, { kind: 'link', value: sha256hex ? await sha256hex(S.links.edit) : '' }];
+const refusals = []; for (const h of hostile) refusals.push(!!(await authorize(h, S.facts)).refused);
+check('authorize: sixteen hostile or wrong credentials are all refused', refusals.every(Boolean), refusals.join());
+check('the room stores only hashes of the links', !JSON.stringify(S.facts).includes(S.links.edit) && !JSON.stringify(S.facts).includes(S.links.maker) && /^[0-9a-f]{64}$/.test(S.facts.hashes.edit));
+
+// ---- joining, roles, changes ----
+{
+  const secrets = await newRoomSecrets(), room = createRoom({ graph: board(), auth: { authorize, rotate }, now, facts: secrets.facts });
+  const ann = await join(room, secrets.links.edit, 'Ann'), bob = await join(room, secrets.links.edit, 'Bob'), vic = await join(room, secrets.links.watch, 'Vic');
+  check('welcome gives the role, the whole board, the revision and the people', last(ann, 'welcome')?.role === 'edit' && last(ann, 'welcome').graph.nodes.length === 3 && last(ann, 'welcome').rev === 0 && last(vic, 'welcome').role === 'watch');
+  check('everybody already in is told when somebody joins', last(ann, 'people')?.people.length === 3 && last(bob, 'people')?.people.some((p) => p.name === 'Vic' && p.role === 'watch'));
+  const ops1 = edit(room.graph, (g) => { g.nodes[0].x = 55; });
+  await say(room, ann, { t: 'ops', opId: 'a1', ops: ops1 });
+  check('an accepted change is acknowledged and sent to everybody else, in order', last(ann, 'ack')?.rev === 1 && last(bob, 'ops')?.rev === 1 && last(vic, 'ops')?.from === ann.id && !last(ann, 'ops') && room.graph.nodes[0].x === 55);
+  const before = bob.got.length;
+  await say(room, ann, { t: 'ops', opId: 'a1', ops: ops1 });
+  check('a change sent twice is answered twice and applied once', last(ann, 'ack').rev === 1 && room.rev === 1 && bob.got.length === before);
+  await say(room, vic, { t: 'ops', opId: 'v1', ops: edit(room.graph, (g) => { g.nodes[0].x = 1; }) });
+  check('a watch link cannot change the board', /only watch/.test(last(vic, 'ack').reject) && room.graph.nodes[0].x === 55 && room.rev === 1);
+  await say(room, bob, { t: 'ops', opId: 'b1', ops: [{ op: 'removeNode', id: 'nope' }, { op: 'addWire', wire: { id: 'wz', from: { node: 'zz', port: 'out' }, to: { node: 'yy', port: 'in' } } }] });
+  check('a change that cannot make sense is refused as a whole, nothing is forwarded', !!last(bob, 'ack').reject && room.rev === 1 && !last(ann, 'ops'));
+  check('a refused change moves nothing', room.rev === 1 && room.graph.nodes.length === 3);
+  await say(room, ann, { t: 'presence', x: 5, y: 'NaN', sel: ['a', 'b"><x', 7, 'c'], editing: 'n1' });
+  const pr = last(bob, 'presence');
+  check('presence is cleaned, relayed to the others only, and not part of the revision', pr?.data.x === 5 && pr.data.y === null && pr.data.sel.join() === 'a,c' && !last(ann, 'presence') && room.rev === 1);
+  await say(room, vic, { t: 'presence', x: 1, y: 1 });
+  check('a person who only watches still has a cursor', last(bob, 'presence')?.from === vic.id);
+  let relayed = 0; const mark = bob.got.length; for (let i = 0; i < 40; i++) await say(room, ann, { t: 'presence', x: i, y: i }); relayed = bob.got.length - mark;
+  check('presence is limited to about ten a second', relayed >= 8 && relayed <= 12, String(relayed));
+  clock += 2000;
+
+  // ---- hostile frames ----
+  const hostileFrames = ['{', '[]', 'null', '"x"', JSON.stringify({ t: 5 }), JSON.stringify({ t: 'launch' }), JSON.stringify({ t: 'ops' }), '{"t":"ops","opId":"x","ops":"no"}', '{"t":"ops","opId":"x","ops":[{"op":"setParam","id":"__proto__","key":"__proto__","value":1}]}', 'x'.repeat(ROOM_LIMITS.frame + 1)];
+  const res = [];
+  for (const f of hostileFrames) { const c = await join(room, secrets.links.edit, 'Zed', 'h' + ++seq).catch(() => null); if (!c || c.closed) { res.push('nojoin'); continue; } await say(room, c, f); res.push(c.closed || last(c, 'ack')?.reject || 'ignored'); room.closed(c); }
+  check('hostile frames are refused or closed and the board is untouched', res.every((r) => r !== 'ignored' && r !== 'nojoin') && room.rev === 1 && room.graph.nodes.length === 3, res.join(' | '));
+  check('no prototype pollution came of it', ({}).polluted === undefined && Object.keys(Object.prototype).length === 0);
+  const strange = sock(); room.open(strange); await say(room, strange, { t: 'ops', opId: 'q', ops: [] });
+  check('a connection that has not said hello gets nothing', strange.closed === 'say hello first');
+  const idle = sock(); room.open(idle); clock += ROOM_LIMITS.helloMs + 1; room.sweep();
+  check('a connection that never says hello is closed', idle.closed === 'no hello');
+  const bad = sock(); room.open(bad); await say(room, bad, { t: 'hello', v: 1, credential: link('0'.repeat(32)), name: 'X', clientId: 'x1' });
+  check('a wrong link is closed with a plain reason and sees no board', /not valid/.test(bad.closed) && !last(bad, 'welcome'));
+  const v2 = sock(); room.open(v2); await say(room, v2, { t: 'hello', v: 2, credential: link(secrets.links.edit), name: 'X', clientId: 'x2' });
+  check('a client of another version is told to reload', /reload/.test(v2.closed));
+  const twin = sock(); room.open(twin); await say(room, twin, { t: 'hello', v: 1, credential: link(secrets.links.edit), name: 'Ann', clientId: ann.id });
+  check('the same tab cannot join twice', /already/.test(twin.closed));
+  const ann2 = await join(room, secrets.links.edit, 'Ann');
+  check('two people with one name get distinct names', last(ann2, 'welcome') && room.count && last(bob, 'people').people.filter((p) => p.name.startsWith('Ann')).length === 2 && new Set(last(bob, 'people').people.map((p) => p.name)).size === last(bob, 'people').people.length);
+  check('names are cleaned', cleanName('  <b>Sam</b>\u0007  Lee ') === 'bSamb Lee' && cleanName('') === 'Guest' && cleanName('x'.repeat(99)).length === 24 && cleanName(5) === 'Guest' && cleanName('Zoë  Ng') === 'Zoë Ng');
+
+  // ---- rate limit ----
+  const rl = await join(room, secrets.links.edit, 'Rate'); let refused = 0;
+  for (let i = 0; i < 100; i++) { await say(room, rl, { t: 'ops', opId: 'r' + i, ops: edit(room.graph, (g) => { g.nodes[1].x = i; }) }); if (/too many/.test(last(rl, 'ack').reject || '')) refused++; }
+  check('changes beyond a burst of 60 in an instant are refused', refused >= 30 && refused <= 45, String(refused));
+  clock += 10_000;
+}
+
+// ---- limits on people ----
+{
+  const secrets = await newRoomSecrets(), room = createRoom({ graph: board(), auth: { authorize, rotate }, now, facts: secrets.facts });
+  const editors = []; for (let i = 0; i < 7; i++) editors.push(await join(room, secrets.links.edit, 'E' + i));
+  check('at most six people edit; the seventh is told to watch instead', editors.slice(0, 6).every((c) => !c.closed) && /watch/.test(editors[6].closed || ''));
+  const w1 = await join(room, secrets.links.watch, 'W1'), w2 = await join(room, secrets.links.watch, 'W2'), w3 = await join(room, secrets.links.watch, 'W3');
+  check('watchers fill the room up to eight, the ninth is refused', !w1.closed && !w2.closed && /full/.test(w3.closed || ''));
+  check('every person gets a colour of their own', new Set(editors.slice(0, 6).map((c) => c.meta.color)).size === 6);
+}
+
+// ---- reset, delete, kill switch, expiry, saving ----
+{
+  const secrets = await newRoomSecrets(), auth = { authorize, rotate }, room = createRoom({ graph: board(), auth, now, facts: secrets.facts });
+  const ed = await join(room, secrets.links.edit, 'Ed'), mk = await join(room, secrets.links.maker, 'Maker');
+  check('the private maker key makes the owner, who also edits', last(mk, 'welcome').maker === true && last(mk, 'welcome').role === 'edit' && last(ed, 'welcome').maker === false);
+  await say(room, ed, { t: 'reset' });
+  check('an editor cannot reset the links or delete the room', !!last(ed, 'error') && !ed.closed && !mk.closed);
+  await say(room, ed, { t: 'delete' });
+  check('an editor cannot delete the room', !room.isDeleted);
+  await say(room, mk, { t: 'reset' });
+  const fresh = last(mk, 'reset').links;
+  check('reset closes everyone at once and answers the maker with the new links', ed.closed && mk.closed && /reset/.test(ed.closed) && fresh.edit && fresh.watch && room.count === 0);
+  const old = await join(room, secrets.links.edit, 'Old'), neu = await join(room, fresh.edit, 'New'), mk2 = await join(room, secrets.links.maker, 'Maker');
+  check('after a reset the old links stop working, the new ones and the maker key work', !!old.closed && !neu.closed && !mk2.closed);
+  room.setEnabled(false);
+  check('the kill switch closes everyone with a plain reason and refuses new people', /switched off/.test(neu.closed) && /switched off/.test((await join(room, fresh.edit, 'Late')).closed));
+  room.setEnabled(true);
+  const back = await join(room, fresh.edit, 'Back'); check('and the switch can be turned back on', !back.closed);
+  await say(room, back, { t: 'ops', opId: 's1', ops: edit(room.graph, (g) => { g.nodes[0].x = 77; }) });
+  check('saving is batched: a change is not due at once, it is after five seconds', room.due(now()) === false && room.due(now() + 5001) === true);
+  const snap = room.snapshot(); room.saved(now() + 5001);
+  check('after a save nothing is due', room.due(now() + 99999) === false);
+  const woke = createRoom({ snapshot: JSON.parse(JSON.stringify(snap)), auth, now, facts: snap.facts });
+  check('a room woken from its snapshot has the same board and keeps counting revisions', woke.graph.nodes[0].x === 77 && woke.rev === snap.rev && snap.rev >= 1);
+  const again = await join(woke, fresh.edit, 'Again'); await say(woke, again, { t: 'ops', opId: 'z', ops: edit(woke.graph, (g) => { g.nodes[0].x = 3; }) });
+  check('and the next change is the next revision', last(again, 'ack').rev === snap.rev + 1);
+  [mk2, back, again].forEach((c) => { room.closed(c); woke.closed(c); });
+  room.closed(mk2); room.closed(back);
+  const t0 = now(); check('a room with nobody in it is due to be saved and to be deleted 24 hours later', room.due() && room.alarmAt() >= t0 && room.alarmAt() - t0 <= ROOM_LIMITS.lifeMs && !room.expired(t0 + ROOM_LIMITS.lifeMs - 2000));
+  check('it expires after the day', room.expired(room.alarmAt() + 1));
+  const comeback = await join(room, fresh.edit, 'Early');
+  check('somebody returning stops the countdown', room.alarmAt() === null && !room.expired(room.alarmAt() ?? 0 + 1e12));
+  const del = await join(room, secrets.links.maker, 'Maker3'); await say(room, del, { t: 'delete' });
+  check('the maker can delete the room: everyone is closed and it is gone', room.isDeleted && comeback.closed === 'the room was deleted' && room.expired());
+}
+
+// ---- the identity seam: handlers work with a fake authorizer and never see a secret ----
+{
+  const fake = { async authorize(cred) { return cred && cred.kind === 'account' ? { principal: { kind: 'account', id: 'u-' + cred.value }, role: cred.value === 'boss' ? 'owner' : 'editor' } : { refused: 'sign in' }; }, async rotate() { return { edit: 'e', watch: 'w' }; } };
+  const room = createRoom({ graph: board(), auth: fake, now });
+  const c = sock(); room.open(c); await say(room, c, { t: 'hello', v: 1, credential: { kind: 'account', value: 'boss' }, name: 'Boss', clientId: 'acct1' });
+  check('with account-kind principals the handlers work without any secret', last(c, 'welcome')?.maker === true && c.meta.principal.kind === 'account' && !!c.meta.clientId);
+  await say(room, c, { t: 'ops', opId: 'k', ops: edit(room.graph, (g) => { g.nodes[0].x = 9; }) });
+  check('and a change by that person is applied', room.graph.nodes[0].x === 9);
+  const src = readFileSync(new URL('../worker/roomlogic.js', import.meta.url), 'utf8');
+  check('roomlogic.js never mentions a secret or a digest (only roomauth.js reads them)', !/token|hash|sha-?256|secret/i.test(src), (src.match(/token|hash|sha-?256|secret/i) || [''])[0]);
+  check('abilities are a closed table', can('owner', 'resetLinks') && can('editor', 'edit') && !can('editor', 'delete') && !can('viewer', 'edit') && can('viewer', 'watch') && !can('nobody', 'watch'));
+}
+
+// ---- the free plan's daily allowance ----
+{
+  let day = '2026-12-02'; const b = createBudget({}, () => day);
+  check('a new day starts with room to make rooms', b.canMakeRoom() && b.used() === 0);
+  b.request(89_000); check('under 90% of the requests a room can still be made', b.canMakeRoom());
+  b.request(2000); check('at 90% new rooms are refused', !b.canMakeRoom());
+  day = '2026-12-03'; check('the next day the counters start again', b.canMakeRoom() && b.state().requests === 0);
+  b.message(2_000_000); check('two million incoming messages count as 100,000 requests', Math.abs(b.used() - 1) < 1e-9 && !b.canMakeRoom());
+  day = '2026-12-04'; b.active(DAY.gbSeconds / DAY.room * 0.95); check('about 28 hours of active room time refuse a new room', !b.canMakeRoom());
+}
+
+// ---- cost of one change on a big board (the free plan allows a few milliseconds of CPU per message) ----
+{
+  const g = emptyGraph(); for (let i = 0; i < 380; i++) g.nodes.push(makeNode(i % 2 ? 'synth' : 'melody', i * 3, i));
+  const secrets = await newRoomSecrets(), room = createRoom({ graph: g, auth: { authorize, rotate }, now, facts: secrets.facts });
+  const c = await join(room, secrets.links.edit, 'Big'); const times = [];
+  for (let i = 0; i < 20; i++) { clock += 1000; const ops = edit(room.graph, (b) => { b.nodes[5].x = 1000 + i; }); const t = performance.now(); await say(room, c, { t: 'ops', opId: 'big' + i, ops }); times.push(performance.now() - t); }
+  times.sort((a, b) => a - b); const med = times[10];
+  console.log(`     (one change on a 380-module board: median ${med.toFixed(2)} ms, worst ${times[19].toFixed(2)} ms in Node)`);
+  check('one change on a 380-module board is answered, and fast enough to leave room under the free plan CPU limit', last(c, 'ack').rev === 20 && med < 10, med.toFixed(2));
+}
+if (failures) { console.log(`\n${failures} FAILED`); process.exit(1); }
+console.log('\nrooms server logic: all ok');

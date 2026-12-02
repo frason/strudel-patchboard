@@ -318,6 +318,7 @@ export function createRoomCore(graph) {
   return {
     get graph() { return current; },
     get rev() { return rev; },
+    restoreRev(r) { if (Number.isInteger(r) && r >= 0) rev = r; },   // a room woken from storage keeps counting where it was
     // returns { ok: true, rev, applied } (applied = what really changed, as a diff of the stored boards) or { ok: false, reason }
     receive(ops) {
       const bad = checkOps(ops); if (bad) return { ok: false, reason: bad };
