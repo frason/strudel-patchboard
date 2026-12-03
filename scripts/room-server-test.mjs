@@ -11,7 +11,15 @@ let clock = 1_000_000; const now = () => clock;
 const board = () => { const g = emptyGraph(), a = makeNode('melody', 10, 10), s = makeNode('synth', 200, 10), o = makeNode('output', 400, 10); g.nodes.push(a, s, o); g.wires.push({ id: 'w0', from: { node: a.id, port: 'out' }, to: { node: s.id, port: 'in' } }, { id: 'w1', from: { node: s.id, port: 'out' }, to: { node: o.id, port: 'in' } }); return g; };
 const sock = () => { const c = { got: [], closed: null, meta: undefined, send(t) { c.got.push(JSON.parse(t)); }, close(why) { c.closed = why; } }; return c; };
 const last = (c, t) => [...c.got].reverse().find((m) => m.t === t);
-const say = (room, c, m) => room.message(c, typeof m === 'string' ? m : JSON.stringify(m));
+// older checks name changes 'a1' and say hello without a tab; the server now needs `<tab>:<number>` and a tab, so those are filled in here (the same old name is the same new id). { raw: true } sends as is.
+const legacy = new Map();
+const say = (room, c, m) => {
+  if (m && typeof m === 'object' && !m.raw) {
+    if (m.t === 'hello' && m.tab === undefined) m = { ...m, tab: m.clientId };
+    else if (m.t === 'ops' && c.meta?.tab && !/^[A-Za-z0-9_-]{1,64}:[1-9][0-9]*$/.test(m.opId)) { const k = c.meta.tab + '|' + m.opId; if (!legacy.has(k)) legacy.set(k, legacy.size + 1000); m = { ...m, opId: c.meta.tab + ':' + legacy.get(k) }; }
+  } else if (m && typeof m === 'object') { m = { ...m }; delete m.raw; }
+  return room.message(c, typeof m === 'string' ? m : JSON.stringify(m));
+};
 const link = (value) => ({ kind: 'link', value });
 let seq = 0;
 async function join(room, value, name = 'Ann', clientId = 'c' + ++seq) { const c = sock(); room.open(c); await say(room, c, { t: 'hello', v: 1, credential: link(value), name, clientId, rev: 0 }); c.id = clientId; return c; }
@@ -164,6 +172,44 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   const over = []; for (let i = 0; i < MAKE.overflowPerDay + 5; i++) over.push(c.reserve('new' + i, t).ok);
   check('past the table size new addresses share one bucket with its own daily cap, and the table does not grow', Object.keys(c.state().addrs).length === MAKE.table && over.slice(0, MAKE.overflowPerDay).every(Boolean) && !over[MAKE.overflowPerDay]);
   const d = createBudget({}, () => day); d.request(91_000); check('the day\'s allowance still stops everybody first', !d.reserve('z', t).ok && /allowance/.test(d.reserve('z', t).why));
+}
+
+// ---- handoff 0022: what the first hardening still missed (D84) ----
+{
+  const mk = async () => { const secrets = await newRoomSecrets(), room = createRoom({ graph: board(), auth: { authorize, rotate }, now, facts: secrets.facts }); return { secrets, room }; };
+  const hi = async (room, value, tab, clientId, seqNo = 0) => { const c = sock(); room.open(c); await say(room, c, { t: 'hello', v: 1, raw: true, credential: link(value), name: clientId, clientId, tab, seq: seqNo, rev: 0 }); c.id = clientId; return c; };
+  const setx = (room, x) => edit(room.graph, (g) => { g.nodes[0].x = x; });
+  const raw = (room, c, opId, x) => say(room, c, { t: 'ops', raw: true, opId, ops: setx(room, x) });
+  const ack = (c) => last(c, 'ack');
+  // F1: sixteen other tabs come and go after the first one left; its change then arrives again from a page that says it had sent change 1
+  { const { secrets, room } = await mk(); let a = await hi(room, secrets.links.edit, 'old', 'a1'); await raw(room, a, 'old:1', 11); room.closed(a);
+    for (let i = 0; i < 17; i++) { const c = await hi(room, secrets.links.edit, 'new' + i, 'n' + i); await raw(room, c, 'new' + i + ':1', 20 + i); room.closed(c); }
+    a = await hi(room, secrets.links.edit, 'old', 'a2', 1); await raw(room, a, 'old:1', 11);
+    check('0022 F1: after 17 other tabs the first one is forgotten, yet its resend (the page says it had sent change 1) is refused with a refresh and never overwrites newer music', room.graph.nodes[0].x === 36 && ack(a).resync === true && room.snapshot().outcomes.length <= 16, 'x=' + room.graph.nodes[0].x);
+    await raw(room, a, 'old:2', 50); check('0022 F1: a new change from that same tab (a higher number) runs normally', room.graph.nodes[0].x === 50 && !ack(a).reject); }
+  // F3: a viewer with the same tab id cannot disturb an editor's replay state; it is refused before any state is touched
+  { const { secrets, room } = await mk(); const v = await hi(room, secrets.links.watch, 'victim', 'v1'), e = await hi(room, secrets.links.edit, 'victim', 'e1');
+    check('0022 F3: the same tab id from a different kind of person is not let in beside the editor', v.closed === null ? e.closed !== null : /already in the room/.test(e.closed || v.closed || ''), String(v.closed) + '/' + String(e.closed));
+    const w = (v.closed ? e : v);   // whichever got in
+    const watcher = w === e ? null : v;
+    if (watcher) { await raw(room, watcher, 'victim:9007199254740991', 99); room.closed(watcher); }
+    const e2 = await hi(room, secrets.links.edit, 'victim', 'e2'); await raw(room, e2, 'victim:1', 11);
+    check('0022 F3: after a watcher used the editor\'s tab id and a huge number, the editor\'s change 1 still runs', room.graph.nodes[0].x === 11 && !ack(e2).reject, JSON.stringify(ack(e2))); }
+  // F3: a watcher cannot move an editor's barrier or answers even by trying to edit
+  { const { secrets, room } = await mk(); const v = await hi(room, secrets.links.watch, 'tw', 'v1'); await raw(room, v, 'tw:9', 5);
+    check('0022 F3: a watcher\'s change is refused plainly and leaves nothing in the replay memory', /can only watch/.test(ack(v).reject) && room.snapshot().outcomes.length === 0); }
+  // the same tab from the same kind of person: the new line replaces the old
+  { const { secrets, room } = await mk(); const a = await hi(room, secrets.links.edit, 'same', 'a1'), b = await hi(room, secrets.links.edit, 'same', 'a2');
+    check('0022 F3: the same editor tab connecting again replaces its dead line', a.closed === 'this tab connected again' && b.closed === null && last(b, 'welcome')); }
+  // F4: ids that are not what this app sends are refused, never trimmed or silently unprotected
+  { const { secrets, room } = await mk(); const none = sock(); room.open(none); await say(room, none, { t: 'hello', v: 1, raw: true, credential: link(secrets.links.edit), name: 'x', clientId: 'x1', rev: 0 });
+    check('0022 F4: a hello without a tab is closed with a plain reason', /out of date/.test(none.closed || ''), String(none.closed));
+    const long = sock(); room.open(long); await say(room, long, { t: 'hello', v: 1, raw: true, credential: link(secrets.links.edit), name: 'x', clientId: 'x2', tab: 'x'.repeat(65), rev: 0 });
+    const num = sock(); room.open(num); await say(room, num, { t: 'hello', v: 1, raw: true, credential: link(secrets.links.edit), name: 'x', clientId: 'x3', tab: 42, rev: 0 });
+    check('0022 F4: a 65-character tab and a numeric tab are refused too', !!long.closed && !!num.closed);
+    const c = await hi(room, secrets.links.edit, 'good', 'g1'); const bad = ['good', 'good:0', 'good:01', 'good:1.5', 'good:-1', 'good:abc', 'other:1', 'good:' + '9'.repeat(30), ':1', 'good:1:2'.replace('1:2', 'x'), 'a'.repeat(120) + ':1'];
+    let refused = 0; for (const id of bad) { await raw(room, c, id, 7); if (/valid id/.test(ack(c).reject || '')) refused++; }
+    check('0022 F4: change ids that are not "<this tab>:<positive whole number>" are refused (' + refused + ' of ' + bad.length + ')', refused === bad.length && room.graph.nodes[0].x === 10, refused + '/' + bad.length); }
 }
 
 // ---- handoff 0021: a change sent again, a connection that was removed, the clocks that must start (D80) ----

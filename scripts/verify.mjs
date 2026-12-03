@@ -2413,6 +2413,16 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
         if (core) { const ms = []; for (let i = 0; i < 4; i++) { const b = JSON.parse(JSON.stringify(core.graph)); b.nodes[5].x = 1000 + i; const t = performance.now(); const r = core.receive(R.diffGraph(core.graph, b)); ms.push(performance.now() - t); if (!r.ok) why = r.reason; }
           check('Live room (0021 F4): a change on a dense accepted board (400 modules, 1500 cables) is applied well under a second (it took about 2 s before)', !why && Math.max(...ms) < 800, why || ms.map((x) => x.toFixed(0)).join(' ') + ' ms');
         } else check('Live room (0021 F4): the dense board is accepted or refused cleanly', !!why); }
+      // 0022 F5: a drag (only x or y changes) skips the whole-board check, and a dense four-input Stack board is no worse than the Fast chain on a full-check change
+      { const g = G.emptyGraph(), ids = []; const src = G.makeNode('code', 0, 0, {}); src.id = 'src'; g.nodes.push(src); ids.push('src');
+        for (let i = 0; i < 398; i++) { const n = G.makeNode('stack', i * 10, 50, { n: 4 }); n.id = 's' + i; g.nodes.push(n); ids.push(n.id); }
+        const out = G.makeNode('output', 9999, 0); out.id = 'out'; g.nodes.push(out);
+        let w = 0; for (let i = 1; i < ids.length && w < 1498; i++) for (let k = 1; k <= 4 && i - k >= 0 && w < 1498; k++) g.wires.push({ id: 'w' + w++, from: { node: ids[i - k], port: 'out' }, to: { node: ids[i], port: 'in' + k } });
+        let core = null, why = ''; try { core = R.createRoomCore(g); } catch (e) { why = e.message; }
+        if (core) { const kept = core.graph.wires.length, mv = []; const one = (f, into) => { const b = JSON.parse(JSON.stringify(core.graph)); f(b); const t = performance.now(); const r = core.receive(R.diffGraph(core.graph, b)); into.push(performance.now() - t); if (!r.ok) why = r.reason; };
+          for (let i = 0; i < 4; i++) one((b) => { b.nodes[5].x = 2000 + i; b.nodes[6].y = 300 + i; }, mv);
+          check('Live room (0022 F5): moving modules on a dense four-input Stack board is applied in a few milliseconds and the cables are untouched', !why && kept > 1400 && Math.max(...mv) < 50 && core.graph.wires.length === kept, why || kept + ' cables, ' + mv.map((x) => x.toFixed(1)).join(' ') + ' ms'); }
+        else check('Live room (0022 F5): the dense Stack board is accepted or refused cleanly', !!why); }
       { const core = R.createRoomCore(base()); const a = G.makeNode('synth', 5, 6, {}); a.id = 'a'; core.receive([{ op: 'addNode', node: a }]); const before = JSON.stringify(core.graph), rev = core.rev;
         const r = core.receive([{ op: 'addNode', node: { ...a } }, { op: 'setField', id: 'a', key: 'x', value: 123 }]);
         check('Rooms core (0017 F5): a message with a duplicate add and an edit is refused as a whole, nothing is applied and the revision stays', r.ok === false && /as a whole/.test(r.reason) && JSON.stringify(core.graph) === before && core.rev === rev);
@@ -2628,7 +2638,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const sockets = [];
       const makeSocket = (url) => { const ws = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null, url };
         const c = { meta: {}, send: (t) => setTimeout(() => ws.onmessage && ws.readyState === 1 && !ws.swallow && ws.onmessage({ data: t }), 0), close: () => setTimeout(() => { if (ws.readyState === 1) { ws.readyState = 3; ws.onclose && ws.onclose({}); } }, 3) };   // a real socket delivers what was sent before it closes
-        ws.send = (t) => { if (ws.readyState === 1) setTimeout(() => room.message(c, t), 0); };
+        ws.send = (t) => { (ws.sent ||= []).push(t); if (ws.readyState === 1) setTimeout(() => room.message(c, t), 0); };
         ws.close = () => { if (ws.readyState === 3) return; ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };
         ws.drop = () => { ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };   // the line fell away: no word from the server
         room.open(c); setTimeout(() => { ws.readyState = 1; ws.onopen && ws.onopen({}); }, 0); sockets.push(ws); return ws; };
@@ -2665,6 +2675,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
         M.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 888; }); await settleAll();   // while E's answer is lost
         ews.drop(); await settleAll(); timers.splice(0).forEach((f) => f()); await settleAll();
         check('Live room (D80 F2): a change whose answer was lost does not overwrite what somebody did after it: every board ends on the newer value, nothing is left pending', nx(M) === 888 && nx(E) === 888 && nx(W) === 888 && E.rs.pending === 0 && E.sock.state === 'live'); }
+        { const hello = JSON.parse(sockets[sockets.length - 1].sent.find((t) => /"hello"/.test(t)) || '{}'); check('Live room (0022 F1): the reconnecting page says in its hello the highest change number it has sent, so a server that forgot the tab still refuses the old ones', hello.t === 'hello' && Number.isSafeInteger(hello.seq) && hello.seq >= 1 && /^u[a-z0-9]+$/.test(hello.tab), JSON.stringify({ seq: hello.seq, tab: hello.tab })); }
       // the maker resets the links: everyone else is closed, the maker comes straight back
       M.sock.raw({ t: 'reset' }); await settleAll(); timers.splice(0).forEach((f) => f()); await settleAll();
       check('Live room: after a reset the maker has the new links and is back in; the editor and the watcher are closed with the reason', M.ev.reset && M.ev.reset.edit === 'E2' && M.sock.state === 'live' && /links were reset/.test(E.ev.closed) && /links were reset/.test(W.ev.closed));

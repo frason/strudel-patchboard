@@ -330,7 +330,10 @@ export function createRoomCore(graph) {
       // only "already gone" and "an edit to a module somebody removed" are harmless races, and those are reported, not hidden (0017 F5)
       const run = applyOps(current, ops), harmless = (d) => /already gone|that module is gone/.test(d.why), hard = run.dropped.filter((d) => !harmless(d));
       if (hard.length) return { ok: false, reason: 'the change was refused as a whole: ' + hard[0].why };
-      try { next = settle(run.graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
+      // moving modules cannot change a cable or a type, so the whole-board check is skipped for it: dragging is the commonest change and a big board made each one cost (0022 F5)
+      const movesOnly = ops.every((o) => o.op === 'setField' && (o.key === 'x' || o.key === 'y') && Number.isFinite(o.value));
+      if (movesOnly) { next = clone(run.graph); const at = new Map(next.nodes.map((n) => [n.id, n])); for (const o of ops) { const n = at.get(o.id); if (n) n[o.key] = Math.min(1e6, Math.max(-1e6, o.value)); } }
+      else try { next = settle(run.graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
       const applied = diffGraph(current, next), dropped = [...cond.left, ...run.dropped.map((d) => d.why)];
       if (!applied.length) return { ok: true, rev, applied, dropped };
       current = next; rev++;

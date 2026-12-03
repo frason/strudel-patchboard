@@ -27,10 +27,14 @@ async function readBounded(request, max) {
 
 // the person's address, as far as the platform tells us (IPv6 by its /64: a person gets a whole range); the Registry only ever stores a salted hash of it
 function addressOf(request) {
-  const a = (request.headers.get('cf-connecting-ip') || '').trim().toLowerCase().slice(0, 64);
-  if (!a.includes(':')) return a || 'unknown';
+  let a = (request.headers.get('cf-connecting-ip') || '').trim().toLowerCase().slice(0, 64).replace(/%.*$/, '');   // a zone id (fe80::1%en0) is not part of the address
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a); if (mapped) a = mapped[1];   // an IPv4 address written the IPv6 way is the same person
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(a) && a.split('.').every((n) => Number(n) <= 255)) return a;
+  if (!/^[0-9a-f:]+$/.test(a) || !a.includes(':') || (a.match(/::/g) || []).length > 1) return 'unknown';
   const [head, tail = ''] = a.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  if ([...h, ...t].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return 'unknown';
   const groups = a.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  if (groups.length !== 8) return 'unknown';
   return groups.slice(0, 4).map((g) => g.padStart(4, '0')).join(':');
 }
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -43,14 +47,14 @@ export default {
     if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
     if (parts.length === 2) {
       if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+      const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
+      // admission first, before a byte of the body is read: one atomic step in the Registry (the day's allowance and this address's own); every attempt counts, an oversize or broken one too
+      const res = await (await reg.fetch('https://registry/reserve', { method: 'POST', body: JSON.stringify({ addr: addressOf(request) }) })).json();
+      if (!res.ok) return json({ error: res.why || 'try again later' }, 429);
       const max = LIMITS.bytes + 4096;
       if (Number(request.headers.get('content-length') || 0) > max) return json({ error: 'that board is too large to share' }, 413);   // an early answer; the count below is the real bound
       const text = await readBounded(request, max);
       if (text === null) return json({ error: 'that board is too large to share' }, 413);
-      const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
-      // one atomic step in the Registry: the day's allowance and this address's own, counted even when the attempt fails below
-      const res = await (await reg.fetch('https://registry/reserve', { method: 'POST', body: JSON.stringify({ addr: addressOf(request) }) })).json();
-      if (!res.ok) return json({ error: res.why || 'try again later' }, 429);
       let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad request' }, 400); }
       if (!body || typeof body.graph !== 'object') return json({ error: 'the board is missing' }, 400);
       const secrets = await newRoomSecrets();
@@ -117,16 +121,16 @@ export class Room extends DurableObject {
   async alarm() {
     await this.ready; if (!this.room) return;
     this.room.setEnabled(!off(this.env)); this.room.sweep();
-    await this.report();   // the day's counters do not wait for a save
     if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.ctx.storage.deleteAll(); this.room = null; return; }
     await this.after();
+    await this.report();   // the day's counters: after the save and the next alarm are set, so a slow Registry cannot hold either up
   }
   async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); await this.report(); }
   // the day's counters live in one object (each room cannot see the others); told in batches, with the saves
   async report() {
     const now = Date.now(), seconds = this.room.count ? (now - this.reported) / 1000 : 0, messages = this.msgs; this.msgs = 0; this.reported = now;
     if (!messages && !seconds) return;
-    try { await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds }) }); } catch { /* the count is a guide, not a gate */ }
+    try { await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds }) }); } catch { this.msgs += messages; }   // the count is a guide, not a gate; what was not told is told next time
   }
   async after() {
     if (this.room.isDeleted) { await this.ctx.storage.deleteAll(); this.room = null; return; }

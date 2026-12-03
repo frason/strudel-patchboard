@@ -90,7 +90,11 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     if (can(who.role, 'edit') && editing >= L.editors) return closeWith(c, 'the room has no free place to edit: you can watch with the watch link');
     const used = new Set(joined().map((x) => x.meta.color)), color = COLORS.find((k) => !used.has(k)) || COLORS[joined().length % COLORS.length];
     const same = joined().filter((x) => x.meta.name === cleanName(m.name, '')).length;
-    const tab = cleanId(m.tab) || clientId;
+    const tab = cleanId(m.tab);   // the page's own id for itself: a hello without a valid one is not from this app (0022 F4)
+    if (!tab) return closeWith(c, 'this page is out of date: reload it');
+    const twin = joined().find((x) => x.meta.tab === tab);   // the same tab again: the old line is probably dead but not noticed yet; the new one replaces it only for the same kind of person (0022 F3)
+    if (twin) { if (can(twin.meta.role, 'edit') !== can(who.role, 'edit')) return closeWith(c, 'this tab is already in the room'); closeWith(twin, 'this tab connected again'); }
+    if (can(who.role, 'edit')) { const mem = tabMem(tab), said = Number(m.seq); if (Number.isSafeInteger(said) && said > mem.max) mem.max = said; }   // 0022 F1: what this page says it already sent is behind the barrier even if the server has forgotten the tab: it is refused and the page refreshes, never run over newer music
     c.meta = { clientId, tab, principal: who.principal, role: who.role, name: cleanName(m.name, `Guest ${joined().length + 1}`) + (same ? ` ${same + 1}` : ''), color };
     lastLeft = null;   // somebody is here: no deletion pending
     try { onMeta(c); } catch { /* the host could not remember it: a woken room then asks them to say hello again */ }
@@ -100,14 +104,15 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
 
   function ops(c, m) {
     const meta = c.meta; if (!meta?.clientId) return closeWith(c, 'say hello first');
-    const opId = typeof m.opId === 'string' ? m.opId.slice(0, 80) : '';
-    if (!opId) return out(c, { t: 'ack', opId: '', reject: 'the change has no id' });
-    const mem = tabMem(meta.tab), seq = Number(opId.split(':').pop());
+    const opId = typeof m.opId === 'string' && m.opId.length <= 100 ? m.opId : '';
+    const id = /^([A-Za-z0-9_-]{1,64}):([1-9][0-9]{0,15})$/.exec(opId), seq = id ? Number(id[2]) : NaN;
+    if (!id || id[1] !== meta.tab || !Number.isSafeInteger(seq)) return out(c, { t: 'ack', opId: opId.slice(0, 80), reject: 'the change has no valid id' });   // never trimmed to something else, and always this tab's own (0022 F4)
+    if (!can(meta.role, 'edit')) return out(c, { t: 'ack', opId, reject: 'this link can only watch' });   // before any replay state is touched: a watcher cannot disturb an editor's (0022 F3)
+    const mem = tabMem(meta.tab);
     const done = (a) => { mem.ans.set(opId, { rev: a.rev ?? null, reject: a.reject || '' }); if (mem.ans.size > L.remembered) mem.ans.delete(mem.ans.keys().next().value); out(c, a); };
     if (mem.ans.has(opId)) { const k = mem.ans.get(opId); return out(c, k.reject ? { t: 'ack', opId, reject: k.reject } : { t: 'ack', opId, rev: k.rev, applied: [], dropped: [], again: true }); }   // its first answer; the client's fresh welcome already holds the change
-    if (Number.isFinite(seq) && seq <= mem.max) return out(c, { t: 'ack', opId, reject: 'that change arrived too late to be checked, so it was not applied; your screen is being refreshed', resync: true });
-    if (Number.isFinite(seq)) mem.max = seq;
-    if (!can(meta.role, 'edit')) return done({ t: 'ack', opId, reject: 'this link can only watch' });
+    if (seq <= mem.max) return out(c, { t: 'ack', opId, reject: 'that change arrived too late to be checked, so it was not applied; your screen is being refreshed', resync: true });
+    mem.max = seq;
     if (!allowance(c, 'chg', L.perSecond, L.burst)) return done({ t: 'ack', opId, reject: 'too many changes at once: slow down' });
     const r = core.receive(m.ops);
     if (!r.ok) return done({ t: 'ack', opId, reject: r.reason });

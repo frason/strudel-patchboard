@@ -25,13 +25,13 @@ const board = () => { const g = emptyGraph(), a = makeNode('melody', 10, 10), s 
 const make = (graph, headers = {}) => fetch(BASE + '/api/room', { method: 'POST', body: JSON.stringify({ graph }), headers });
 function client(id, value, name, kind = 'link') {
   return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://localhost:${PORT}/api/room/${id}`), c = { got: [], closed: null, ws };
+    const ws = new WebSocket(`ws://localhost:${PORT}/api/room/${id}`), c = { got: [], closed: null, ws, tab: 't' + Math.random().toString(16).slice(2, 10) };
     c.last = (t) => [...c.got].reverse().find((m) => m.t === t);
     c.send = (m) => ws.send(JSON.stringify(m));
     ws.onmessage = (e) => c.got.push(JSON.parse(e.data));
     ws.onclose = (e) => { c.closed = c.last('closed')?.why || e.reason || 'closed'; };
     ws.onerror = () => {};
-    ws.onopen = () => { c.send({ t: 'hello', v: 1, credential: { kind, value }, name, clientId: 'c' + Math.random().toString(16).slice(2, 10), rev: 0 }); resolve(c); };
+    ws.onopen = () => { c.send({ t: 'hello', v: 1, credential: { kind, value }, name, clientId: 'c' + Math.random().toString(16).slice(2, 10), tab: c.tab, rev: 0 }); resolve(c); };
     setTimeout(() => resolve(c), 4000);
   });
 }
@@ -52,6 +52,13 @@ try {
     const v6 = []; for (let i = 0; i < 8; i++) v6.push((await make(board(), { 'cf-connecting-ip': '2001:db8:1:2:' + (i + 1) + '::' + i })).status);
     check('one address gets six attempts an hour (failed ones count too), then a plain 429; another address still can', st.slice(0, 6).every((x) => x === 201 || x === 400) && st[6] === 429 && st[7] === 429 && other.status === 201, st.join() + ' / ' + other.status);
     check('IPv6 addresses count by their /64: eight addresses in one range are limited together', v6.slice(0, 6).every((x) => x === 201) && v6[6] === 429, v6.join()); }
+  // 0022 F2: admission comes before the body is read, so an oversize body costs the address an attempt too; and an IPv4 address written the IPv6 way is the same person
+  { const ip = { 'cf-connecting-ip': '203.0.113.77' }, st = [];
+    for (let i = 0; i < 8; i++) st.push((await fetch(BASE + '/api/room', { method: 'POST', headers: ip, body: JSON.stringify({ pad: 'x'.repeat(1_700_000) }) })).status);
+    check('six oversize bodies are each refused (413) and counted: the seventh gets 429 before its body is read', st.slice(0, 6).every((x) => x === 413) && st[6] === 429 && st[7] === 429, st.join());
+    const mp = []; for (let i = 0; i < 4; i++) mp.push((await make(board(), { 'cf-connecting-ip': '198.51.100.20' })).status);
+    for (let i = 0; i < 4; i++) mp.push((await make(board(), { 'cf-connecting-ip': '::ffff:198.51.100.20' })).status);
+    check('an IPv4 address and its IPv6-mapped form share one allowance (six, then 429)', mp.slice(0, 6).every((x) => x === 201) && mp[6] === 429, mp.join()); }
   const made = await make(board()), room = await made.json();
   check('a room is made: an id and three links, shown once', made.status === 201 && /^[0-9a-f]{32}$/.test(room.id) && room.links.edit && room.links.watch && room.links.maker && new Set(Object.values(room.links)).size === 3);
   const plain = await fetch(`${BASE}/api/room/${room.id}`);
@@ -65,9 +72,9 @@ try {
   const w = a.last('welcome');
   check('three people get a welcome with the board, their role and each other', w?.role === 'edit' && w.graph.nodes.length === 3 && v.last('welcome')?.role === 'watch' && (await until(() => a.last('people')?.people.length === 3)));
   const ops = edit(w.graph, (g) => { g.nodes[0].x = 123; });
-  a.send({ t: 'ops', opId: 'o1', ops });
+  a.send({ t: 'ops', opId: a.tab + ':1', ops });
   check('a change is acknowledged, and reaches the other editor and the watcher', await until(() => a.last('ack')?.rev === 1 && b.last('ops')?.rev === 1 && v.last('ops')?.rev === 1));
-  v.send({ t: 'ops', opId: 'v1', ops: edit(w.graph, (g) => { g.nodes[0].x = 5; }) });
+  v.send({ t: 'ops', opId: v.tab + ':1', ops: edit(w.graph, (g) => { g.nodes[0].x = 5; }) });
   check('a watch link cannot change the board', await until(() => /only watch/.test(v.last('ack')?.reject || '')));
   const stranger = await client(room.id, '0'.repeat(32), 'Eve');
   check('a wrong link is closed with a plain reason', await until(() => stranger.closed && /not valid/.test(stranger.closed)));
@@ -81,7 +88,7 @@ try {
   const back = await client(room.id, room.links.edit, 'Back');
   await until(() => back.last('welcome'));
   check('after the server restarted the room is still there with its board and revision', back.last('welcome')?.graph.nodes[0].x === 123 && back.last('welcome')?.rev === 1, JSON.stringify(back.got.slice(-1)).slice(0, 120));
-  back.send({ t: 'ops', opId: 'o2', ops: edit(back.last('welcome').graph, (g) => { g.nodes[0].x = 124; }) });
+  back.send({ t: 'ops', opId: back.tab + ':1', ops: edit(back.last('welcome').graph, (g) => { g.nodes[0].x = 124; }) });
   check('and the next change is revision 2', await until(() => back.last('ack')?.rev === 2));
 
   // ---- the maker resets the links ----

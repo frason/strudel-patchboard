@@ -22,7 +22,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
   onState = () => {}, onPeople = () => {}, onWelcome = () => {}, onReset = () => {}, onClosed = () => {}, onError = () => {}, onTooMany = () => {} } = {}) {
   const me = 'u' + rid();         // what src/roomsync.js calls this person
   const tab = 't' + rid();        // opIds start with this so two tabs never clash
-  let ws = null, clientId = '', state = 'connecting', final = false, welcomed = false, everIn = false, tries = 0, attempt = 0, resetting = false, lostAt = 0, lastRev = 0, role = 'edit', maker = false, cred = credential, timer = null, helloTimer = null;
+  let ws = null, clientId = '', state = 'connecting', final = false, welcomed = false, everIn = false, tries = 0, attempt = 0, resetting = false, lostAt = 0, lastRev = 0, sentSeq = 0, role = 'edit', maker = false, cred = credential, timer = null, helloTimer = null;
   const handlers = [], pointerFns = [];
   const known = new Map();       // clientId -> person, to turn the people list into arrivals and departures
   const setState = (s) => { if (state !== s) { state = s; try { onState(s); } catch { /* the screen */ } } };
@@ -77,7 +77,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     let sock;
     try { sock = makeSocket(url); } catch { return lost(); }
     ws = sock;
-    sock.onopen = () => { if (sock !== ws) return; try { sock.send(JSON.stringify({ t: 'hello', v: 1, credential: { kind: 'link', value: cred }, name, clientId, tab: me, rev: lastRev })); } catch { /* it will close */ }
+    sock.onopen = () => { if (sock !== ws) return; try { sock.send(JSON.stringify({ t: 'hello', v: 1, credential: { kind: 'link', value: cred }, name, clientId, tab: me, rev: lastRev, seq: sentSeq })); } catch { /* it will close */ }
       clearTimeout(helloTimer); helloTimer = wait(() => { if (sock === ws && !welcomed && !final) { try { sock.close(); } catch { /* gone */ } lost(); } }, HELLO_DEADLINE_MS); };   // no welcome in time: the line is dead or the room is stuck
     sock.onmessage = (e) => { if (sock !== ws) return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
     sock.onerror = () => {};
@@ -102,7 +102,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     transport: {
       send(m) {
         if (!m || typeof m !== 'object') return;
-        if (m.t === 'submit') { if (welcomed && isOpen()) { try { ws.send(JSON.stringify({ t: 'ops', opId: m.opId, ops: m.ops })); } catch { /* the line is going: the change is pending and goes again on return */ } } }
+        if (m.t === 'submit') { if (welcomed && isOpen()) { const q = Number(String(m.opId).split(':').pop()); if (Number.isSafeInteger(q) && q > sentSeq) sentSeq = q; try { ws.send(JSON.stringify({ t: 'ops', opId: m.opId, ops: m.ops })); } catch { /* the line is going: the change is pending and goes again on return */ } } }
         else if (m.t === 'sync?') { if (welcomed) { welcomed = false; try { ws.close(); } catch { /* gone */ } lost(); } }   // I missed something: a new welcome is the whole board again
       },
       onmessage(fn) { handlers.push(fn); },
