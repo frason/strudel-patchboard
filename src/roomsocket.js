@@ -81,7 +81,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
       clearTimeout(helloTimer); helloTimer = wait(() => { if (sock === ws && !welcomed && !final) { try { sock.close(); } catch { /* gone */ } lost(); } }, HELLO_DEADLINE_MS); };   // no welcome in time: the line is dead or the room is stuck
     sock.onmessage = (e) => { if (sock !== ws) return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
     sock.onerror = () => {};
-    sock.onclose = () => { if (sock !== ws || final) return; lost(); };
+    sock.onclose = (ev) => { if (sock !== ws || final) return; if (ev && ev.code === 1000 && typeof ev.reason === 'string' && ev.reason && welcomed) return finish(ev.reason); lost(); };   // the server ended it on purpose and said why (even if its message was lost): closed, not reconnecting
   }
 
   function lost() {

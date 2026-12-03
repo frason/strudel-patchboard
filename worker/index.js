@@ -152,10 +152,12 @@ export class Room extends DurableObject {
   async alarm() {
     await this.ready; if (!this.room) return;
     this.apply(); this.room.sweep();
-    if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
+    if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) this.bye(ws, 'the room has ended'); await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
     await this.after();
     await this.report(this.room.count > 0);   // the day's counters and the operator's word: after the save and the next alarm are set, so a slow Registry cannot hold either up
   }
+  // end a connection the way the room's own rule does: the page is told why first, so it shows "closed" and not "reconnecting"
+  bye(ws, why) { try { ws.send(JSON.stringify({ t: 'closed', why })); } catch { /* gone */ } try { ws.close(1000, why); } catch { /* closed */ } }
   async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); }   // the report comes after the next alarm is set (after), never before
   // the day's counters live in one object (each room cannot see the others); told in batches, with the saves
   // told in batches, with the saves and at the minute alarm. `force`: report even when there is nothing to count (a room made, people in, a room ending). The answer carries the operator's word for this room.
@@ -172,7 +174,7 @@ export class Room extends DurableObject {
   // the operator's word: 'close' sends everyone out, 'delete' ends the room, nothing lets it be (and reopens one the operator had closed)
   async obey(rule) {
     if (!this.room) return;
-    if (rule === 'delete') { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'this room was closed'); } catch { /* closed */ } await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
+    if (rule === 'delete') { for (const ws of this.ctx.getWebSockets()) this.bye(ws, 'this room was closed'); await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
     const off_ = rule === 'close';
     if (off_ !== this.adminOff) { this.adminOff = off_; this.apply(); await this.after(); }
   }

@@ -29,7 +29,7 @@ const rehearsal = () => new URLSearchParams(location.search).get('rooms') === 'l
 
 export function createRoomUI({ board, store, showModal, closeModal, notify = () => {}, onUndoChange = () => {}, onLeft = () => {} }) {
   const dot = h('span', { class: 'room-dot', 'aria-hidden': 'true' });
-  const label = h('span', { class: 'room-label' }, 'Room');
+  const label = h('span', { class: 'room-label' }), full = h('span', { class: 'room-full' }, 'Room'), short = h('span', { class: 'room-short' }); label.append(full, short);   // on a phone only the short one shows: the dot and a number
   const button = h('button', { class: 'btn room-btn', id: 'room-btn', type: 'button', 'aria-haspopup': 'dialog', title: 'Work on this board with other people' }, dot, label);
   let session = null;   // { room, cursors, sync, maker, watching, live, sock, links, state }
   let panel = null;
@@ -43,7 +43,9 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     button.classList.toggle('in-room', !!session);
     button.classList.toggle('watching', !!session?.watching);
     button.classList.toggle('lost', !!session && st !== 'live');
-    label.textContent = !session ? 'Room' : st === 'connecting' ? 'Joining…' : st === 'reconnecting' ? 'Reconnecting…' : st === 'offline' ? 'Offline' : session.watching ? `Watching · ${n} here` : `${n} here`;
+    short.textContent = !session ? '' : st === 'connecting' ? '…' : st === 'reconnecting' ? '…' : st === 'offline' ? '!' : String(n);
+    button.setAttribute('aria-label', !session ? 'Room' : st === 'live' ? (session.watching ? 'Watching, ' : '') + n + ' here' : st === 'offline' ? 'Offline' : 'Reconnecting');
+    full.textContent = !session ? 'Room' : st === 'connecting' ? 'Joining…' : st === 'reconnecting' ? 'Reconnecting…' : st === 'offline' ? 'Offline' : session.watching ? `Watching · ${n} here` : `${n} here`;
     button.title = !session ? 'Work on this board with other people' : st === 'offline' ? 'Offline. Your changes will be sent when you are back.' : 'The room: links, who is here, leave';
   }
 

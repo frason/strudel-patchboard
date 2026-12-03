@@ -1265,6 +1265,9 @@ html, body { overscroll-behavior: none; }
 /* Rooms: the button, the panel and the people list (rehearsal) */
 .room-btn { display: inline-flex; align-items: center; gap: 6px; }
 .room-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; border: 1.5px solid var(--muted, #8a93a0); box-sizing: border-box; }
+/* on a phone the button is the dot and a number (the words would push the other toolbar icons around); the full words stay on a wide screen */
+.room-short { display: none; }
+@media (max-width: 760px) { .room-full { display: none; } .room-short { display: inline; font-variant-numeric: tabular-nums; min-width: 1ch; } .room-btn { padding-left: 10px; padding-right: 10px; gap: 5px; } .room-dot { width: 10px; height: 10px; } .room-btn.lost .room-dot { background: #e0a030; border-color: #e0a030; } }
 .room-btn.in-room .room-dot { background: #4cd07d; border-color: #4cd07d; }
 .room-btn.watching .room-dot { background: transparent; border-color: #4cd07d; }
 .room-panel { position: fixed; z-index: 55; width: min(380px, calc(100vw - 16px)); max-height: 80vh; overflow: auto; background: var(--panel, #1b1f26); color: var(--text, #e6ebf0); border: 1px solid var(--line, #333a45); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.4); padding: 14px 16px; }
