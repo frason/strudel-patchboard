@@ -11,9 +11,10 @@ let failures = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond || !extra ? '' : '  [' + extra + ']')); if (!cond) failures++; };
 const PORT = 8790, BASE = `http://localhost:${PORT}`, persist = mkdtempSync(join(tmpdir(), 'rooms-live-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TOKEN = 'live-test-' + Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
 let server = null;
 async function start(extra = []) {
-  server = spawn('npx', ['wrangler', 'dev', '--config', 'worker/wrangler.toml', '--port', String(PORT), '--local', '--persist-to', persist, ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn('npx', ['wrangler', 'dev', '--config', 'worker/wrangler.toml', '--port', String(PORT), '--local', '--persist-to', persist, '--var', 'ADMIN_TOKEN:' + TOKEN, ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; server.stdout.on('data', (d) => (log += d)); server.stderr.on('data', (d) => (log += d));
   for (let i = 0; i < 120; i++) { if (/Ready on/.test(log)) return; if (server.exitCode !== null) throw new Error('wrangler stopped: ' + log.slice(-500)); await sleep(500); }
   throw new Error('wrangler did not start: ' + log.slice(-500));
@@ -111,6 +112,37 @@ try {
   const gone = await client(room.id, mk2.last('reset')?.links?.edit || room.links.maker, 'Late');
   check('a deleted room cannot be joined', await until(() => gone.closed || !gone.last('welcome'), 1500) && !gone.last('welcome'));
 
+  // ---- the operator's page: password, lockout, state, and what its buttons do ----
+  { const A = (path, o = {}, ip = '192.0.2.50') => fetch(BASE + '/api/admin/' + path, { ...o, headers: { 'x-admin-token': TOKEN, 'cf-connecting-ip': ip, ...(o.body ? { 'content-type': 'application/json' } : {}), ...(o.headers || {}) } });
+    const post = (path, body, ip) => A(path, { method: 'POST', body: JSON.stringify(body) }, ip);
+    const none = await fetch(BASE + '/api/admin/state'), wrong = await A('state', { headers: { 'x-admin-token': 'nope' } }, '192.0.2.77');
+    check('the admin page refuses a missing or wrong token (401)', none.status === 401 && wrong.status === 401, none.status + '/' + wrong.status);
+    const tries = []; for (let i = 0; i < 6; i++) tries.push((await A('state', { headers: { 'x-admin-token': 'bad' + i } }, '192.0.2.78')).status);
+    const locked = await A('state', {}, '192.0.2.78'), other = await A('state', {}, '192.0.2.79');
+    check('five wrong guesses from one address lock it out for a while (429), even with the right token; another address is not affected', tries.slice(0, 5).every((x) => x === 401) && tries[5] === 429 && locked.status === 429 && other.status === 200, tries.join() + ' / ' + locked.status + ' / ' + other.status);
+    const R = await (await make(board())).json(), R2 = await (await make(board())).json();
+    const st = await (await A('state')).json();
+    check('the state lists the rooms that have reported in, with counts only and no keys', st.rooms.some((r) => r.id === R.id) && !JSON.stringify(st).includes(R.links.edit) && typeof st.used === 'number' && st.paused === false && st.killAll === false, JSON.stringify(Object.keys(st)));
+    const c1 = await client(R.id, R.links.edit, 'One'), c2 = await client(R2.id, R2.links.edit, 'Two'); await until(() => c1.last('welcome') && c2.last('welcome'));
+    const cl = await post('room', { id: R.id, action: 'close' });
+    check('closing one room sends its people out at once and leaves the other room alone', cl.status === 200 && await until(() => c1.closed, 3000) && !c2.closed, String(c1.closed) + '/' + String(c2.closed));
+    const again = await client(R.id, R.links.edit, 'Again'); await until(() => again.closed, 2000);
+    check('a closed room cannot be joined', !!again.closed && !again.last('welcome'));
+    await post('room', { id: R.id, action: 'open' }); const back2 = await client(R.id, R.links.edit, 'Back'); await until(() => back2.last('welcome'), 3000);
+    check('reopening lets people in again', !!back2.last('welcome') && !back2.closed);
+    const pz = await post('pause', { on: true }), mk3 = await make(board()), still = await client(R2.id, R2.links.edit, 'Still'); await until(() => still.last('welcome'), 2000);
+    await post('pause', { on: false }); const mk4 = await make(board());
+    check('pausing stops new rooms (503) but not people joining existing ones; unpausing allows them', pz.status === 200 && mk3.status === 503 && !!still.last('welcome') && mk4.status === 201, mk3.status + '/' + mk4.status);
+    await post('killall', { on: true });
+    check('closing every room sends everybody out', await until(() => c2.closed && back2.closed && still.closed, 3000));
+    const late = await client(R2.id, R2.links.edit, 'Late'); await until(() => late.closed, 2000);
+    check('nobody can join while every room is closed, and turning it off lets them in', !!late.closed && !late.last('welcome') && (await post('killall', { on: false })).status === 200 && await (async () => { const x = await client(R2.id, R2.links.edit, 'Ok'); return await until(() => x.last('welcome'), 3000); })());
+    const del = await post('room', { id: R2.id, action: 'delete' }); await sleep(500);
+    const gone2 = await client(R2.id, R2.links.edit, 'Gone'); await until(() => gone2.closed || gone2.last('welcome'), 2000);
+    const st2 = await (await A('state')).json();
+    check('deleting a room removes it: it cannot be joined and it leaves the list', del.status === 200 && !gone2.last('welcome') && !st2.rooms.some((r) => r.id === R2.id), JSON.stringify(st2.rooms.map((r) => r.id.slice(0, 6))));
+    const bad = await post('room', { id: 'zz', action: 'close' });
+    check('the admin refuses an id that is not a room', bad.status === 400); }
   // ---- the kill switch ----
   await stop(); await start(['--var', 'ROOMS_ENABLED:0']);
   const off = await make(board());

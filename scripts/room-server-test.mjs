@@ -1,6 +1,6 @@
 // Rooms (G2) phase 1: the server's logic run in Node against simulated sockets. No Cloudflare, no network. Run: npm run test:rooms
 import { readFileSync } from 'node:fs';
-import { createRoom, createBudget, cleanName, can, ROOM_LIMITS, DAY, MAKE } from '../worker/roomlogic.js';
+import { createRoom, createBudget, createControls, ADMIN, cleanName, can, ROOM_LIMITS, DAY, MAKE } from '../worker/roomlogic.js';
 import { newRoomSecrets, authorize, rotate, sha256hex } from '../worker/roomauth.js';
 import { emptyGraph, makeNode } from '../src/graph.js';
 import { diffGraph } from '../src/roomops.js';
@@ -154,6 +154,31 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   day = '2026-12-03'; check('the next day the counters start again', b.canMakeRoom() && b.state().requests === 0);
   b.message(2_000_000); check('two million incoming messages count as 100,000 requests', Math.abs(b.used() - 1) < 1e-9 && !b.canMakeRoom());
   day = '2026-12-04'; b.active(DAY.gbSeconds / DAY.room * 0.95); check('about 28 hours of active room time refuse a new room', !b.canMakeRoom());
+}
+
+// ---- the operator's controls (admin page) ----
+{
+  const { adminOk } = await import('../worker/roomauth.js');
+  check('the admin password: right one passes, wrong, empty, missing and a short expected one do not', await adminOk('a-long-enough-token-1', 'a-long-enough-token-1') && !(await adminOk('a-long-enough-token-2', 'a-long-enough-token-1')) && !(await adminOk('', 'a-long-enough-token-1')) && !(await adminOk('x', undefined)) && !(await adminOk('short', 'short')));
+  let t = 5_000_000; const c = createControls({}, () => t), id = (n) => String(n).padStart(32, '0').replace(/0/g, 'a').slice(0, 31) + (n % 10);
+  const A = 'a'.repeat(32), B = 'b'.repeat(32);
+  check('nothing is switched off to begin with', c.entering(A) === null && c.creating() === null && c.ruleFor(A) === null);
+  c.set({ paused: true }); check('pausing refuses new rooms but not joining', !!c.creating() && c.entering(A) === null); c.set({ paused: false });
+  c.set({ killAll: true }); check('closing every room refuses joining and tells every room to close', /switched off/.test(c.entering(A)) && c.ruleFor(B) === 'close'); c.set({ killAll: false });
+  check('one room can be closed, deleted and reopened; a bad id or action is refused', c.kill(A, 'close') && c.entering(A) === 'this room was closed' && c.ruleFor(A) === 'close' && c.entering(B) === null && c.kill(A, 'delete') && c.ruleFor(A) === 'delete' && c.kill(A, 'open') && c.ruleFor(A) === null && !c.kill('nope', 'close') && !c.kill(A, 'burn'));
+  c.note(A, { people: 2, rev: 3, bytes: 1200, created: t - 1000, messages: 5 }); c.note(A, { people: 3, messages: 7 });
+  const r = c.rooms()[0]; check('a room reports in with counts only, and they add up', r.id === A && r.people === 3 && r.msgs === 12 && r.created === t - 1000 && Object.keys(r).sort().join() === 'bytes,created,id,msgs,people,rev,rule,seen');
+  c.note(A, { gone: true }); check('a room that has gone leaves the list', c.rooms().length === 0);
+  for (let i = 0; i < ADMIN.keep + 20; i++) { t += 10; c.note(id(i), { people: 1 }); }
+  check('the index is bounded and keeps the most recently seen rooms', c.rooms().length <= ADMIN.keep);
+  t += ADMIN.forgetMs + 1; c.note(B, { people: 1 }); check('a room not heard from for two days is forgotten', c.rooms().length === 1 && c.rooms()[0].id === B);
+  const f = createControls({}, () => t); for (let i = 0; i < ADMIN.failsEach - 1; i++) f.fail('w1');
+  check('four wrong guesses do not lock', !f.locked('w1')); f.fail('w1');
+  check('five wrong guesses lock that address and no other', f.locked('w1') && !f.locked('w2'));
+  t += ADMIN.windowMs + 1; check('the lock ends after 15 minutes', !f.locked('w1'));
+  const g = createControls({}, () => t); for (let i = 0; i < ADMIN.failsAll; i++) g.fail('x' + i); check('sixty wrong guesses from anybody lock everybody', g.locked('x0') && g.locked('fresh'));
+  const s1 = createControls({}, () => t); s1.set({ paused: true, killAll: true }); s1.kill(A, 'delete'); s1.note(B, { people: 1 }); const back = createControls(JSON.parse(JSON.stringify(s1.state())), () => t);
+  check('the controls survive being saved and loaded', back.creating() && /switched off/.test(back.entering(A)) && back.ruleFor(A) === 'delete' && back.rooms().length === 1);
 }
 
 // ---- 0021 F1: who may make rooms ----

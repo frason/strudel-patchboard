@@ -222,3 +222,45 @@ export function createBudget(state = {}, day = () => new Date().toISOString().sl
     state() { roll(); return { ...s, addrs: { ...s.addrs } }; },
   };
 }
+
+// ---- the operator's controls (the admin page; one copy, kept in the Registry) ----
+// What the operator has switched: new rooms paused, every room closed, single rooms closed or deleted; an index of the rooms that have reported in (no names, no boards, only counts);
+// and a lockout for wrong guesses at the admin password. All of it is plain data so it can be tested without Cloudflare.
+export const ADMIN = { keep: 500, forgetMs: 48 * 3600 * 1000, failsEach: 5, failsAll: 60, windowMs: 15 * 60 * 1000, who: 200 };
+export function createControls(state = {}, now = () => Date.now()) {
+  const s = { paused: !!state.paused, killAll: !!state.killAll, killed: { ...(state.killed || {}) }, rooms: { ...(state.rooms || {}) }, fails: { ...(state.fails || {}) }, all: state.all || [0, 0] };
+  const isId = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+  const trim = () => {   // the index stays bounded: forget old rooms, then the longest-quiet ones
+    const t = now(); for (const [id, r] of Object.entries(s.rooms)) if (t - r.seen > ADMIN.forgetMs) delete s.rooms[id];
+    const ids = Object.keys(s.rooms); if (ids.length > ADMIN.keep) ids.sort((a, b) => s.rooms[a].seen - s.rooms[b].seen).slice(0, ids.length - ADMIN.keep).forEach((id) => delete s.rooms[id]);
+  };
+  return {
+    // may somebody join this room now? null, or the reason
+    entering(id) { if (s.killAll) return 'rooms are switched off for now'; if (s.killed[id]) return 'this room was closed'; return null; },
+    creating() { return s.paused ? 'new rooms are paused for now: try again later' : null; },
+    ruleFor(id) { return s.killed[id] === 'delete' ? 'delete' : s.killAll || s.killed[id] ? 'close' : null; },
+    set({ paused, killAll }) { if (paused !== undefined) s.paused = !!paused; if (killAll !== undefined) s.killAll = !!killAll; },
+    kill(id, mode) { if (!isId(id)) return false; if (mode === 'open') delete s.killed[id]; else if (mode === 'close' || mode === 'delete') s.killed[id] = mode; else return false; return true; },
+    // a room reporting in: counts only
+    note(id, info) {
+      if (!isId(id)) return;
+      if (info.gone) { delete s.rooms[id]; if (s.killed[id] === 'delete') delete s.killed[id]; return; }
+      const n = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0), old = s.rooms[id] || {};
+      s.rooms[id] = { created: n(info.created) || old.created || now(), seen: now(), people: n(info.people), rev: n(info.rev), bytes: n(info.bytes) || old.bytes || 0, msgs: (old.msgs || 0) + n(info.messages) };
+      trim();
+    },
+    rooms() { return Object.entries(s.rooms).map(([id, r]) => ({ id, ...r, rule: s.killed[id] || (s.killAll ? 'close' : null) })).sort((a, b) => b.seen - a.seen); },
+    ids() { return Object.keys(s.rooms); },
+    killedIds() { return Object.entries(s.killed).map(([id, mode]) => ({ id, mode })); },
+    // wrong guesses at the password: five from one address in 15 minutes, or sixty from anybody, lock the page for that window
+    locked(who) { const t = now(), f = s.fails[who], a = s.all; return (!!f && f[1] >= ADMIN.failsEach && t - f[0] < ADMIN.windowMs) || (a[1] >= ADMIN.failsAll && t - a[0] < ADMIN.windowMs); },
+    fail(who) {
+      const t = now(), f = s.fails[who];
+      if (!f || t - f[0] >= ADMIN.windowMs) s.fails[who] = [t, 1]; else f[1]++;
+      if (t - s.all[0] >= ADMIN.windowMs) s.all = [t, 1]; else s.all[1]++;
+      const ks = Object.keys(s.fails); if (ks.length > ADMIN.who) for (const k of ks.sort((a, b) => s.fails[a][0] - s.fails[b][0]).slice(0, ks.length - ADMIN.who)) delete s.fails[k];
+    },
+    state() { trim(); return { paused: s.paused, killAll: s.killAll, killed: { ...s.killed }, rooms: { ...s.rooms }, fails: { ...s.fails }, all: [...s.all] }; },
+  };
+}
+

@@ -3,8 +3,8 @@
 // Routes:  POST /api/room                    make a room from the maker's board -> { id, links: { edit, watch, maker } } (the links are shown once)
 //          GET  /api/room/<id>  (WebSocket)  join
 import { DurableObject } from 'cloudflare:workers';
-import { createRoom, createBudget } from './roomlogic.js';
-import { authorize, rotate, newRoomSecrets } from './roomauth.js';
+import { createRoom, createBudget, createControls, DAY } from './roomlogic.js';
+import { authorize, rotate, newRoomSecrets, adminOk } from './roomauth.js';
 import { LIMITS } from '../src/validate.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -39,9 +39,25 @@ function addressOf(request) {
 }
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+// the admin page's calls: /api/admin/<state|pause|killall|room>. A password (the ADMIN_TOKEN secret) in the x-admin-token header; wrong guesses lock the page for 15 minutes.
+// It can switch things off and count them; it never gets a room's keys or board, and cannot join a room.
+async function admin(request, env, action) {
+  if (!env.ADMIN_TOKEN) return json({ error: 'not found' }, 404);   // no password set: there is no admin
+  if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
+  const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day')), addr = addressOf(request);
+  const post = (path, body) => reg.fetch('https://registry/admin/' + path, { method: 'POST', body: JSON.stringify(body) });
+  if ((await (await post('gate', { addr })).json()).locked) return json({ error: 'too many wrong attempts: try again in 15 minutes' }, 429);
+  if (!(await adminOk(request.headers.get('x-admin-token') || '', env.ADMIN_TOKEN))) { await post('fail', { addr }); return json({ error: 'that is not the right token' }, 401); }
+  if (action === 'state' && request.method === 'GET') return new Response(await (await reg.fetch('https://registry/admin/state')).text(), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  if (request.method !== 'POST' || !['pause', 'killall', 'room'].includes(action)) return json({ error: 'not found' }, 404);
+  const text = await readBounded(request, 2000); let body; try { body = JSON.parse(text || '{}'); } catch { return json({ error: 'bad request' }, 400); }
+  const r = await post(action, body); return json(await r.json().catch(() => ({})), r.status);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);   // ['api', 'room', id?]
+    if (parts[0] === 'api' && parts[1] === 'admin' && parts.length === 3) return admin(request, env, parts[2]);   // the operator's page: works even when the environment switch is off
     if (parts[0] !== 'api' || parts[1] !== 'room' || parts.length > 3) return json({ error: 'not found' }, 404);
     if (off(env)) return json({ error: 'rooms are switched off for now' }, 503);
     if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
@@ -50,7 +66,7 @@ export default {
       const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
       // admission first, before a byte of the body is read: one atomic step in the Registry (the day's allowance and this address's own); every attempt counts, an oversize or broken one too
       const res = await (await reg.fetch('https://registry/reserve', { method: 'POST', body: JSON.stringify({ addr: addressOf(request) }) })).json();
-      if (!res.ok) return json({ error: res.why || 'try again later' }, 429);
+      if (!res.ok) return json({ error: res.why || 'try again later' }, res.status || 429);
       const max = LIMITS.bytes + 4096;
       if (Number(request.headers.get('content-length') || 0) > max) return json({ error: 'that board is too large to share' }, 413);   // an early answer; the count below is the real bound
       const text = await readBounded(request, max);
@@ -59,13 +75,15 @@ export default {
       if (!body || typeof body.graph !== 'object') return json({ error: 'the board is missing' }, 400);
       const secrets = await newRoomSecrets();
       const stub = env.ROOM.get(env.ROOM.idFromName(secrets.id));
-      const r = await stub.fetch('https://room/init', { method: 'POST', body: JSON.stringify({ graph: body.graph, facts: secrets.facts }) });
+      const r = await stub.fetch('https://room/init', { method: 'POST', body: JSON.stringify({ graph: body.graph, facts: secrets.facts, id: secrets.id }) });
       if (!r.ok) return json({ error: (await r.json().catch(() => ({}))).error || 'the room could not be made' }, 400);
       return json({ id: secrets.id, links: secrets.links }, 201);
     }
     const id = parts[2];
     if (!ID.test(id)) return json({ error: 'not found' }, 404);
     if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'a WebSocket is needed' }, 426);
+    const gate = await (await env.REGISTRY.get(env.REGISTRY.idFromName('day')).fetch('https://registry/enter?id=' + id)).json().catch(() => ({}));   // the operator may have closed this room, or every room
+    if (gate.why) return json({ error: gate.why }, 503);
     return env.ROOM.get(env.ROOM.idFromName(id)).fetch(new Request('https://room/ws', request));
   },
 };
@@ -75,13 +93,15 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.conns = new WeakMap(); this.msgs = 0; this.reported = Date.now();
-    this.ready = ctx.blockConcurrencyWhile(async () => { const snap = await ctx.storage.get('snap'); if (snap) this.boot(snap); });
+    this.adminOff = false;   // the operator closed this room (in memory only: the Registry is what keeps new joins out)
+    this.ready = ctx.blockConcurrencyWhile(async () => { this.meta = await ctx.storage.get('meta') || null; const snap = await ctx.storage.get('snap'); if (snap) this.boot(snap); });
   }
   boot(snap) {
     this.room = createRoom({ snapshot: snap, auth: { authorize, rotate }, facts: snap.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* it will say hello again */ } } });
     for (const ws of this.ctx.getWebSockets()) this.room.open(this.wrap(ws));   // a room woken from sleep: its people are still connected
-    this.room.setEnabled(!off(this.env));
+    this.apply();
   }
+  apply() { this.room.setEnabled(!off(this.env) && !this.adminOff); }   // the environment switch and the operator's, together
   wrap(ws) {
     let c = this.conns.get(ws);
     if (!c) { c = { ws, meta: (() => { try { return ws.deserializeAttachment() || undefined; } catch { return undefined; } })(), send: (t) => ws.send(t), close: (why) => { try { ws.close(1000, String(why).slice(0, 120)); } catch { /* already closed */ } } }; this.conns.set(ws, c); }
@@ -94,7 +114,14 @@ export class Room extends DurableObject {
       if (this.room) return json({ error: 'exists' }, 409);
       let body; try { body = await request.json(); this.room = createRoom({ graph: body.graph, auth: { authorize, rotate }, facts: body.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* ignore */ } } }); }
       catch (e) { this.room = null; return json({ error: 'the board is not valid: ' + String((e && e.message) || e).slice(0, 120) }, 400); }
-      await this.save(); await this.after(); return json({ ok: true });   // the 24-hour deletion is scheduled even if nobody ever joins
+      if (typeof body.id === 'string' && /^[0-9a-f]{32}$/.test(body.id)) { this.meta = { id: body.id, created: Date.now() }; await this.ctx.storage.put('meta', this.meta); }
+      await this.save(); await this.after(); await this.report(true); return json({ ok: true });   // the 24-hour deletion is scheduled even if nobody ever joins
+    }
+    if (path === '/admin') {   // from the Registry only: the operator closes, reopens or deletes this room
+      if (!this.room) return json({ ok: true, none: true });
+      const { mode } = await request.json().catch(() => ({}));
+      await this.obey(mode === 'delete' ? 'delete' : mode === 'close' ? 'close' : null);
+      return json({ ok: true });
     }
     if (path === '/ws') {
       if (!this.room) return json({ error: 'not found' }, 404);
@@ -108,7 +135,7 @@ export class Room extends DurableObject {
   }
   async webSocketMessage(ws, msg) {
     await this.ready; if (!this.room) return;
-    this.msgs++; this.room.setEnabled(!off(this.env));
+    this.msgs++; this.apply();
     await this.room.message(this.wrap(ws), typeof msg === 'string' ? msg : '\u0000binary');
     await this.after();
   }
@@ -120,20 +147,32 @@ export class Room extends DurableObject {
   async webSocketError(ws) { await this.webSocketClose(ws); }
   async alarm() {
     await this.ready; if (!this.room) return;
-    this.room.setEnabled(!off(this.env)); this.room.sweep();
-    if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.ctx.storage.deleteAll(); this.room = null; return; }
+    this.apply(); this.room.sweep();
+    if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
     await this.after();
-    await this.report();   // the day's counters: after the save and the next alarm are set, so a slow Registry cannot hold either up
+    await this.report(this.room.count > 0);   // the day's counters and the operator's word: after the save and the next alarm are set, so a slow Registry cannot hold either up
   }
   async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); await this.report(); }
   // the day's counters live in one object (each room cannot see the others); told in batches, with the saves
-  async report() {
-    const now = Date.now(), seconds = this.room.count ? (now - this.reported) / 1000 : 0, messages = this.msgs; this.msgs = 0; this.reported = now;
-    if (!messages && !seconds) return;
-    try { await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds }) }); } catch { this.msgs += messages; }   // the count is a guide, not a gate; what was not told is told next time
+  // told in batches, with the saves and at the minute alarm. `force`: report even when there is nothing to count (a room made, people in, a room ending). The answer carries the operator's word for this room.
+  async report(force = false, gone = false) {
+    const now = Date.now(), seconds = this.room && this.room.count ? (now - this.reported) / 1000 : 0, messages = this.msgs; this.msgs = 0; this.reported = now;
+    if (!force && !messages && !seconds) return;
+    const g = this.room && !gone ? JSON.stringify(this.room.snapshot().graph).length : 0;
+    try {
+      const r = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds, id: this.meta?.id, created: this.meta?.created, people: this.room ? this.room.count : 0, rev: this.room ? this.room.snapshot().rev : 0, bytes: g, gone }) });
+      const said = await r.json().catch(() => ({})); if (!gone) await this.obey(said.rule || null);
+    } catch { this.msgs += messages; }   // the count is a guide, not a gate; what was not told is told next time
+  }
+  // the operator's word: 'close' sends everyone out, 'delete' ends the room, nothing lets it be (and reopens one the operator had closed)
+  async obey(rule) {
+    if (!this.room) return;
+    if (rule === 'delete') { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'this room was closed'); } catch { /* closed */ } await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
+    const off_ = rule === 'close';
+    if (off_ !== this.adminOff) { this.adminOff = off_; this.apply(); await this.after(); }
   }
   async after() {
-    if (this.room.isDeleted) { await this.ctx.storage.deleteAll(); this.room = null; return; }
+    if (this.room.isDeleted) { await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
     if (this.room.due()) await this.save();
     // one alarm for the earliest of: the batched save, the hello deadline, the 24-hour deletion, and (while people are in) a once-a-minute look at the kill switch
     const t = Date.now(), at = [this.room.saveAt(), this.room.alarmAt(), this.room.helloAt()].filter((x) => x !== null);
@@ -144,21 +183,56 @@ export class Room extends DurableObject {
   }
 }
 
-// ---- the day's allowance (one object, named "day") ----
+// ---- the day's allowance and the operator's controls (one object, named "day") ----
 export class Registry extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.ready = ctx.blockConcurrencyWhile(async () => { this.budget = createBudget(await ctx.storage.get('budget') || {}); this.salt = await ctx.storage.get('salt'); if (!this.salt) { this.salt = hex(crypto.getRandomValues(new Uint8Array(16))); await ctx.storage.put('salt', this.salt); } }); }
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ready = ctx.blockConcurrencyWhile(async () => {
+      this.budget = createBudget(await ctx.storage.get('budget') || {}); this.ctl = createControls(await ctx.storage.get('controls') || {});
+      this.salt = await ctx.storage.get('salt'); if (!this.salt) { this.salt = hex(crypto.getRandomValues(new Uint8Array(16))); await ctx.storage.put('salt', this.salt); }
+    });
+  }
+  async who(addr, day) { return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.salt + '|' + day + '|' + String(addr || 'unknown')))).slice(0, 16); }
+  saveControls() { return this.ctx.storage.put('controls', this.ctl.state()); }
+  // tell rooms what the operator decided right now (a room that is not reached hears it at its next minute alarm); at most 200 at a time
+  async push(ids, mode) {
+    await Promise.allSettled(ids.slice(0, 200).map((id) => this.env.ROOM.get(this.env.ROOM.idFromName(id)).fetch('https://room/admin', { method: 'POST', body: JSON.stringify({ mode }) })));
+  }
   async fetch(request) {
-    await this.ready; const path = new URL(request.url).pathname;
+    await this.ready; const url = new URL(request.url), path = url.pathname, day = this.budget.state().day;
+    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
     if (path === '/reserve') {
-      const b = await request.json().catch(() => ({})), day = this.budget.state().day;
-      const who = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.salt + '|' + day + '|' + String(b.addr || 'unknown')))).slice(0, 16);
-      const r = this.budget.reserve(who);
+      const paused = this.ctl.creating(); if (paused) return json({ ok: false, why: paused, status: 503 });
+      const r = this.budget.reserve(await this.who(body.addr, day));
       await this.ctx.storage.put('budget', this.budget.state());
       return json(r);
     }
-    if (path === '/usage') { const b = await request.json().catch(() => ({})); this.budget.message(Math.max(0, Number(b.messages) || 0)); this.budget.active(Math.max(0, Number(b.seconds) || 0)); }
-    else return json({ error: 'not found' }, 404);
-    await this.ctx.storage.put('budget', this.budget.state());
-    return json({ ok: true, used: this.budget.used() });
+    if (path === '/enter') return json({ why: this.ctl.entering(url.searchParams.get('id')) });
+    if (path === '/usage') {
+      this.budget.message(Math.max(0, Number(body.messages) || 0)); this.budget.active(Math.max(0, Number(body.seconds) || 0));
+      if (body.id) { this.ctl.note(String(body.id), body); await this.saveControls(); }
+      await this.ctx.storage.put('budget', this.budget.state());
+      return json({ ok: true, used: this.budget.used(), rule: body.id ? this.ctl.ruleFor(String(body.id)) : null });
+    }
+    // ---- the admin page (the Worker has already checked the password) ----
+    if (path === '/admin/gate') return json({ locked: this.ctl.locked(await this.who(body.addr, day)) });
+    if (path === '/admin/fail') { this.ctl.fail(await this.who(body.addr, day)); await this.saveControls(); return json({ ok: true }); }
+    if (path === '/admin/state') {
+      const b = this.budget.state(), ro = this.ctl.rooms();
+      return json({ day: b.day, used: this.budget.used(), refuseAt: DAY.refuseAt, requests: b.requests, messages: b.messages, seconds: b.seconds, addresses: Object.keys(b.addrs).length, overflow: b.overflow,
+        paused: this.ctl.state().paused, killAll: this.ctl.state().killAll, killed: this.ctl.killedIds(), rooms: ro, people: ro.reduce((n, r) => n + r.people, 0), now: Date.now() });
+    }
+    if (path === '/admin/pause') { this.ctl.set({ paused: !!body.on }); await this.saveControls(); return json({ ok: true, paused: !!body.on }); }
+    if (path === '/admin/killall') {
+      const on = !!body.on; this.ctl.set({ killAll: on }); await this.saveControls();
+      await this.push(this.ctl.ids(), on ? 'close' : 'open'); return json({ ok: true, killAll: on });
+    }
+    if (path === '/admin/room') {
+      const id = String(body.id || ''), mode = ['close', 'delete', 'open'].includes(body.action) ? body.action : '';
+      if (!mode || !this.ctl.kill(id, mode)) return json({ error: 'that is not a room or an action' }, 400);
+      await this.saveControls(); await this.push([id], mode);
+      return json({ ok: true, id, action: mode });
+    }
+    return json({ error: 'not found' }, 404);
   }
 }

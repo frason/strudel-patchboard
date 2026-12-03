@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Patchboard rooms: operator</title>
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<main>
+  <h1>Rooms: operator</h1>
+  <form id="login" autocomplete="off">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false">
+    <button type="submit">Sign in</button>
+    <p id="loginmsg" role="alert"></p>
+  </form>
+  <section id="panel" hidden>
+    <div class="bar"><span id="stamp"></span><button id="refresh" type="button" class="ghost">Refresh</button><button id="signout" type="button" class="ghost">Sign out</button></div>
+    <div class="grid" id="gauges"></div>
+    <div class="controls">
+      <button id="pause" type="button"></button>
+      <button id="killall" type="button"></button>
+    </div>
+    <h2>Open rooms</h2>
+    <table><thead><tr><th>Room</th><th>People</th><th>Made</th><th>Last seen</th><th>Size</th><th>Status</th><th></th></tr></thead><tbody id="rooms"></tbody></table>
+    <p class="note" id="empty" hidden>No rooms have reported in. A room appears here once it has been made or has had a person in it.</p>
+    <p class="note">Only counts are shown: no names, no boards, no links. Closing a room sends everyone out; deleting it also removes its board. Counts are the application's own and a guide, not the bill.</p>
+  </section>
+</main>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

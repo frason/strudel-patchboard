@@ -43,3 +43,10 @@ export async function authorize(credential, facts) {
   if (isWatch) return { principal: { kind: 'link', id: null }, role: 'viewer' };
   return { refused: 'that link is not valid, or it was reset' };
 }
+
+// the operator's password for the admin page: compared by digest, in constant time; with none set there is no admin at all
+export async function adminOk(given, expected) {
+  if (typeof expected !== 'string' || expected.length < 16 || typeof given !== 'string') return false;
+  return sameText(await sha256hex(given), await sha256hex(expected));
+}
+
