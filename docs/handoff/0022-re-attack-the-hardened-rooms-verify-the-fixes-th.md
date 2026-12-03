@@ -34,6 +34,8 @@ Use `npm run rooms:dev` or the live test harness. For each finding F1 to F8, re-
 ### Part C: the deployed site, only after the owner says "deployed"
 The owner adds a line "deployed at <time>" under this section. Until then skip Part C. After that, keep it small: at most 5 rooms, only rooms you created, at most 20 messages a second, no load testing. Confirm that the deployed behaviour matches local: a request whose Origin has the wrong scheme is refused; the creation limit answers 429 after six attempts from your address (this shows the address reaches the Worker through the Pages Function); a WebSocket from a different origin is refused; and note what the response headers expose. If you cannot reach the site, say so rather than guess.
 
+**Deployed at 2026-12-03 09:09 PST (17:09 UTC)**, owner's confirmation: the Worker and the site were both deployed from `main` at commit `075f362` (it includes the D84 fixes for your first answer). The site is https://strudel-patchboard.pages.dev. Please do Part C now, and also re-check findings 1 to 6 of your first Response against this commit; add your results as a new section `## Response, second pass` after the first Response.
+
 ### Out of scope
 - Do not edit `src/` or `worker/`; report only. Do not propose Script mode. Do not test Firefox.
 - Do not touch the owner's account, DNS or Cloudflare settings.
