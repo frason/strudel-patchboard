@@ -1882,31 +1882,81 @@ const toolbarWhere = () => {
 };
 const refreshIntroWhere = () => { const el = document.getElementById('intro-where'); if (el) el.textContent = toolbarWhere(); };
 window.addEventListener('resize', refreshIntroWhere);
-let introEl = null;
-function closeIntro() { introEl?.remove(); introEl = null; try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
-function showIntro() {
+const LEAD = () => ['Learn ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', the live-coding music language, by seeing what the code means. Every module you build shows the code it writes.'];
+const STEPS = [['1', 'Build it with modules', 'Add a melody, drums or an instrument and drag cables between them.'],
+  ['2', 'Read the code it writes', 'Each line of code is lined up with the module that made it, with a plain-English note.'],
+  ['3', 'Change it and hear it', 'Edit a number or pick a sound in the code, and the module and the sound change straight away. You can paste in Strudel code too.']];
+const FOOT = () => ['An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.)'];
+let introEl = null, introKey = null;
+function closeIntro() { introEl?.remove(); introEl = null; if (introKey) { document.removeEventListener('keydown', introKey, true); introKey = null; } try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
+const INTRO_PAGES = 3;
+const ART_BOARD = `<svg viewBox="0 0 520 124" role="img" aria-label="A Melody module cabled to an Instrument and an Output, next to the code they write" xmlns="http://www.w3.org/2000/svg">
+<g font-family="system-ui,sans-serif" font-size="10">
+<g transform="translate(6,22)"><rect width="92" height="62" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="var(--notes)"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Melody</text>
+<g fill="#2c3641"><rect x="10" y="30" width="10" height="8" rx="2"/><rect x="23" y="30" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="36" y="30" width="10" height="8" rx="2"/><rect x="49" y="30" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="62" y="30" width="10" height="8" rx="2"/><rect x="75" y="30" width="10" height="8" rx="2" fill="var(--notes)"/></g>
+<g fill="#2c3641"><rect x="10" y="44" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="23" y="44" width="10" height="8" rx="2"/><rect x="36" y="44" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="49" y="44" width="10" height="8" rx="2"/><rect x="62" y="44" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="75" y="44" width="10" height="8" rx="2"/></g></g>
+<g transform="translate(138,30)"><rect width="84" height="46" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="var(--sound)"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Instrument</text><path d="M10 36c6-14 10 12 16-2s10 12 16-2 10 12 16-2 8 8 14 0" fill="none" stroke="var(--sound)" stroke-width="1.6" stroke-linecap="round"/></g>
+<g transform="translate(262,36)"><rect width="64" height="34" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="#7fb4ff"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Output</text><path d="M12 25h40" stroke="#2c3641" stroke-width="3" stroke-linecap="round"/><path d="M12 25h26" stroke="#7fb4ff" stroke-width="3" stroke-linecap="round"/></g>
+<path d="M98 57C118 57 118 53 138 53" fill="none" stroke="var(--notes)" stroke-width="2.2"/><circle cx="98" cy="57" r="3.4" fill="var(--notes)"/><circle cx="138" cy="53" r="3.4" fill="var(--notes)"/>
+<path d="M222 53C242 53 242 53 262 53" fill="none" stroke="var(--sound)" stroke-width="2.2"/><circle cx="222" cy="53" r="3.4" fill="var(--sound)"/><circle cx="262" cy="53" r="3.4" fill="var(--sound)"/>
+<g transform="translate(346,8)" font-family="ui-monospace,Menlo,monospace" font-size="11"><rect width="168" height="108" rx="8" fill="#12161b" stroke="#2c3641"/>
+<circle cx="14" cy="24" r="3.4" fill="var(--notes)"/><text x="24" y="28" fill="#e6ebf0">note("c3 e3 g3 e3")</text>
+<circle cx="14" cy="50" r="3.4" fill="var(--sound)"/><text x="24" y="54" fill="#e6ebf0">.sound("piano")</text>
+<circle cx="14" cy="76" r="3.4" fill="#7fb4ff"/><text x="24" y="80" fill="#e6ebf0">.gain(0.8)</text>
+<text x="14" y="100" fill="#7d8996" font-family="system-ui,sans-serif" font-size="9">the code each module writes</text></g>
+</g></svg>`, ART_LESSONS = `<svg viewBox="0 0 520 118" role="img" aria-label="Lessons climb from one drum sound through layers, harmony, and FM and effects to a Feature test board" xmlns="http://www.w3.org/2000/svg"><g font-family="system-ui,sans-serif" font-size="11"><rect x="6" y="86" width="102" height="28" fill="#1a2027" stroke="#2c3641"/><rect x="108" y="66" width="102" height="48" fill="#1b222a" stroke="#2c3641"/><rect x="210" y="46" width="102" height="68" fill="#1c2530" stroke="#2c3641"/><rect x="312" y="26" width="102" height="88" fill="#1d2a3a" stroke="#2c3641"/><rect x="414" y="6" width="102" height="108" fill="#1f2f48" stroke="#2c3641"/><path d="M6 86H108" stroke="var(--notes)" stroke-width="2.4"/><path d="M108 66H210" stroke="var(--notes)" stroke-width="2.4"/><path d="M210 46H312" stroke="var(--notes)" stroke-width="2.4"/><path d="M312 26H414" stroke="var(--notes)" stroke-width="2.4"/><path d="M414 6H516" stroke="var(--notes)" stroke-width="2.4"/><circle cx="6" cy="86" r="3.6" fill="var(--notes)"/><text x="14" y="79" fill="var(--notes)" font-size="10">start here</text><text x="57" y="104" fill="#dde3ea" text-anchor="middle">One drum sound</text><text x="159" y="104" fill="#dde3ea" text-anchor="middle">Layers</text><text x="261" y="104" fill="#dde3ea" text-anchor="middle">Harmony</text><text x="363" y="104" fill="#dde3ea" text-anchor="middle">FM and effects</text><text x="465" y="104" fill="#dbe9ff" text-anchor="middle" font-weight="600">Feature test</text><path d="M465 40l5 11 12 1.200-9 8 2.800 11.800L465 65l-10.800 7 2.800-11.800-9-8 12-1.200z" fill="#ffd36e"/></g></svg>`, ART_DEVICES = `<svg viewBox="0 0 64 28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="1" y="3" width="30" height="20" rx="2.500"/><path d="M9 26h14M16 23v3"/><rect x="43" y="2" width="11" height="22" rx="2.500"/><path d="M47.500 21h2"/></g></svg>`;
+const art = (svg, cls = '') => { const d = h('div', { class: 'intro-art ' + cls, 'aria-hidden': 'false' }); d.innerHTML = svg; return d; };   // fixed pictures drawn here, never user text
+function showIntro(page = 0) {
   closeIntro();
   const step = (n, title, text) => h('li', {}, h('b', {}, n + '  ' + title), h('span', {}, text));
-  introEl = h('div', { class: 'intro-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'About Strudel Patchboard', onpointerdown: (e) => { if (e.target === introEl) closeIntro(); } },
-    h('div', { class: 'intro' },
-      h('h2', {}, h('b', {}, 'Strudel'), ' Patchboard'),
-      h('p', { class: 'intro-lead' }, 'Learn ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', the live-coding music language, by seeing what the code means. Every module you build is shown as the Strudel code it writes, line by line, and the code can be changed and played right here.'),
-      h('ol', { class: 'intro-steps' },
-        step('1', 'Build it with modules', 'Add a melody, a drum machine or an instrument and drag cables between them. Turn knobs and draw notes, and it plays as you go.'),
-        step('2', 'Read the code it writes', 'The panel shows the Strudel code for your patch, with a plain-English note on each line. Each piece of code lines up with the module that made it, so you can see what every word does.'),
-        step('3', 'Change the code, see it update', 'Click a number in the code and type a new one, or pick another sound or option from its dropdown. The module and the sound change straight away. You can also paste in Strudel code you already have, and it turns into modules.')),
+  const lessons = LESSONS.filter((l) => l.id !== 'feature-test').length;
+  const go = (n) => { const body = introEl?.querySelector('.intro'); if (!body) return; page = Math.max(0, Math.min(INTRO_PAGES - 1, n)); paint(); };
+  const pages = [
+    () => [h('p', { class: 'intro-lead' }, ...LEAD()),
+      art(ART_BOARD),
+      h('ol', { class: 'intro-steps' }, STEPS.map(([n, t, x]) => step(n, t, x))),
+      h('p', { class: 'intro-device' }, art(ART_DEVICES, 'intro-dev'), h('span', {}, h('b', {}, 'Works on phones and tablets, best on a desktop or laptop.')))],
+    () => [h('p', { class: 'intro-lead' }, 'Everything you need is in one row of buttons.'),
       h('div', { class: 'intro-tools', role: 'group', 'aria-label': 'The toolbar' },
         h('div', { class: 'intro-tools-h', id: 'intro-where' }, toolbarWhere()),
-        h('div', { class: 'intro-icons' }, TOOL_TOUR.map(([name, label, on]) => h('div', { class: 'intro-ic' + (on ? ' on' : '') }, h('span', { class: 'intro-ic-box' }, icon(name, on ? 26 : 20)), h('small', {}, label)))),
-        h('p', { class: 'intro-tools-note' }, h('b', {}, 'Learning path: '), `${LESSONS.filter((l) => l.id !== 'feature-test').length} short lessons teach Strudel one idea at a time, from a single drum sound to layering, harmony, FM synthesis and effects. Each lesson is a patch you can open, change and rebuild by hand.`)),
+        h('div', { class: 'intro-icons' }, TOOL_TOUR.map(([name, label]) => h('div', { class: 'intro-ic' }, h('span', { class: 'intro-ic-box' }, icon(name, 20)), h('small', {}, label))))),
+      h('ul', { class: 'intro-list' },
+        h('li', {}, h('b', {}, 'Add, New, Undo, Redo'), ' put in a module, start a fresh board, and step back or forward.'),
+        h('li', {}, h('b', {}, 'Learn and Saves'), ' open the learning path, and your saved boards and history.'),
+        h('li', {}, h('b', {}, 'Export and Import'), ' share a board or bring one in, including Strudel code you already have.'),
+        h('li', {}, h('b', {}, 'Settings and Code'), ' hold your options and the Strudel code your board writes.'))],
+    () => [h('p', { class: 'intro-lead' }, h('b', {}, 'Learning path: '), `${lessons} short lessons teach Strudel one idea at a time, from a single drum sound to layering, harmony, FM synthesis and effects. Each lesson is a patch you can open, change and rebuild by hand. Lesson ${lessons + 1}, the Feature test, is one board that uses most of the modules together to try.`),
+      art(ART_LESSONS),
+      h('div', { class: 'intro-find' }, h('div', { class: 'intro-ic on' }, h('span', { class: 'intro-ic-box' }, icon('book', 26)), h('small', {}, 'Learn')), h('span', {}, 'The book button in the toolbar opens the learning path again any time, so you can pick a lesson up where you left off.')),
       h('div', { class: 'intro-btns' },
         h('button', { class: 'btn primary', id: 'intro-start', type: 'button', onclick: () => { closeIntro(); loadLesson(LESSONS[0]); requestAnimationFrame(() => board.tidy({ merge: true })); } }, 'Start the first lesson'),
         h('button', { class: 'btn', type: 'button', onclick: closeIntro }, 'Look around')),
-      h('p', { class: 'intro-foot' }, 'An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.)')));
+      h('p', { class: 'intro-foot' }, ...FOOT())],
+  ];
+  const paint = () => {
+    const body = introEl.querySelector('.intro-body'), nav = introEl.querySelector('.intro-nav');
+    body.replaceChildren(...pages[page]());
+    nav.replaceChildren(
+      h('button', { class: 'btn', type: 'button', disabled: page === 0 ? 'true' : null, 'aria-label': 'Previous page', onclick: () => go(page - 1) }, 'Back'),
+      h('span', { class: 'intro-dots', role: 'tablist', 'aria-label': 'Pages' }, pages.map((_, i) => h('button', { class: 'intro-dot' + (i === page ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(i === page), 'aria-label': 'Page ' + (i + 1) + ' of ' + INTRO_PAGES, onclick: () => go(i) }))),
+      h('button', { class: 'btn' + (page < INTRO_PAGES - 1 ? ' primary' : ''), type: 'button', disabled: page === INTRO_PAGES - 1 ? 'true' : null, 'aria-label': 'Next page', onclick: () => go(page + 1) }, 'Next'));
+    introEl.querySelector('.intro-count').textContent = (page + 1) + ' of ' + INTRO_PAGES;
+    (page === INTRO_PAGES - 1 ? introEl.querySelector('#intro-start') : nav.querySelector('.btn.primary'))?.focus();
+  };
+  introEl = h('div', { class: 'intro-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'About Strudel Patchboard', onpointerdown: (e) => { if (e.target === introEl) closeIntro(); } },
+    h('div', { class: 'intro' },
+      h('div', { class: 'intro-top' },
+        h('h2', {}, h('b', {}, 'Strudel'), ' Patchboard'),
+        h('span', { class: 'intro-count' }),
+        h('button', { class: 'intro-x', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: closeIntro }, '\u00d7')),
+      h('div', { class: 'intro-body' }),
+      h('div', { class: 'intro-nav' })));
+  introKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeIntro(); } else if (e.key === 'ArrowRight' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page + 1); else if (e.key === 'ArrowLeft' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page - 1); };
+  document.addEventListener('keydown', introKey, true);
   document.body.append(introEl);
-  introEl.querySelector('#intro-start')?.focus();
+  paint();
 }
-document.querySelector('.brand')?.addEventListener('click', showIntro);
+document.querySelector('.brand')?.addEventListener('click', () => showIntro());
 document.querySelector('.brand')?.setAttribute('title', 'About this site');
 let introSeen = false;
 try { introSeen = localStorage.getItem('pb.introSeen') === '1'; } catch { /* private mode */ }
