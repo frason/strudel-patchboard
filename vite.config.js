@@ -19,7 +19,8 @@ try {
 } catch { /* no headers file */ }
 
 export default defineConfig({
-  server: { port: 5174, host: '127.0.0.1' },
+  // /api goes to the rooms server when it is running (`npm run rooms:dev`, port 8787); without it, rooms say they are not available
+  server: { port: 5174, host: '127.0.0.1', proxy: { '/api': { target: 'http://127.0.0.1:8787', ws: true } } },
   preview: { headers },
   define: { global: 'globalThis', __BUILD__: JSON.stringify(build) },   // some audio dependencies written for bundlers expect Node's `global`
   optimizeDeps: { rolldownOptions: { transform: { define: { global: 'globalThis' } } } },

@@ -1,6 +1,6 @@
 # Design: Rooms, co-editing one board (Feature G2)
 
-Status: **revision 2, 2026-11-30 (revision 1 plus the identity seam, section 4a, after the owner said accounts will be needed eventually). Nothing is built except the pure graph operations of section 12, phase 0. Not yet reviewed by Codex (section 14).** Everything marked (proposal) is a number or a choice I made without measuring; (to measure) means a test must settle it before it is relied on.
+Status: **phase 3 built 2026-12-02 (D79): the app connects to the real server (`?rooms`). Revision 2, 2026-11-30 (revision 1 plus the identity seam, section 4a, after the owner said accounts will be needed eventually). Nothing is built except the pure graph operations of section 12, phase 0. Not yet reviewed by Codex (section 14).** Everything marked (proposal) is a number or a choice I made without measuring; (to measure) means a test must settle it before it is relied on.
 
 Jam mode (G3, a shared clock) is a separate design. It builds on a room but is not in this document except where a decision here would get in its way (section 13).
 

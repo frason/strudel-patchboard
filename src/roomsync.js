@@ -9,8 +9,8 @@ const clone = (g) => JSON.parse(JSON.stringify(g));
 
 // store: the board store (update, subscribe, graph, sync). transport: { send, onmessage }. me, peers: from src/cursors.js (the same identity the pointers use).
 // host: true for the tab that made the room. notify(text): a short message for the person. onHostGone(): the host left.
-export function startRoomSync({ store, transport, me, peers, host, role, notify = () => {}, onChange = () => {}, onHostGone = () => {} }) {
-  const watching = role === 'watch';
+export function startRoomSync({ store, transport, me, peers, host, role: startRole, own = false, notify = () => {}, onChange = () => {}, onHostGone = () => {} }) {
+  let role = startRole;   // a joiner learns its role from the server's welcome (setRole)
   let core = host ? createRoomCore(store.graph) : null;
   let sync = host ? createSync(core.graph, 0) : null;   // a joiner makes its own when the welcome arrives
   let hostId = host ? me : null;
@@ -89,6 +89,12 @@ export function startRoomSync({ store, transport, me, peers, host, role, notify 
       let g; if (!Number.isInteger(m.rev) || m.rev < 0) return; try { g = settle(m.graph); } catch { return; }   // a malformed board changes nothing
       if (!sync) {   // first welcome: join. The person's own board is saved on its own first and goes to Undo (one step), the room's board takes its place
         hostId = m.from;
+        if (own) {   // the maker's own board is the room's board: nothing to save or replace; anything changed since it was sent goes out as an ordinary change
+          sync = createSync(g, m.rev); prev = g;
+          const ops = diffGraph(g, store.graph); prev = store.graph;
+          if (ops.length) send(me + ':' + (++n), ops, 'edit');
+          onChange(); return;
+        }
         try { storage.putPersonal(store.graph); store.holdSaves?.(true); held = true; } catch { /* storage blocked: Undo still has it */ }
         sync = createSync(g, m.rev);
         applying = true; try { store.replace(g, 'joined a room'); } finally { applying = false; }
@@ -119,14 +125,19 @@ export function startRoomSync({ store, transport, me, peers, host, role, notify 
     onChange();
   });
 
-  // a person who is watching cannot change the board: the store refuses (the host refuses too, this is for the screen)
+  // a person who is watching cannot change the board: the store refuses (the server refuses too, this is for the screen)
   const kept = {};
-  if (watching) {
-    let told = false;
-    const refuse = () => { if (!told) { told = true; notify('You are watching: ask for an edit link to change the board.'); setTimeout(() => { told = false; }, 4000); } return []; };
-    for (const k of ['update', 'amend', 'replace']) { kept[k] = store[k]; store[k] = (...a) => (applying ? kept[k].apply(store, a) : refuse()); }
-    for (const k of ['undo', 'redo']) { kept[k] = store[k]; store[k] = () => { refuse(); return false; }; }
+  let wrapped = false, told = false;
+  const refuse = () => { if (!told) { told = true; notify('You are watching: ask for an edit link to change the board.'); setTimeout(() => { told = false; }, 4000); } return []; };
+  function setRole(r) {
+    role = r === 'watch' ? 'watch' : 'edit';
+    if (role === 'watch' && !wrapped) {
+      wrapped = true;
+      for (const k of ['update', 'amend', 'replace']) { kept[k] = store[k]; store[k] = (...a) => (applying ? kept[k].apply(store, a) : refuse()); }
+      for (const k of ['undo', 'redo']) { kept[k] = store[k]; store[k] = () => { refuse(); return false; }; }
+    } else if (role !== 'watch' && wrapped) { wrapped = false; for (const k of Object.keys(kept)) { store[k] = kept[k]; delete kept[k]; } }
   }
+  setRole(role);
 
   // per-person undo: the inverse of my own last change, leaving alone whatever somebody else changed since
   const invert = (from, to, kind) => {
@@ -146,7 +157,8 @@ export function startRoomSync({ store, transport, me, peers, host, role, notify 
 
   return {
     get host() { return host; },
-    get joined() { return !host && !!sync; },
+    get joined() { return !host && !own && !!sync; },
+    setRole,
     get ready() { return !!sync; },
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
@@ -158,6 +170,7 @@ export function startRoomSync({ store, transport, me, peers, host, role, notify 
       alive = false; unsub();
       if (held) { try { store.holdSaves?.(false); } catch { /* ignore */ } held = false; }
       for (const k of Object.keys(kept)) store[k] = kept[k];
+      wrapped = false;
       try { transport.close?.(); } catch { /* ignore */ }
     },
   };

@@ -1283,3 +1283,7 @@ html, body { overscroll-behavior: none; }
 .loop-c { width: 22px; height: 18px; border-radius: 3px; background: rgba(128,128,128,.18); }
 .loop-c.beat { box-shadow: inset 2px 0 0 rgba(128,128,128,.4); }
 @media (max-width: 520px) { .loop-c { width: 14px; } }
+.room-btn.lost { color: #e8a838; }
+.room-btn.lost .room-dot { background: #e8a838; border-color: #e8a838; }
+.room-error { color: #e8a838; min-height: 1.2em; }
+.room-keep { flex-direction: row; align-items: center; gap: 6px; }

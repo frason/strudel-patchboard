@@ -715,7 +715,7 @@ Plays several patterns at the same time: stack(a, b).
 
 <details><summary><b>M-mixer</b> Mixer: 1 parameters</summary>
 
-Plays several parts at the same time, like Stack, with a fader, pan, mute and solo for each. Volume scales the part after its effects (postgain), so it keeps its own balance.
+Plays several parts at the same time, like Stack, with a fader, pan, mute and solo for each. Volume scales the part after its effects (postgain), so it keeps its own balance. The moving bars show when each input plays and how hard (drawn from the played notes, before the fader), not a measured level.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -1263,7 +1263,7 @@ The speakers. Every sound wired in becomes its own $: line, all playing together
 
 | ID | Check |
 |---|---|
-| X11.1 | Open `?rooms=1`: Start, Join (edit and watch links), Leave, two tabs and three; people list; cursor positions at zoom and pan; fading; Flow layout hidden. |
+| X11.1 | Open `?rooms=1` (live server: `npm run rooms:dev` beside `npm run dev`, or the deployed site): Start, copy both links, Join with the edit link and the watch link in two browsers (Safari and Firefox too), Leave, people list, pointers at zoom and pan, fading, Flow layout hidden. Pull the network cable for a minute: the pill says Reconnecting, then Offline, and edits made meanwhile arrive on return. Reset links and Close room as the maker. `?rooms=local` keeps the one-browser rehearsal. |
 | X11.2 | Presence: names (markup, control characters, 24 characters), rate limiting, ninth person refused, colour reuse. |
 | X11.3 | Pure room core (`src/roomops.js`): the 0017 findings, as regressions, once fixed; random three-client convergence. |
 | X11.4 | Design review follow-ups: 0017 F8 questions when the owner has answered. |

@@ -2609,6 +2609,56 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       t = 0; const p2 = P.createPeers({ now }); p2.join('a', 'Ann'); p2.move('a', { x: 5, y: 6 });
       check('Presence: a cursor is drawn at full strength, fades after 5 s of stillness, is gone 1.5 s later, and comes back when it moves', (t = 4999, p2.visible()[0].alpha === 1) && (t = 5750, Math.abs(p2.visible()[0].alpha - 0.5) < 0.01) && (t = 6600, p2.visible().length === 0) && (p2.move('a', { x: 7, y: 8 }), p2.visible()[0].alpha === 1));
       check('Presence: a move from someone who never joined, or with bad numbers, changes nothing; a person who has not moved has no cursor', p2.move('ghost', { x: 1, y: 1 }) === false && p2.move('a', { x: 'no', y: 1 }) === false && (p2.join('b', 'Bo'), p2.visible().every((v) => v.id !== 'b'))); }
+    // Rooms (G2) phase 3: the real client (src/roomsocket.js + src/roomsync.js) against the real room logic (worker/roomlogic.js) over fake WebSockets: no network, the same messages the server sends
+    { const { createRoom } = await import('../worker/roomlogic.js'), { createRoomSocket } = await import('../src/roomsocket.js'), { startRoomSync } = await import('../src/roomsync.js'), { createStore } = await import('../src/store.js'), P = await import('../src/presence.js'), G = await import('../src/graph.js');
+      const tick = () => new Promise((r) => setTimeout(r, 0)), settleAll = async () => { for (let i = 0; i < 8; i++) await tick(); };
+      const board = () => { const g = G.emptyGraph(); const a = G.makeNode('melody', 0, 0, {}); a.id = 'm'; const b = G.makeNode('synth', 300, 0, {}); b.id = 's'; const o = G.makeNode('output', 600, 0, {}); o.id = 'o'; g.nodes.push(a, b, o); g.wires.push({ id: 'w0', from: { node: 'm', port: 'out' }, to: { node: 's', port: 'in' } }); return g; };
+      const auth = { authorize: async (c) => (c && c.value === 'M' ? { principal: 'm', role: 'owner' } : c && c.value === 'E' ? { principal: 'e', role: 'editor' } : c && c.value === 'W' ? { principal: 'w', role: 'viewer' } : { refused: 'that link is not valid' }), rotate: async () => ({ edit: 'E2', watch: 'W2' }) };
+      const room = createRoom({ graph: board(), auth, facts: {} });
+      const timers = []; const wait = (f) => { timers.push(f); return timers.length; };
+      const sockets = [];
+      const makeSocket = (url) => { const ws = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null, url };
+        const c = { meta: {}, send: (t) => setTimeout(() => ws.onmessage && ws.readyState === 1 && ws.onmessage({ data: t }), 0), close: () => setTimeout(() => { if (ws.readyState === 1) { ws.readyState = 3; ws.onclose && ws.onclose({}); } }, 3) };   // a real socket delivers what was sent before it closes
+        ws.send = (t) => { if (ws.readyState === 1) setTimeout(() => room.message(c, t), 0); };
+        ws.close = () => { if (ws.readyState === 3) return; ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };
+        ws.drop = () => { ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };   // the line fell away: no word from the server
+        room.open(c); setTimeout(() => { ws.readyState = 1; ws.onopen && ws.onopen({}); }, 0); sockets.push(ws); return ws; };
+      const join = (name, cred, mine) => { const told = [], ev = { closed: null, reset: null, state: [] };
+        const store = createStore(mine ? board() : G.emptyGraph()), peers = P.createPeers();
+        const sock = createRoomSocket({ url: 'ws://x/api/room/r', credential: cred, name, makeSocket, wait, onState: (s) => ev.state.push(s), onReset: (l) => { ev.reset = l; }, onClosed: (w) => { ev.closed = w; },
+          onWelcome: ({ role }) => rs.setRole(role) });
+        const cursors = P.createPeers();   // the people list is what the UI draws from; here it stands in for startCursors
+        sock.presence.onmessage((m) => { if (m.t === 'hello') peers.join(m.from, m.name, m.role); else if (m.t === 'bye') peers.leave(m.from); else if (m.t === 'move') peers.move(m.from, m.p); });
+        const rs = startRoomSync({ store, transport: sock.transport, me: sock.me, peers, host: false, own: !!mine, role: 'edit', notify: (t) => told.push(t) });
+        return { store, sock, rs, told, ev, peers }; };
+      const M = join('Mia', 'M', true), E = join('Eli', 'E', false), W = join('Wes', 'W', false), X = join('Eve', 'bad', false);
+      await settleAll();
+      const ids = (c) => c.store.graph.nodes.map((n) => n.id).sort().join(',');
+      check('Live room: a maker, an editor and a watcher each get the board and a live connection; a wrong link is closed with a plain reason', M.sock.state === 'live' && ids(E) === 'm,o,s' && ids(W) === 'm,o,s' && W.sock.role === 'watch' && X.ev.closed === 'that link is not valid' && X.sock.state === 'closed');
+      check('Live room: each person sees the others by name and role (from the server\'s people list)', M.peers.all().map((p) => p.name + ':' + p.role).sort().join() === 'Eli:edit,Wes:watch' && W.peers.all().length === 2);
+      E.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 77; }); await settleAll();
+      check('Live room: an editor\'s change reaches the maker and the watcher through the server, and is acknowledged', M.store.graph.nodes.find((n) => n.id === 'm').x === 77 && W.store.graph.nodes.find((n) => n.id === 'm').x === 77 && E.rs.pending === 0 && E.rs.rev === 1 && M.rs.rev === 1);
+      const wb = ids(W); W.store.update((g) => { g.nodes = []; }); await settleAll();
+      check('Live room: the watcher cannot change the board, is told once, and nobody else sees anything', ids(W) === wb && ids(M) === wb && W.told.length === 1 && room.rev === 1);
+      M.store.update((g) => { g.nodes.find((n) => n.id === 's').x = 333; }); await settleAll();
+      E.store.update((g) => { g.nodes.find((n) => n.id === 'o').x = 640; }); await settleAll();
+      E.rs.undo(); await settleAll();
+      check('Live room: undo takes back only the person\'s own change and leaves what the maker did', E.store.graph.nodes.find((n) => n.id === 'o').x === 600 && E.store.graph.nodes.find((n) => n.id === 's').x === 333 && M.store.graph.nodes.find((n) => n.id === 'o').x === 600 && M.store.graph.nodes.find((n) => n.id === 's').x === 333);
+      // the line drops: the editor keeps working, and the change goes out on return
+      sockets[1].drop(); await settleAll();
+      check('Live room: when the line drops the pill says reconnecting, the others see the person leave, and the board still works', E.sock.state === 'reconnecting' && M.peers.all().length === 1 && E.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 99; }) !== undefined && E.rs.pending === 1);
+      M.store.update((g) => { g.nodes.find((n) => n.id === 's').x = 444; }); await settleAll();
+      timers.splice(0).forEach((f) => f()); await settleAll();
+      check('Live room: on return the editor gets the whole board, sends the change made offline, and both sides end on the same board', E.sock.state === 'live' && E.rs.pending === 0 && E.store.graph.nodes.find((n) => n.id === 'm').x === 99 && E.store.graph.nodes.find((n) => n.id === 's').x === 444 && M.store.graph.nodes.find((n) => n.id === 'm').x === 99 && ids(E) === ids(M) && M.peers.all().length === 2);
+      // the maker resets the links: everyone else is closed, the maker comes straight back
+      M.sock.raw({ t: 'reset' }); await settleAll(); timers.splice(0).forEach((f) => f()); await settleAll();
+      check('Live room: after a reset the maker has the new links and is back in; the editor and the watcher are closed with the reason', M.ev.reset && M.ev.reset.edit === 'E2' && M.sock.state === 'live' && /links were reset/.test(E.ev.closed) && /links were reset/.test(W.ev.closed));
+      // a room that is not there: the socket opens and closes; the client gives up after a few tries and says so
+      const gone = { closes: 0 }; const gsock = createRoomSocket({ url: 'ws://x/api/room/none', credential: 'E', name: 'Lost', makeSocket: (u) => { const ws = { readyState: 0, send() {}, close() {} }; setTimeout(() => { ws.readyState = 3; gone.closes++; ws.onclose && ws.onclose({}); }, 0); return ws; }, wait, onClosed: (w) => { gone.why = w; } });
+      for (let i = 0; i < 6; i++) { await settleAll(); timers.splice(0).forEach((f) => f()); }
+      check('Live room: a room that is gone gives up after three tries with plain words, never "reconnecting" forever', gone.closes === 3 && /closed, or the link was reset/.test(gone.why || '') && gsock.state === 'closed' && !gsock.everIn);
+      M.sock.close(); E.sock.close(); W.sock.close();
+    }
     // Rooms (G2), phase 0: the pure operations a shared board is built from (docs/design-rooms.md). Diff then apply gives the same board, hostile messages are refused, three simulated clients with optimistic replay always end on the server's board, and undo is per person.
     { const R = await import('../src/roomops.js'), { MODULES: MOD } = await import('../src/modules.js'), { flipSource } = await import('../src/sourceswitch.js'), { normalize: norm, clone: cl, makeNode: mk, uid } = await import('../src/graph.js');
       let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296), pick = (a) => a[Math.floor(rnd() * a.length)];
