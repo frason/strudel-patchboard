@@ -11,7 +11,19 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const ID = /^[0-9a-f]{32}$/;
 const off = (env) => String(env.ROOMS_ENABLED ?? '1') === '0';
 // a browser always sends Origin on a WebSocket; one from another site is refused (a page on another site must not open a socket with someone's link)
-const sameSite = (request) => { const o = request.headers.get('origin'); if (!o) return true; try { return new URL(o).host === new URL(request.url).host; } catch { return false; } };
+const sameSite = (request) => { const o = request.headers.get('origin'); if (!o) return true; try { const a = new URL(o), b = new URL(request.url); return a.protocol === b.protocol && a.host === b.host; } catch { return false; } };   // the whole origin: scheme, host and port
+// the body of a request, never more than `max` bytes: counted as it arrives, so a missing or false Content-Length does not matter; null when it is over
+async function readBounded(request, max) {
+  const reader = request.body && request.body.getReader(); if (!reader) return '';
+  const parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    n += value.byteLength; if (n > max) { try { await reader.cancel(); } catch { /* gone */ } return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
 
 export default {
   async fetch(request, env) {
@@ -21,12 +33,14 @@ export default {
     if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
     if (parts.length === 2) {
       if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
-      const len = Number(request.headers.get('content-length') || 0);
-      if (len > LIMITS.bytes + 4096) return json({ error: 'that board is too large to share' }, 413);
+      const max = LIMITS.bytes + 4096;
+      if (Number(request.headers.get('content-length') || 0) > max) return json({ error: 'that board is too large to share' }, 413);   // an early answer; the count below is the real bound
+      const text = await readBounded(request, max);
+      if (text === null) return json({ error: 'that board is too large to share' }, 413);
       const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
       const can = await (await reg.fetch('https://registry/can')).json();
       if (!can.ok) return json({ error: "today's room allowance is used up: try again tomorrow (UTC)" }, 429);
-      let body; try { body = JSON.parse(await request.text()); } catch { return json({ error: 'bad request' }, 400); }
+      let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad request' }, 400); }
       if (!body || typeof body.graph !== 'object') return json({ error: 'the board is missing' }, 400);
       const secrets = await newRoomSecrets();
       const stub = env.ROOM.get(env.ROOM.idFromName(secrets.id));
@@ -52,6 +66,7 @@ export class Room extends DurableObject {
   boot(snap) {
     this.room = createRoom({ snapshot: snap, auth: { authorize, rotate }, facts: snap.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* it will say hello again */ } } });
     for (const ws of this.ctx.getWebSockets()) this.room.open(this.wrap(ws));   // a room woken from sleep: its people are still connected
+    this.room.setEnabled(!off(this.env));
   }
   wrap(ws) {
     let c = this.conns.get(ws);
@@ -65,13 +80,14 @@ export class Room extends DurableObject {
       if (this.room) return json({ error: 'exists' }, 409);
       let body; try { body = await request.json(); this.room = createRoom({ graph: body.graph, auth: { authorize, rotate }, facts: body.facts, onMeta: (c) => { try { c.ws.serializeAttachment(c.meta); } catch { /* ignore */ } } }); }
       catch (e) { this.room = null; return json({ error: 'the board is not valid: ' + String((e && e.message) || e).slice(0, 120) }, 400); }
-      await this.save(); return json({ ok: true });
+      await this.save(); await this.after(); return json({ ok: true });   // the 24-hour deletion is scheduled even if nobody ever joins
     }
     if (path === '/ws') {
       if (!this.room) return json({ error: 'not found' }, 404);
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1]);
       this.room.open(this.wrap(pair[1]));
+      await this.after();   // a socket that never says hello is closed by the next alarm
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     return json({ error: 'not found' }, 404);
@@ -90,7 +106,7 @@ export class Room extends DurableObject {
   async webSocketError(ws) { await this.webSocketClose(ws); }
   async alarm() {
     await this.ready; if (!this.room) return;
-    this.room.sweep();
+    this.room.setEnabled(!off(this.env)); this.room.sweep();
     if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.ctx.storage.deleteAll(); this.room = null; return; }
     await this.after();
   }
@@ -104,10 +120,12 @@ export class Room extends DurableObject {
   async after() {
     if (this.room.isDeleted) { await this.ctx.storage.deleteAll(); this.room = null; return; }
     if (this.room.due()) await this.save();
-    const at = [this.room.saveAt(), this.room.alarmAt()].filter((t) => t !== null);
-    const next = at.length ? Math.min(...at) : null, cur = await this.ctx.storage.getAlarm();
-    if (next !== null && cur !== next) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 50));
-    else if (next === null && cur !== null) await this.ctx.storage.deleteAlarm();
+    // one alarm for the earliest of: the batched save, the hello deadline, the 24-hour deletion, and (while people are in) a once-a-minute look at the kill switch
+    const t = Date.now(), at = [this.room.saveAt(), this.room.alarmAt(), this.room.helloAt()].filter((x) => x !== null);
+    if (this.room.count) at.push(t + 60000);
+    const want = at.length ? Math.min(...at) : null, cur = await this.ctx.storage.getAlarm();
+    if (want !== null && (cur === null || cur > want)) await this.ctx.storage.setAlarm(Math.max(want, t + 50));   // an alarm that is early is harmless: it looks and sets the next
+    else if (want === null && cur !== null) await this.ctx.storage.deleteAlarm();
   }
 }
 

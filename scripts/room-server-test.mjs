@@ -148,6 +148,45 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   day = '2026-12-04'; b.active(DAY.gbSeconds / DAY.room * 0.95); check('about 28 hours of active room time refuse a new room', !b.canMakeRoom());
 }
 
+// ---- handoff 0021: a change sent again, a connection that was removed, the clocks that must start (D80) ----
+{
+  const mk = async () => { const secrets = await newRoomSecrets(), room = createRoom({ graph: board(), auth: { authorize, rotate }, now, facts: secrets.facts }); return { secrets, room }; };
+  const hi = async (room, value, tab, clientId) => { const c = sock(); room.open(c); await say(room, c, { t: 'hello', v: 1, credential: link(value), name: clientId, clientId, tab, rev: 0 }); c.id = clientId; return c; };
+  const setx = (room, x) => edit(room.graph, (g) => { g.nodes[0].x = x; });
+  // F2: the answer to a lost acknowledgement must not overwrite a newer edit
+  { const { secrets, room } = await mk(); const e1 = await hi(room, secrets.links.edit, 'tabE', 'e1'), m = await hi(room, secrets.links.edit, 'tabM', 'm1');
+    await say(room, e1, { t: 'ops', opId: 'tabE:1', ops: setx(room, 11) }); await say(room, m, { t: 'ops', opId: 'tabM:1', ops: setx(room, 20) });
+    const stale = { t: 'ops', opId: 'tabE:1', ops: edit({ ...room.graph, nodes: room.graph.nodes.map((n, i) => (i ? n : { ...n, x: 20 })) }, (g) => { g.nodes[0].x = 11; }) };
+    room.closed(e1); const e2 = await hi(room, secrets.links.edit, 'tabE', 'e2'); await say(room, e2, stale);
+    check('D80 F2: a change sent again on a new connection gets its first answer and does not overwrite a newer edit', room.graph.nodes[0].x === 20 && last(e2, 'ack').rev === 1 && last(e2, 'ack').again === true && room.rev === 2);
+    // 31 later answers push the first one out of memory: an id no longer remembered is refused, not run
+    for (let i = 2; i <= 33; i++) { clock += 40; await say(room, e2, { t: 'ops', opId: `tabE:${i}`, ops: setx(room, 100 + i) }); }
+    const rev = room.rev; await say(room, e2, { t: 'ops', opId: 'tabE:1', ops: setx(room, 5) });
+    check('D80 F2: an id that is no longer remembered is refused with a refresh, never run as new work', last(e2, 'ack').resync === true && !!last(e2, 'ack').reject && room.rev === rev && room.graph.nodes[0].x === 133);
+    // what each tab was told survives a sleeping room
+    const snap = JSON.parse(JSON.stringify(room.snapshot())), woke = createRoom({ snapshot: snap, auth: { authorize, rotate }, now, facts: snap.facts }); const e3 = await hi(woke, secrets.links.edit, 'tabE', 'e3');
+    await say(woke, e3, { t: 'ops', opId: 'tabE:33', ops: setx(woke, 1) }); const w2 = last(e3, 'ack');
+    check('D80 F2: a room woken from its snapshot still knows what each tab was told (the repeat is answered, not run)', w2.again === true && woke.graph.nodes[0].x === 133 && snap.outcomes.length === 2);
+  }
+  // F7: a connection removed by a reset carries no authority, even for a message already on its way; a hello waiting for its link check does not join after a reset
+  { const { secrets, room } = await mk(); const e = await hi(room, secrets.links.edit, 'tabE', 'e1'), m = await hi(room, secrets.links.maker, 'tabM', 'm1');
+    await say(room, m, { t: 'reset' }); const rev = room.rev; await say(room, e, { t: 'ops', opId: 'tabE:1', ops: setx(room, 55) }); await say(room, e, { t: 'presence', x: 1, y: 1 });
+    check('D80 F7: after a reset a message on an old connection changes nothing', room.rev === rev && room.graph.nodes[0].x === 10 && room.count === 0);
+    const slow = { authorize: (c, f) => new Promise((r) => setTimeout(() => r(authorize(c, f)), 30)), rotate };
+    const r2 = createRoom({ graph: board(), auth: slow, now, facts: secrets.facts }), late = sock(); r2.open(late);
+    const pending = say(r2, late, { t: 'hello', v: 1, credential: link(secrets.links.edit), name: 'Late', clientId: 'late', rev: 0 }), mk2 = sock(); r2.open(mk2);
+    await say(r2, mk2, { t: 'hello', v: 1, credential: link(secrets.links.maker), name: 'M', clientId: 'mm', rev: 0 }); await say(r2, mk2, { t: 'reset' }); await pending;
+    check('D80 F7: a hello whose link was being checked when the links were reset does not join', !last(late, 'welcome') && r2.count === 0); }
+  // F6: sockets that never say hello are bounded, and a room whose last person was closed out starts its deletion clock
+  { const { secrets, room } = await mk(); const many = []; for (let i = 0; i < 20; i++) { const c = sock(); room.open(c); many.push(c); }
+    check('D80 F6: at most sixteen sockets can wait without saying hello', many.filter((c) => c.closed).length === 4);
+    clock += 11000; room.sweep(); check('D80 F6: and the rest are closed when their time is up', many.every((c) => c.closed));
+    const first = room.helloAt(); check('D80 F6: with nobody waiting there is no hello deadline', first === null);
+    const c = sock(); room.open(c); check('D80 F6: a waiting socket gives the alarm its deadline', room.helloAt() === clock + ROOM_LIMITS.helloMs); }
+  // F8: after the kill switch closed everybody the deletion clock runs
+  { const { secrets, room } = await mk(); await hi(room, secrets.links.edit, 'tabE', 'e1'); check('D80 F8: with somebody in there is no deletion pending', room.alarmAt() === null);
+    room.setEnabled(false); check('D80 F8: when the switch closes the last person the 24-hour clock starts', room.alarmAt() !== null && room.alarmAt() >= clock + ROOM_LIMITS.lifeMs - 5); }
+}
 // ---- cost of one change on a big board (the free plan allows a few milliseconds of CPU per message) ----
 {
   const g = emptyGraph(); for (let i = 0; i < 380; i++) g.nodes.push(makeNode(i % 2 ? 'synth' : 'melody', i * 3, i));

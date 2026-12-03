@@ -81,6 +81,13 @@ try {
   check('the maker resets the links: new links come back and everyone is closed', await until(() => mk.last('reset') && back.closed && mk.closed) && /reset/.test(back.closed));
   const old = await client(room.id, room.links.edit, 'Old'), neu = await client(room.id, mk.last('reset').links.edit, 'New');
   check('the old links stop working and the new ones work', await until(() => old.closed && neu.last('welcome')) && !neu.closed);
+  // ---- D80: the body is bounded as it arrives, a silent socket is closed by the alarm, the whole origin is compared ----
+  { const chunk = new TextEncoder().encode(JSON.stringify({ graph: board(), pad: 'x'.repeat(1_700_000) }));
+    const body = new ReadableStream({ start(c) { for (let i = 0; i < chunk.length; i += 65536) c.enqueue(chunk.slice(i, i + 65536)); c.close(); } });
+    let status = 0; try { status = (await fetch(BASE + '/api/room', { method: 'POST', body, duplex: 'half' })).status; } catch { status = -1; }
+    check('a creation body over the bound is refused (413) even when it arrives in chunks with no Content-Length', status === 413, String(status));
+    const silent = await new Promise((resolve) => { const ws = new WebSocket(`ws://localhost:${PORT}/api/room/${room.id}`), r = { open: false, closedAt: null }; const t0 = Date.now(); ws.onopen = () => { r.open = true; }; ws.onclose = () => { r.closedAt = Date.now() - t0; resolve(r); }; setTimeout(() => resolve(r), 30000); });
+    check('a socket that never says hello is closed by the alarm within about a minute', silent.open && silent.closedAt !== null && silent.closedAt < 30000, JSON.stringify(silent)); }
   // ---- deleting ----
   const mk2 = await client(room.id, room.links.maker, 'Maker'); await until(() => mk2.last('welcome'));
   mk2.send({ t: 'delete' });

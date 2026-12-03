@@ -15,13 +15,14 @@ const rid = () => Math.random().toString(36).slice(2, 10);
 
 export const WAIT = [1000, 2000, 4000, 8000, 15000];   // between tries
 export const OFFLINE_AFTER_MS = 30000;                 // "Offline" instead of "Reconnecting"
+export const HELLO_DEADLINE_MS = 15000;                // an open socket that has not been welcomed by then is dropped and tried again
 export const GIVE_UP_TRIES = 3;                        // never been in: the room is gone, or the link was reset
 
-export function createRoomSocket({ url, credential, name, makeSocket = (u) => new WebSocket(u), wait = (f, ms) => setTimeout(f, ms), now = () => Date.now(),
+export function createRoomSocket({ url, credential, name, makeSocket = (u) => new WebSocket(u), wait = (f, ms) => setTimeout(f, ms), now = () => Date.now(), jitter = () => Math.random(),
   onState = () => {}, onPeople = () => {}, onWelcome = () => {}, onReset = () => {}, onClosed = () => {}, onError = () => {}, onTooMany = () => {} } = {}) {
   const me = 'u' + rid();         // what src/roomsync.js calls this person
   const tab = 't' + rid();        // opIds start with this so two tabs never clash
-  let ws = null, clientId = '', state = 'connecting', final = false, welcomed = false, everIn = false, tries = 0, attempt = 0, resetting = false, lostAt = 0, lastRev = 0, role = 'edit', maker = false, cred = credential, timer = null;
+  let ws = null, clientId = '', state = 'connecting', final = false, welcomed = false, everIn = false, tries = 0, attempt = 0, resetting = false, lostAt = 0, lastRev = 0, role = 'edit', maker = false, cred = credential, timer = null, helloTimer = null;
   const handlers = [], pointerFns = [];
   const known = new Map();       // clientId -> person, to turn the people list into arrivals and departures
   const setState = (s) => { if (state !== s) { state = s; try { onState(s); } catch { /* the screen */ } } };
@@ -39,7 +40,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
   function handle(m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'welcome') {
-      welcomed = everIn = true; tries = 0; attempt = 0; lostAt = 0; role = m.role === 'watch' ? 'watch' : 'edit'; maker = !!m.maker; lastRev = Number.isInteger(m.rev) ? m.rev : 0;
+      clearTimeout(helloTimer); welcomed = everIn = true; tries = 0; attempt = 0; lostAt = 0; role = m.role === 'watch' ? 'watch' : 'edit'; maker = !!m.maker; lastRev = Number.isInteger(m.rev) ? m.rev : 0;
       setState('live'); people(m.people);
       try { onWelcome({ role, maker, limits: m.limits || {} }); } catch { /* the screen */ }
       emit({ t: 'welcome', to: me, graph: m.graph, rev: m.rev });
@@ -51,7 +52,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
       if (Number.isInteger(m.rev)) lastRev = m.rev;
       const ok = !m.reject;
       if (!ok && /too many/.test(String(m.reject))) { try { onTooMany(); } catch { /* the screen */ } }
-      emit({ t: 'applied', by: me, opId: String(m.opId || ''), ok, reason: String(m.reject || ''), rev: lastRev, applied: ok ? m.applied || [] : [], dropped: ok ? m.dropped || [] : [] });
+      emit({ t: 'applied', by: me, opId: String(m.opId || ''), ok, resync: !!m.resync, reason: String(m.reject || ''), rev: lastRev, applied: ok ? m.applied || [] : [], dropped: ok ? m.dropped || [] : [] });
     } else if (m.t === 'presence') {
       if (typeof m.from === 'string' && m.from !== clientId) tell({ t: 'move', from: m.from, name: known.get(m.from)?.name, role: known.get(m.from)?.role, p: m.data });
     } else if (m.t === 'reset') { resetting = true; try { onReset(m.links || {}); } catch { /* the screen */ } }
@@ -62,7 +63,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     }
   }
 
-  function finish(why) { final = true; welcomed = false; clearTimeout(timer); setState('closed'); try { ws?.close(); } catch { /* gone */ } try { onClosed(why); } catch { /* the screen */ } }
+  function finish(why) { final = true; welcomed = false; clearTimeout(timer); clearTimeout(helloTimer); setState('closed'); try { ws?.close(); } catch { /* gone */ } try { onClosed(why); } catch { /* the screen */ } }
 
   function again(delay) {
     if (final) return;
@@ -76,7 +77,8 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     let sock;
     try { sock = makeSocket(url); } catch { return lost(); }
     ws = sock;
-    sock.onopen = () => { if (sock !== ws) return; try { sock.send(JSON.stringify({ t: 'hello', v: 1, credential: { kind: 'link', value: cred }, name, clientId, rev: lastRev })); } catch { /* it will close */ } };
+    sock.onopen = () => { if (sock !== ws) return; try { sock.send(JSON.stringify({ t: 'hello', v: 1, credential: { kind: 'link', value: cred }, name, clientId, tab: me, rev: lastRev })); } catch { /* it will close */ }
+      clearTimeout(helloTimer); helloTimer = wait(() => { if (sock === ws && !welcomed && !final) { try { sock.close(); } catch { /* gone */ } lost(); } }, HELLO_DEADLINE_MS); };   // no welcome in time: the line is dead or the room is stuck
     sock.onmessage = (e) => { if (sock !== ws) return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
     sock.onerror = () => {};
     sock.onclose = () => { if (sock !== ws || final) return; lost(); };
@@ -88,7 +90,8 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     if (!everIn && ++tries >= GIVE_UP_TRIES) return finish('This room has closed, or the link was reset. Ask the person who invited you for a new one.');
     if (was) { lostAt = now(); attempt = 0; }
     if (lostAt && now() - lostAt > OFFLINE_AFTER_MS) setState('offline'); else setState(everIn ? 'reconnecting' : 'connecting');
-    again(WAIT[Math.min(attempt++, WAIT.length - 1)]);
+    const base = WAIT[Math.min(attempt++, WAIT.length - 1)];
+    again(Math.round(base * (1 + jitter() * 0.3)));   // a little spread so a room's worth of people do not all come back at the same instant
   }
 
   connect();
@@ -109,7 +112,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     sendPointer,
     raw(m) { if (isOpen() && welcomed) { try { ws.send(JSON.stringify(m)); return true; } catch { return false; } } return false; },
     setCredential(c) { cred = c; },
-    close() { final = true; clearTimeout(timer); setState('closed'); try { ws?.close(); } catch { /* gone */ } },
+    close() { final = true; clearTimeout(timer); clearTimeout(helloTimer); setState('closed'); try { ws?.close(); } catch { /* gone */ } },
   };
 
   function sendPointer(p) {

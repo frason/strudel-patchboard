@@ -2618,7 +2618,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const timers = []; const wait = (f) => { timers.push(f); return timers.length; };
       const sockets = [];
       const makeSocket = (url) => { const ws = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null, url };
-        const c = { meta: {}, send: (t) => setTimeout(() => ws.onmessage && ws.readyState === 1 && ws.onmessage({ data: t }), 0), close: () => setTimeout(() => { if (ws.readyState === 1) { ws.readyState = 3; ws.onclose && ws.onclose({}); } }, 3) };   // a real socket delivers what was sent before it closes
+        const c = { meta: {}, send: (t) => setTimeout(() => ws.onmessage && ws.readyState === 1 && !ws.swallow && ws.onmessage({ data: t }), 0), close: () => setTimeout(() => { if (ws.readyState === 1) { ws.readyState = 3; ws.onclose && ws.onclose({}); } }, 3) };   // a real socket delivers what was sent before it closes
         ws.send = (t) => { if (ws.readyState === 1) setTimeout(() => room.message(c, t), 0); };
         ws.close = () => { if (ws.readyState === 3) return; ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };
         ws.drop = () => { ws.readyState = 3; room.closed(c); setTimeout(() => ws.onclose && ws.onclose({}), 0); };   // the line fell away: no word from the server
@@ -2650,6 +2650,12 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       M.store.update((g) => { g.nodes.find((n) => n.id === 's').x = 444; }); await settleAll();
       timers.splice(0).forEach((f) => f()); await settleAll();
       check('Live room: on return the editor gets the whole board, sends the change made offline, and both sides end on the same board', E.sock.state === 'live' && E.rs.pending === 0 && E.store.graph.nodes.find((n) => n.id === 'm').x === 99 && E.store.graph.nodes.find((n) => n.id === 's').x === 444 && M.store.graph.nodes.find((n) => n.id === 'm').x === 99 && ids(E) === ids(M) && M.peers.all().length === 2);
+      // D80 F2: the server applied a change but its answer was lost with the line; somebody else changed the same thing after; the resend must not bring the old value back
+      { const ews = sockets[sockets.length - 1], nx = (c) => c.store.graph.nodes.find((n) => n.id === 'm').x;
+        ews.swallow = true; E.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 777; }); await settleAll();
+        M.store.update((g) => { g.nodes.find((n) => n.id === 'm').x = 888; }); await settleAll();   // while E's answer is lost
+        ews.drop(); await settleAll(); timers.splice(0).forEach((f) => f()); await settleAll();
+        check('Live room (D80 F2): a change whose answer was lost does not overwrite what somebody did after it: every board ends on the newer value, nothing is left pending', nx(M) === 888 && nx(E) === 888 && nx(W) === 888 && E.rs.pending === 0 && E.sock.state === 'live'); }
       // the maker resets the links: everyone else is closed, the maker comes straight back
       M.sock.raw({ t: 'reset' }); await settleAll(); timers.splice(0).forEach((f) => f()); await settleAll();
       check('Live room: after a reset the maker has the new links and is back in; the editor and the watcher are closed with the reason', M.ev.reset && M.ev.reset.edit === 'E2' && M.sock.state === 'live' && /links were reset/.test(E.ev.closed) && /links were reset/.test(W.ev.closed));

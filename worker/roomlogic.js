@@ -20,6 +20,8 @@ export const ROOM_LIMITS = {
   lifeMs: 24 * 3600 * 1000,             // after the last person left
   saveEveryMs: 5000,                    // storage is written in batches, not per change
   helloMs: 10000,                       // a connection that has not said hello by then is closed
+  unjoined: 16,                         // sockets that have not said hello yet, all at once: more are refused
+  tabs: 16, remembered: 30,             // per person-tab: how many answers are remembered (a change sent again is answered, never run again), and how many tabs
 };
 const COLORS = ['#e8a838', '#4fc3f7', '#ef6f8b', '#8bd16a', '#b48ef0', '#f08f4a', '#4fd1b8', '#d4d46a'];
 const ABILITIES = {                     // a closed table: a new kind of person is a new row, not a change in every handler
@@ -43,11 +45,27 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
   if (snapshot) core = restoreCore(snapshot);
   let lastLeft = snapshot ? snapshot.lastLeft ?? null : now(), dirty = false, lastSaved = now();
   const conns = new Set();
-  const answers = new WeakMap();   // conn -> Map(opId -> answer): a change sent twice is answered twice and applied once
+  // What each tab was told, kept across reconnects (the tab id is the client's own and survives a new connection) and across a sleeping room (it is saved with the board).
+  // A change sent again gets its first answer and is never run again; an id at or below the highest this tab has had, but no longer remembered, is refused with a resync (never run as new work: D80).
+  const tabs = new Map();          // tab -> { max, ans: Map(opId -> { rev, reject }) }
+  if (snapshot && Array.isArray(snapshot.outcomes)) for (const [tab, t] of snapshot.outcomes.slice(0, L.tabs)) if (cleanId(tab) && t && Number.isFinite(t.max)) tabs.set(tab, { max: t.max, ans: new Map((t.ans || []).slice(-L.remembered).map(([id, rev, reject]) => [String(id), { rev, reject }])) });
+  let gen = 0;                     // goes up on a reset: a hello that was waiting for its link to be checked must not join afterwards
+  const tabMem = (tab) => {
+    let m = tabs.get(tab);
+    if (m) { tabs.delete(tab); tabs.set(tab, m); return m; }   // most recently used last
+    m = { max: 0, ans: new Map() }; tabs.set(tab, m);
+    if (tabs.size > L.tabs) { const live = new Set(joined().map((x) => x.meta.tab)); for (const k of tabs.keys()) if (!live.has(k) && k !== tab) { tabs.delete(k); break; } }   // the longest-unused tab that is not connected
+    return m;
+  };
 
   function restoreCore(s) { const c = createRoomCore(s.graph); if (s.rev) c.restoreRev?.(s.rev); return c; }
   const out = (c, m) => { try { c.send(JSON.stringify(m)); } catch { /* socket gone */ } };
-  const closeWith = (c, why) => { out(c, { t: 'closed', why }); try { c.close(why); } catch { /* already closed */ } conns.delete(c); };
+  const closeWith = (c, why) => {
+    out(c, { t: 'closed', why }); try { c.close(why); } catch { /* already closed */ }
+    const was = conns.delete(c);
+    c.meta = {};   // a connection that has been removed carries no authority, even if a message was already on its way (D80 F7)
+    if (was && lastLeft === null && !joined().length) { lastLeft = now(); dirty = true; }   // the last person was closed out: the deletion clock starts
+  };
   const joined = () => [...conns].filter((c) => c.meta?.clientId);
   const people = () => joined().map((c) => ({ clientId: c.meta.clientId, name: c.meta.name, color: c.meta.color, role: c.meta.role === 'viewer' ? 'watch' : 'edit' }));
   const others = (c) => joined().filter((x) => x !== c);
@@ -62,7 +80,8 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     if (!enabled) return closeWith(c, 'rooms are switched off for now');
     if (m.v !== 1) return closeWith(c, 'this version of the app does not match the room: reload the page');
     const clientId = cleanId(m.clientId); if (!clientId) return closeWith(c, 'bad hello');
-    const who = await auth.authorize(m.credential, facts);
+    const g0 = gen, who = await auth.authorize(m.credential, facts);
+    if (!conns.has(c) || g0 !== gen) return;   // closed, or the links were reset, while the link was being checked
     if (who.refused) return closeWith(c, who.refused);
     if (!can(who.role, 'watch')) return closeWith(c, 'this link does not let you in');
     if (joined().some((x) => x.meta.clientId === clientId)) return closeWith(c, 'this tab is already in the room');
@@ -71,7 +90,8 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     if (can(who.role, 'edit') && editing >= L.editors) return closeWith(c, 'the room has no free place to edit: you can watch with the watch link');
     const used = new Set(joined().map((x) => x.meta.color)), color = COLORS.find((k) => !used.has(k)) || COLORS[joined().length % COLORS.length];
     const same = joined().filter((x) => x.meta.name === cleanName(m.name, '')).length;
-    c.meta = { clientId, principal: who.principal, role: who.role, name: cleanName(m.name, `Guest ${joined().length + 1}`) + (same ? ` ${same + 1}` : ''), color };
+    const tab = cleanId(m.tab) || clientId;
+    c.meta = { clientId, tab, principal: who.principal, role: who.role, name: cleanName(m.name, `Guest ${joined().length + 1}`) + (same ? ` ${same + 1}` : ''), color };
     lastLeft = null;   // somebody is here: no deletion pending
     try { onMeta(c); } catch { /* the host could not remember it: a woken room then asks them to say hello again */ }
     out(c, { t: 'welcome', you: clientId, role: who.role === 'viewer' ? 'watch' : 'edit', maker: who.role === 'owner', rev: core.rev, graph: core.graph, people: people(), limits: { frame: L.frame, perSecond: L.perSecond } });
@@ -82,15 +102,18 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     const meta = c.meta; if (!meta?.clientId) return closeWith(c, 'say hello first');
     const opId = typeof m.opId === 'string' ? m.opId.slice(0, 80) : '';
     if (!opId) return out(c, { t: 'ack', opId: '', reject: 'the change has no id' });
-    const seen = answers.get(c) || answers.set(c, new Map()).get(c);
-    if (seen.has(opId)) return out(c, seen.get(opId));
-    const done = (a) => { seen.set(opId, a); if (seen.size > 50) seen.delete(seen.keys().next().value); out(c, a); };
+    const mem = tabMem(meta.tab), seq = Number(opId.split(':').pop());
+    const done = (a) => { mem.ans.set(opId, { rev: a.rev ?? null, reject: a.reject || '' }); if (mem.ans.size > L.remembered) mem.ans.delete(mem.ans.keys().next().value); out(c, a); };
+    if (mem.ans.has(opId)) { const k = mem.ans.get(opId); return out(c, k.reject ? { t: 'ack', opId, reject: k.reject } : { t: 'ack', opId, rev: k.rev, applied: [], dropped: [], again: true }); }   // its first answer; the client's fresh welcome already holds the change
+    if (Number.isFinite(seq) && seq <= mem.max) return out(c, { t: 'ack', opId, reject: 'that change arrived too late to be checked, so it was not applied; your screen is being refreshed', resync: true });
+    if (Number.isFinite(seq)) mem.max = seq;
     if (!can(meta.role, 'edit')) return done({ t: 'ack', opId, reject: 'this link can only watch' });
     if (!allowance(c, 'chg', L.perSecond, L.burst)) return done({ t: 'ack', opId, reject: 'too many changes at once: slow down' });
     const r = core.receive(m.ops);
     if (!r.ok) return done({ t: 'ack', opId, reject: r.reason });
     const a = { t: 'ack', opId, rev: r.rev, applied: r.applied, dropped: r.dropped };
-    if (r.applied.length) { dirty = true; others(c).forEach((x) => out(x, { t: 'ops', rev: r.rev, from: meta.clientId, applied: r.applied })); }
+    dirty = true;   // what each tab was told is saved with the board
+    if (r.applied.length) { others(c).forEach((x) => out(x, { t: 'ops', rev: r.rev, from: meta.clientId, applied: r.applied })); }
     done(a);
   }
 
@@ -104,7 +127,7 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
 
   async function resetLinks(c) {
     if (!can(c.meta?.role, 'resetLinks')) return out(c, { t: 'error', why: 'only the person who made the room can do that' });
-    const links = await auth.rotate(facts);
+    const links = await auth.rotate(facts); gen++;
     out(c, { t: 'reset', links });
     for (const x of [...conns]) closeWith(x, 'the links were reset: use the new links to come back');   // reset closes everyone (D62)
     dirty = true; lastLeft = now();
@@ -116,8 +139,13 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
   }
 
   const api = {
-    open(c) { c.meta = c.meta || {}; conns.add(c); c.meta.openedAt = now(); },
+    open(c) {
+      c.meta = c.meta || {};
+      if (!c.meta.clientId && [...conns].filter((x) => !x.meta?.clientId).length >= L.unjoined) return closeWith(c, 'the room is busy: try again in a moment');   // sockets that never say hello cannot pile up
+      conns.add(c); c.meta.openedAt = c.meta.openedAt ?? now();
+    },
     async message(c, text) {
+      if (!conns.has(c)) return;   // a connection that was closed or removed is not served, whatever was already on its way
       if (deleted) return closeWith(c, 'the room was deleted');
       if (!enabled) return closeWith(c, 'rooms are switched off for now');
       if (typeof text !== 'string' || bytesOf(text) > L.frame) return closeWith(c, 'that message is too large');
@@ -140,11 +168,14 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     // a connection that never said hello is closed (called from a timer or the alarm)
     sweep() { const t = now(); for (const c of [...conns]) if (!c.meta?.clientId && t - (c.meta?.openedAt ?? t) > L.helloMs) closeWith(c, 'no hello'); },
     setEnabled(on) { enabled = !!on; if (!enabled) for (const c of [...conns]) closeWith(c, 'rooms are switched off for now'); },
+    get enabled() { return enabled; },
     due(t = now()) { return dirty && (t - lastSaved >= L.saveEveryMs || !joined().length); },
-    snapshot() { return { graph: core.graph, rev: core.rev, lastLeft, facts }; },
+    snapshot() { return { graph: core.graph, rev: core.rev, lastLeft, facts, outcomes: [...tabs].map(([tab, t]) => [tab, { max: t.max, ans: [...t.ans].map(([id, k]) => [id, k.rev, k.reject]) }]) }; },
     saved(t = now()) { dirty = false; lastSaved = t; onSave(); },
     saveAt() { return dirty ? lastSaved + L.saveEveryMs : null; },   // when the next batched save is due, if there is one
     alarmAt() { return lastLeft === null ? null : lastLeft + L.lifeMs; },
+    // when the first connection that has not said hello runs out of time (so one alarm can cover it)
+    helloAt() { let at = null; for (const c of conns) if (!c.meta?.clientId) { const t = (c.meta?.openedAt ?? now()) + L.helloMs; if (at === null || t < at) at = t; } return at; },
     expired(t = now()) { return deleted || (lastLeft !== null && !joined().length && t >= lastLeft + L.lifeMs); },
     get rev() { return core.rev; },
     get graph() { return core.graph; },

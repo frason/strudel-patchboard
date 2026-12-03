@@ -57,7 +57,7 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   }
 
   function peopleList() {
-    const rows = [{ name: session.cursors.name, color: null, role: session.cursors.role, me: true }, ...session.cursors.peers.all().map((p) => ({ name: p.name, color: p.color, role: p.role, me: false }))];
+    const rows = [{ name: session.cursors.name, color: null, role: session.watching ? 'watch' : 'edit', me: true }, ...session.cursors.peers.all().map((p) => ({ name: p.name, color: p.color, role: p.role, me: false }))];
     rows.sort((a, b) => (a.role === 'watch') - (b.role === 'watch'));   // editors first, watchers after
     return h('ul', { class: 'room-people' }, ...rows.map((r) => h('li', {},
       h('span', { class: 'room-pdot', style: r.color ? `background:${r.color}` : '' }),
@@ -122,7 +122,17 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     const sock = createRoomSocket({ url: wsUrl(id), credential, name,
       onState: () => { paintButton(); if (panel) openPanel(); },
       onPeople: () => { paintButton(); if (panel) openPanel(); },
-      onWelcome: ({ role }) => { sync?.setRole(role); if (session) { session.watching = role === 'watch'; paintButton(); if (panel) openPanel(); } },
+      onWelcome: ({ role }) => {
+        sync?.setRole(role);
+        if (!session) return;
+        const was = session.watching; session.watching = role === 'watch';
+        if (!maker) {   // a joiner's one link is labelled by what the server says it is, never by the hint in the address (D80 F3)
+          const wanted = as === 'watch' ? 'watch' : 'edit';
+          session.links = role === 'watch' ? { watch: credential } : { edit: credential };
+          if (wanted !== role && !session.told) { session.told = true; notify(role === 'watch' ? 'This link only lets you watch, not change the board.' : 'This link lets you edit the board.'); }
+        }
+        if (was !== session.watching || panel) { paintButton(); if (panel) openPanel(); }
+      },
       onReset: (fresh) => { if (session && session.maker) { session.links = { ...fresh, maker: credential }; saveMine({ id, links: session.links, at: Date.now() }); notify('The links were reset. You are back in; send the new links to the others.'); } },
       onTooMany: () => notify('That was too fast for the room: slow down a little.'),
       onError: (why) => notify(why.charAt(0).toUpperCase() + why.slice(1) + '.'),
