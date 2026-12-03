@@ -164,7 +164,7 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     clearHash();
   }
 
-  function nameBox() { const i = h('input', { class: 'txt', id: 'room-name', maxlength: '24', placeholder: 'Your name', value: readName(), 'aria-label': 'Your name', spellcheck: 'false' }); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; }
+  function nameBox(optional = false) { const i = h('input', { class: 'txt', id: 'room-name', maxlength: '24', placeholder: optional ? 'Your name (optional)' : 'Your name', value: readName(), 'aria-label': 'Your name', spellcheck: 'false' }); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; }
   const note = (t) => h('p', { class: 'imp-hint' }, t);
 
   function startDialog() {
@@ -181,10 +181,10 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   }
 
   function startLiveDialog() {
-    const name = nameBox(), msg = h('p', { class: 'imp-hint room-error', role: 'alert' }), mine = readMine();
+    const name = nameBox(true), msg = h('p', { class: 'imp-hint room-error', role: 'alert' }), mine = readMine();
     const start = h('button', { class: 'btn', id: 'room-start', type: 'button' }, 'Start room');
     const go = async () => {
-      const n = cleanName(name.value, ''); if (!n) return name.focus();
+      const n = cleanName(name.value, '') || 'Guest';   // a name is optional: leaving it empty must never make the button do nothing
       start.disabled = true; msg.textContent = 'Starting…';
       try {
         const r = await fetch('/api/room', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ graph: store.graph }) });
@@ -224,9 +224,9 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   }
 
   function joinLiveDialog(id, key, as) {
-    const name = nameBox(), watching = as === 'watch', keep = h('input', { type: 'checkbox', id: 'room-keep', checked: 'true' });
+    const name = nameBox(true), watching = as === 'watch', keep = h('input', { type: 'checkbox', id: 'room-keep', checked: 'true' });
     const go = () => {
-      const n = cleanName(name.value, ''); if (!n) return name.focus();
+      const n = cleanName(name.value, '') || 'Guest';   // optional: the Join button always does something
       if (keep.checked) { try { const own = store.graph; if (own?.nodes?.length) storage.putSave('My board, ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }), own); } catch { /* the board still goes to Undo */ } }
       if (!enterLive({ id, credential: key, name: n, maker: false, links: watching ? { watch: key } : { edit: key }, as })) return;
       closeModal(); clearHash();
