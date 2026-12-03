@@ -102,7 +102,7 @@ export function createRoomSocket({ url, credential, name, makeSocket = (u) => ne
     transport: {
       send(m) {
         if (!m || typeof m !== 'object') return;
-        if (m.t === 'submit') { if (welcomed && isOpen()) { const q = Number(String(m.opId).split(':').pop()); if (Number.isSafeInteger(q) && q > sentSeq) sentSeq = q; try { ws.send(JSON.stringify({ t: 'ops', opId: m.opId, ops: m.ops })); } catch { /* the line is going: the change is pending and goes again on return */ } } }
+        if (m.t === 'submit') { if (welcomed && isOpen()) { const q = Number(String(m.opId).split(':').pop()); try { ws.send(JSON.stringify({ t: 'ops', opId: m.opId, ops: m.ops })); if (Number.isSafeInteger(q) && q > sentSeq) sentSeq = q; } catch { /* the line is going: the change is pending and goes again on return */ } } }
         else if (m.t === 'sync?') { if (welcomed) { welcomed = false; try { ws.close(); } catch { /* gone */ } lost(); } }   // I missed something: a new welcome is the whole board again
       },
       onmessage(fn) { handlers.push(fn); },

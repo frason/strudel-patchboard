@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createRoom, createBudget, createControls, ADMIN, cleanName, can, ROOM_LIMITS, DAY, MAKE } from '../worker/roomlogic.js';
 import { newRoomSecrets, authorize, rotate, sha256hex } from '../worker/roomauth.js';
 import { emptyGraph, makeNode } from '../src/graph.js';
-import { diffGraph } from '../src/roomops.js';
+import { diffGraph, createRoomCore, bytesOf } from '../src/roomops.js';
+import { LIMITS } from '../src/validate.js';
 
 let failures = 0;
 const check = (name, cond, extra = '') => { console.log((cond ? 'ok   ' : 'FAIL ') + name + (cond || !extra ? '' : '  [' + extra + ']')); if (!cond) failures++; };
@@ -212,6 +213,22 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
     a = await hi(room, secrets.links.edit, 'old', 'a2', 1); await raw(room, a, 'old:1', 11);
     check('0022 F1: after 17 other tabs the first one is forgotten, yet its resend (the page says it had sent change 1) is refused with a refresh and never overwrites newer music', room.graph.nodes[0].x === 36 && ack(a).resync === true && room.snapshot().outcomes.length <= 16, 'x=' + room.graph.nodes[0].x);
     await raw(room, a, 'old:2', 50); check('0022 F1: a new change from that same tab (a higher number) runs normally', room.graph.nodes[0].x === 50 && !ack(a).reject); }
+  // second pass F1: a move that only makes the numbers longer must not push an accepted board over the size a board may have (it could not be woken from storage)
+  { const g = emptyGraph(); for (let i = 0; i < 380; i++) g.nodes.push(makeNode('code', 0, 0));
+    const per = Math.floor((LIMITS.bytes - 1 - bytesOf({ nodes: g.nodes, wires: [], groups: [] })) / g.nodes.length);
+    g.nodes.forEach((n) => { n.params.code += ' '.repeat(per); });
+    let pad = LIMITS.bytes - 1 - bytesOf({ nodes: g.nodes, wires: [], groups: [] }); for (let i = 0; pad > 0 && i < g.nodes.length; i++) { const k = Math.min(pad, 1); g.nodes[i].params.code += ' '.repeat(k); pad -= k; }
+    const start = bytesOf({ nodes: g.nodes, wires: [], groups: [] });
+    const core = createRoomCore(g), before = core.graph.nodes.map((n) => n.x).join();
+    const r = core.receive(g.nodes.map((n) => ({ op: 'setField', id: n.id, key: 'x', value: 1_000_000 })));
+    check('0022 second pass F1: a board just under the size limit is accepted as it is (' + start + ' bytes)', start <= LIMITS.bytes && start > LIMITS.bytes - 100, String(start));
+    check('0022 second pass F1: a move that would make it larger than a board may be is refused whole, and nothing changed', r.ok === false && /larger than a board may be/.test(r.reason) && core.graph.nodes.map((n) => n.x).join() === before && core.rev === 0, JSON.stringify(r).slice(0, 160));
+    check('0022 second pass F1: the board that was kept can still be woken from its snapshot', (() => { try { createRoom({ snapshot: JSON.parse(JSON.stringify({ graph: core.graph, rev: core.rev })), auth: { authorize, rotate }, now }); return true; } catch { return false; } })());
+    const small = createRoomCore(board()), r2 = small.receive([{ op: 'setField', id: small.graph.nodes[0].id, key: 'x', value: 1_000_000 }]); check('0022 second pass F1: an ordinary move still works', r2.ok && small.graph.nodes[0].x === 1_000_000); }
+  // second pass F2: the real client's hello says what it sent only when the send worked; the server's own history of a tab it still remembers decides, so an undelivered change is not thrown away
+  { const { secrets, room } = await mk(); let a = await hi(room, secrets.links.edit, 'keep', 'k1'); await raw(room, a, 'keep:1', 11); room.closed(a);
+    a = await hi(room, secrets.links.edit, 'keep', 'k2', 2); await raw(room, a, 'keep:2', 22);
+    check('0022 second pass F2: a tab the server still remembers keeps its history: a hello that says change 2 was sent does not refuse change 2, which never arrived', room.graph.nodes[0].x === 22 && !ack(a).reject && !ack(a).resync, JSON.stringify(ack(a))); }
   // F3: a viewer with the same tab id cannot disturb an editor's replay state; it is refused before any state is touched
   { const { secrets, room } = await mk(); const v = await hi(room, secrets.links.watch, 'victim', 'v1'), e = await hi(room, secrets.links.edit, 'victim', 'e1');
     check('0022 F3: the same tab id from a different kind of person is not let in beside the editor', v.closed === null ? e.closed !== null : /already in the room/.test(e.closed || v.closed || ''), String(v.closed) + '/' + String(e.closed));

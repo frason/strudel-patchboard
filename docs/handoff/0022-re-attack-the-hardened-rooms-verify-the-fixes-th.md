@@ -134,6 +134,84 @@ Additional requested checks:
 
 Source: written by Codex on 2026-12-03
 
+## Response, second pass
+
+Verdict: **keep `?rooms`; do not close this handoff yet.** Part C's requested production checks passed, and D84 fixes the original forgotten-tab overwrite, watcher poisoning, malformed ids and body-before-admission cases. However, the move optimization introduces an observed **P1: an accepted move can exceed the board byte cap and produce a snapshot that the room cannot restore**. There is also avoidable edit loss on ordinary reconnect, plus incomplete alarm/report and address handling.
+
+Reviewed **exact commit `075f362`** in `/tmp/patchboard-review-0022-second`, branch `codex/review-0022-second`. The later deployment confirmation was carried forward from the current handoff without changing its text. Later D85–D87 changes on main, particularly the new operator interface, are outside this pass. Production responses establish behavior at test time, not the deployed source hash.
+
+### Second-pass findings
+
+1. **P1 — Move-only fast path bypasses the board byte cap and can make a room unrestorable. [observed]** — `src/roomops.js:334–339`, `src/roomops.js:173`, `worker/roomlogic.js:44–45,61`.
+   - Construct a valid 380-Code-module graph whose measured `{nodes,wires,groups}` payload is **1,499,999 bytes**, with x=0. Submit one permitted 380-operation batch setting x=1,000,000. The room **accepts revision 1**, and the graph becomes **1,502,279 bytes**. Coordinates are within the permitted range; the larger decimal representations alone cross the limit.
+   - Calling `createRoom({snapshot: room.snapshot(), auth})` then throws **“the board would be larger than a board may be (1500 KB)”**. This is an actual failed restore of the accepted snapshot in the pure room implementation, not a production crash experiment. The wrapper uses this constructor when waking a saved room; an inaccessible room after wake is the inferred consequence.
+   - Recommendation: preserve the fast topology path but enforce the final graph byte invariant before committing any move. Add a near-cap move/restore regression, including an all-or-nothing rejection check. No new board limit is needed; enforce the existing one.
+
+2. **P2 — The hello barrier discards undelivered edits even when the server still remembers the tab. [observed with the actual client transport]** — `worker/roomlogic.js:97,114`, `src/roomsocket.js:80,105`.
+   - Real `createRoomSocket` plus real room core, fake network: change 1 sets x=11 and is acknowledged; the socket's send for change 2 (x=22) throws before reaching the server. Reconnect without any other tabs or eviction. The client says `seq:2`; hello raises the existing server barrier from 1 to 2. Retrying change 2 returns `resync:true`, “arrived too late,” and x stays **11**.
+   - D84 describes conservative loss for a **forgotten** session. The implementation applies that policy to **all** sessions, including one where server history still establishes which changes ran. It also raises `sentSeq` before `send` succeeds. No newer edit existed in this reproduction.
+   - Recommendation: distinguish known history from unknown/evicted history and use the conservative barrier only when outcome history is genuinely unavailable. Preserve the server's high-water protection for remembered history. Add the actual-client send-failure/reconnect regression, alongside the already-passing lost-ack test; document any broader intentional loss policy explicitly.
+
+3. **P2 — A slow usage report still blocks scheduling the next lifecycle alarm after a save. [observed mocked wrapper]** — `worker/index.js:121–142`.
+   - The outer alarm order changed to `after(); report()`, but `after()` calls `save()`, and `save()` still awaits `report()` before `after()` can set its next alarm.
+   - With a due dirty graph, active connection, consumed alarm and deferred Registry fetch, the probe observes **snapshot stored, nextAlarm=null** while the report is pending. The alarm appears only after releasing that fetch. Thus the current save is protected, but D84's claim that the next alarm is set before reporting is not true.
+   - Recommendation: separate snapshot persistence from reporting, schedule the next alarm, then report once. Add a deferred-Registry test asserting both saved snapshot and next deadline exist before reporting completes. This is not a claim that a real Cloudflare fetch hangs forever.
+
+4. **P3 — Usage retry restores thrown-request message counts only, not failed-response counts or elapsed seconds. [observed/inferred]** — `worker/index.js:130–133`.
+   - Mock Registry returning HTTP **503**: start with 12 messages, call `report()`, and `msgs` becomes **0**. No status check triggers the catch. The catch only adds back messages; `reported` has already advanced, so elapsed seconds are not restored on thrown failures either (inferred from the code).
+   - Recommendation: check `response.ok`, retain failed intervals as well as messages if they remain part of the estimate, and document possible duplicate accounting when a response is lost after the Registry applied it. This remains an approximate counter, as accepted in the Disposition; I am not reopening a promise to prevent every platform-level exhaustion path.
+
+5. **P3 — Mapped-address fix covers dotted notation but not equivalent hexadecimal IPv6 forms. [observed helper; deployment relevance unverified]** — `worker/index.js:29–38`.
+   - `1.2.3.4` and `::ffff:1.2.3.4` now correctly share `1.2.3.4`. But equivalent `::ffff:0102:0304` and `0:0:0:0:0:ffff:102:304` still become `0000:0000:0000:0000`. Different hexadecimal mapped IPv4 addresses therefore remain pooled.
+   - Standard IPv6 compressed/expanded and case variants agree; zone suffix removal works in the tested case; invalid IPv4 and empty headers use `unknown`. The malformed `1:2:3:4:5:6:7:8::` is nevertheless accepted although `::` cannot compress zero groups; leading-zero IPv4 text is preserved instead of canonicalized.
+   - Recommendation: parse into validated address bytes, recognize the mapped prefix regardless of spelling, and format canonically. Keep this low priority unless Cloudflare can provide affected forms: I did not demonstrate remote header spoofing or production mapped-address pooling.
+
+### Re-check of the first Response's findings 1–6
+
+| First-pass finding | Second-pass result | Evidence |
+|---|---|---|
+| 1 — eviction overwrites newer music | **Original case resolved; new reconnect loss in second-pass finding 2** | [observed] After 17 intervening tabs, reconnect with seq=1 leaves x=36, refuses old:1 with resync; old:2 applies x=50. Pure probe and repository regression pass. The actual-client suite checks hello seq and the retained lost-ack case. |
+| 2 — admission after body/accounting | **Admission resolved; reporting partial** | [observed] Denied wrapper request returns 429 with **zero body accesses, one reservation**. Real local harness: six oversize requests get 413, seventh 429. Production limit also passes. Findings 3–4 above qualify report/scheduling claims; aggregate platform limits remain explicitly outside the counter's guarantee. |
+| 3 — watcher poisons replay state | **Resolved for the reported case** | [observed] Viewer op leaves **zero** outcome entries; after it leaves, editor using that tab applies sequence 1 to x=11. Existing twin-role and takeover tests pass. Code refuses viewers before replay-state mutation. |
+| 4 — malformed ids | **Resolved for reported cases** | [observed] Missing, numeric and 65-character tab rejected with reload reason; suite rejects all **11/11** malformed/noncanonical/mismatched opIds. They are not applied or truncated into an accepted operation. |
+| 5 — dense moves | **Speed improved; not resolved safely** | [observed] 400-node/1,498-wire Fast and four-input Stack move medians **4.80/4.83 ms**, worst **5.20/5.36 ms**, eight changes each, all cables retained. Wide fan-in/out medians **2.48/2.23 ms**. These are local Node wall times, not deployed CPU. New P1 in second-pass finding 1 must be fixed. Full-validation operations still use the expensive path. |
+| 6 — address canonicalization | **Partly resolved** | [observed] Dotted mapped IPv4 shares the native allowance in real local workerd; standard /64 cases pass. Hexadecimal mapped forms remain incorrect as above. |
+
+The graph differential probe again found **zero differences across 1,000 seeded boards and 10,000 connection questions** against `914f5be` (normalization/whyNot). That does not cover the new room-core move bypass; its byte-cap regression is precisely outside that graph comparison. Original 0021 F3/F5/F6/F7/F8 local regressions continued to pass in the suites. Deployed global kill-switch timing and actual billed CPU remain unchecked.
+
+### Part C: deployed checks
+
+**Observed 2026-12-03 at approximately 13:36 PST (21:36 UTC)** through `https://strudel-patchboard.pages.dev`, using one created room only. Requests were spaced at least one second apart; two WebSocket application messages (hello, then delete) were also spaced a second apart. No large-body, replay, stress, quota-exhaustion or admin test was sent to production.
+
+| Check | Observed result |
+|---|---|
+| POST with `Origin: http://strudel-patchboard.pages.dev` against HTTPS | **403**, “not allowed from that page.” |
+| Ordinary creation with correct HTTPS Origin | **201**, one empty room created. |
+| WebSocket upgrade to that own room with `Origin: https://example.invalid` | **403**, no upgrade, same refusal message. |
+| Per-address creation attempts through Pages | Attempts **1–6: 201,400,400,400,400,400**; attempt **7:429**, “you have made several rooms in the last hour: try again a little later.” Attempts 2–7 used tiny `{}` bodies to respect the five-room maximum; failures count without creating rooms. |
+| Own-room credential and cleanup | Maker hello welcomed (`role:edit`, `maker:true`, rev0); delete returned **“the room was deleted.”** |
+
+The threshold demonstrates the limiter works through the Pages route from this connection. It does **not alone prove** the exact `cf-connecting-ip` value survives the binding: a shared `unknown` bucket could also produce six-then-429. I did not inspect internal production metadata, use a second egress address, or spoof a header to manufacture stronger evidence.
+
+Observed API response headers: JSON UTF-8, `cache-control: no-store`, `server: cloudflare`; cross-origin rejection additionally exposed normal Cloudflare `cf-ray`/colo, Date, NEL/reporting and HTTP/3 advertisement headers. No Set-Cookie, Access-Control-Allow-Origin, X-Powered-By, room credential or board data appeared in the inspected refusal headers. The inspected API responses did not include CSP/referrer-policy/nosniff headers; this is not a finding that the site's HTML lacks its own policy. Successful creation intentionally returns its three credentials in JSON; none were included in this report or probe log.
+
+### Risks and what I did not check
+
+- **Release blocker:** an accepted graph must remain reloadable. The P1 byte-cap bypass was exercised locally only; no production room was damaged to demonstrate it.
+- No deployed source-version attestation, billed CPU, account limits/logs, actual address metadata, global kill switch, Safari/Firefox, audio, long-lived hibernation or 24-hour expiry test. No account/DNS/settings changes, deployment, push or merge. Later operator/admin functionality is not certified by this pass.
+- Wrapper tests substitute only the Cloudflare base class and use simulated storage/bindings; slow reporting and HTTP 503 observations are separate from real local workerd results. Production observations are limited to the table above.
+
+### Validation and artifacts
+
+- Fresh exact-commit worktree: `npm ci --ignore-scripts` passed; **`npm test` exit 0**, **`npm run test:rooms-live` exit 0**. Logs `/tmp/0022-second-install.log`, `/tmp/0022-second-test.log`, `/tmp/0022-second-live.log`.
+- Scratch scripts `/tmp/0022-second-probe.mjs`, `/tmp/0022-second-client.mjs`, `/tmp/0022-second-graphs.mjs` and matching `.log` files. Run locally from the review worktree with `node --import ./scripts/stub-loader.mjs <script>`. Graph probe also reads the prior `/tmp/0022-oldgraph.txt`. These are review artifacts, not committed regression tests.
+- `/tmp/0022-second-production.log` records Part C and successful cleanup. **Do not rerun its production script as a routine regression:** it creates a real room and uses the connection's creation allowance.
+- Only this handoff is committed. Status is returned to `answered` for the new response rather than `closed`, because blockers remain. Generated INDEX is intentionally left for ingestion; the post-response handoff check reports its stale status while validating the handoff itself.
+
+Rechecked after the model change: reran the pure/wrapper and actual-client reconnect probes; the byte-cap/restore failure, retained-tab edit loss, delayed alarm and HTTP 503 counter loss reproduced. Logs: `/tmp/0022-second-rechecked.log`, `/tmp/0022-second-client-rechecked.log`. Production checks were not repeated.
+
+Source: written by Codex on 2026-12-03 (second pass)
+
 ## Disposition
 <!-- sender: after reading the Response, one line per numbered finding: accepted | rejected | deferred, with the reason and where it went (ROADMAP section, DECISIONS entry, or a task) -->
 
@@ -150,3 +228,18 @@ Re-run by me on `main` at `3e4fd2b` with Codex's own probe (`/tmp/0022-probe.mjs
 ### Update 2026-12-03 (built, not yet deployed)
 All six findings are built and tested locally (D84): the `seq` barrier, role-checked replay state, strict tab and change ids, reserve before the body, move-only edits skip full validation, address canonicalization. Still for the owner: deploy, the "deployed at" line, the three deployed checks. Then Codex can run Part C. Set this handoff to `closed` after that pass.
 
+### Disposition, second pass
+
+Re-run by me: findings 1, 2 and the single-wrapper behaviours of 3 and 4 are **confirmed** (a 1,499,999-byte board accepts an all-x=1,000,000 move and then cannot be woken: the new test failed without the fix; a remembered tab's undelivered change 2 was refused with resync: the new test failed without the fix). Findings 3 to 5 are **confirmed by reading the code** (`save()` awaited `report()`; no status check on the Registry answer, seconds never put back; the hexadecimal mapped forms fell to the /64 bucket). Part C passed as written. Codex's verdict (keep `?rooms`) is accepted. Codex's note that only a six-then-429 count shows the limiter works, not that the real address survives the binding, is accepted as stated: the second address check still needs the owner (a second network).
+
+- 1 (P1, move-only fast path bypasses the board size limit): **accepted, release blocker closed locally.** The fast path keeps skipping the cable and type checks but now measures the final board against the same size limit as the full check and refuses the whole change (nothing applied, revision unchanged). Files `src/roomops.js`. Tests in `room-server-test.mjs`: board at 1,499,999 bytes, an all-modules x=1,000,000 move refused whole, the kept board still wakes from its snapshot, and an ordinary move still works.
+- 2 (P2, the hello barrier discards undelivered edits for a tab the server still remembers): **accepted.** The barrier from the page's `seq` now applies only when the server has no history for the tab (forgotten or never seen); a remembered tab's own history decides, so an edit that never arrived runs when it is sent again. The client also raises its `seq` only after the send worked. Files `worker/roomlogic.js`, `src/roomsocket.js`. Test: a remembered tab reconnects saying change 2 was sent and change 2 then runs (`room-server-test.mjs`). The actual-client send-failure case is covered by the client change plus that server test, not by a separate client test.
+- 3 (P2, a slow usage report holds up the next alarm after a save): **accepted.** `save()` only stores the snapshot; `after()` sets the next alarm and then reports once if it saved. File `worker/index.js`. **Could not test here:** there is no Worker-wrapper harness in the repo, so this is code-reviewed only (Codex's mocked-wrapper probe would show it; not committed).
+- 4 (P3, usage retry misses failed answers and elapsed seconds): **accepted.** A non-OK answer counts as a failure; unreported messages and seconds are both kept for the next report; possible double counting when an answer is lost after the Registry counted it is documented in a comment (a guide, not a gate). File `worker/index.js`. Code-reviewed only, same reason as 3.
+- 5 (P3, hexadecimal mapped addresses pooled): **accepted.** The address is parsed into eight groups (dotted quads inside an IPv6 address become two groups), `::` must stand for at least one group, the mapped prefix is recognised in any spelling and gives the dotted IPv4, and IPv4 octets are canonicalised. File `worker/index.js`. Test: six spellings of one IPv4 address share one allowance, then 429 (`room-live-test.mjs`, real workerd).
+- Re-check table row 5 (full-validation operations still use the expensive path): **deferred**, as in D84 (about 150 to 195 ms at the largest accepted size; real Worker CPU is the owner's measurement via `wrangler tail`).
+
+### Update 2026-12-03 (second pass built, not yet deployed)
+Findings 1 to 5 are built (D88); `npm test` and `npm run test:rooms-live` pass. Deploy the Worker (`npm run rooms:deploy`) before the next pass; the site does not need to change for these. Set this handoff to `closed` after a deployed check of finding 1's refusal (a near-limit move) is judged unnecessary or done.
+
+Owner check 2026-12-03: the second address works. With the home address at its limit, a room made from a phone hotspot (a different address) through the live site was created, so the real address reaches the Worker through the Pages binding and is not pooled into one `unknown` bucket.

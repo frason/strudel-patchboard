@@ -60,6 +60,10 @@ try {
     const mp = []; for (let i = 0; i < 4; i++) mp.push((await make(board(), { 'cf-connecting-ip': '198.51.100.20' })).status);
     for (let i = 0; i < 4; i++) mp.push((await make(board(), { 'cf-connecting-ip': '::ffff:198.51.100.20' })).status);
     check('an IPv4 address and its IPv6-mapped form share one allowance (six, then 429)', mp.slice(0, 6).every((x) => x === 201) && mp[6] === 429, mp.join()); }
+  // 0022 second pass F5: the same IPv4 address in every spelling is one person (dotted, hexadecimal, fully written out)
+  { const sp = []; for (const ip of ['198.51.100.21', '::ffff:198.51.100.21', '::ffff:c633:6415', '0:0:0:0:0:ffff:c633:6415', '0:0:0:0:0:ffff:198.51.100.21', '::FFFF:C633:6415']) sp.push((await make(board(), { 'cf-connecting-ip': ip })).status);
+    sp.push((await make(board(), { 'cf-connecting-ip': '198.51.100.21' })).status);
+    check('an IPv4 address in dotted, hexadecimal and written-out IPv6 forms shares one allowance (six, then 429)', sp.slice(0, 6).every((x) => x === 201) && sp[6] === 429, sp.join()); }
   const made = await make(board()), room = await made.json();
   check('a room is made: an id and three links, shown once', made.status === 201 && /^[0-9a-f]{32}$/.test(room.id) && room.links.edit && room.links.watch && room.links.maker && new Set(Object.values(room.links)).size === 3);
   const plain = await fetch(`${BASE}/api/room/${room.id}`);

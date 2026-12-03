@@ -332,7 +332,11 @@ export function createRoomCore(graph) {
       if (hard.length) return { ok: false, reason: 'the change was refused as a whole: ' + hard[0].why };
       // moving modules cannot change a cable or a type, so the whole-board check is skipped for it: dragging is the commonest change and a big board made each one cost (0022 F5)
       const movesOnly = ops.every((o) => o.op === 'setField' && (o.key === 'x' || o.key === 'y') && Number.isFinite(o.value));
-      if (movesOnly) { next = clone(run.graph); const at = new Map(next.nodes.map((n) => [n.id, n])); for (const o of ops) { const n = at.get(o.id); if (n) n[o.key] = Math.min(1e6, Math.max(-1e6, o.value)); } }
+      if (movesOnly) {
+        next = clone(run.graph); const at = new Map(next.nodes.map((n) => [n.id, n])); for (const o of ops) { const n = at.get(o.id); if (n) n[o.key] = Math.min(1e6, Math.max(-1e6, o.value)); }
+        // longer numbers can still make the board bigger than a board may be, and a board that big cannot be woken from storage: the same size rule as settle (0022 second pass F1)
+        if (bytesOf({ nodes: next.nodes, wires: next.wires, groups: next.groups || [] }) > LIMITS.bytes) return { ok: false, reason: 'the board would not be valid: the board would be larger than a board may be (' + Math.round(LIMITS.bytes / 1000) + ' KB)' };
+      }
       else try { next = settle(run.graph); } catch (e) { return { ok: false, reason: 'the board would not be valid: ' + String((e && e.message) || e).slice(0, 120) }; }
       const applied = diffGraph(current, next), dropped = [...cond.left, ...run.dropped.map((d) => d.why)];
       if (!applied.length) return { ok: true, rev, applied, dropped };

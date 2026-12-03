@@ -28,14 +28,18 @@ async function readBounded(request, max) {
 // the person's address, as far as the platform tells us (IPv6 by its /64: a person gets a whole range); the Registry only ever stores a salted hash of it
 function addressOf(request) {
   let a = (request.headers.get('cf-connecting-ip') || '').trim().toLowerCase().slice(0, 64).replace(/%.*$/, '');   // a zone id (fe80::1%en0) is not part of the address
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a); if (mapped) a = mapped[1];   // an IPv4 address written the IPv6 way is the same person
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(a) && a.split('.').every((n) => Number(n) <= 255)) return a;
-  if (!/^[0-9a-f:]+$/.test(a) || !a.includes(':') || (a.match(/::/g) || []).length > 1) return 'unknown';
+  const dotted = (t) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(t) && t.split('.').every((n) => Number(n) <= 255) ? t.split('.').map(Number).join('.') : null;
+  if (!a.includes(':')) return dotted(a) || 'unknown';
+  const tailQuad = /(?:^|:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);   // an IPv4 address written inside an IPv6 one: ::ffff:1.2.3.4
+  if (tailQuad) { const q = dotted(tailQuad[1]); if (!q) return 'unknown'; const n = q.split('.').map(Number); a = a.slice(0, a.length - tailQuad[1].length) + ((n[0] << 8) | n[1]).toString(16) + ':' + ((n[2] << 8) | n[3]).toString(16); }
+  if (!/^[0-9a-f:]+$/.test(a) || (a.match(/::/g) || []).length > 1 || /:::/.test(a)) return 'unknown';
   const [head, tail = ''] = a.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
   if ([...h, ...t].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return 'unknown';
-  const groups = a.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  if (a.includes('::') && h.length + t.length > 7) return 'unknown';   // "::" stands for at least one group of zeros
+  const groups = (a.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h).map((g) => parseInt(g, 16));
   if (groups.length !== 8) return 'unknown';
-  return groups.slice(0, 4).map((g) => g.padStart(4, '0')).join(':');
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) return [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join('.');   // an IPv4 address in any spelling is the same person
+  return groups.slice(0, 4).map((g) => g.toString(16).padStart(4, '0')).join(':');
 }
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -152,17 +156,18 @@ export class Room extends DurableObject {
     await this.after();
     await this.report(this.room.count > 0);   // the day's counters and the operator's word: after the save and the next alarm are set, so a slow Registry cannot hold either up
   }
-  async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); await this.report(); }
+  async save() { await this.ctx.storage.put('snap', this.room.snapshot()); this.room.saved(); }   // the report comes after the next alarm is set (after), never before
   // the day's counters live in one object (each room cannot see the others); told in batches, with the saves
   // told in batches, with the saves and at the minute alarm. `force`: report even when there is nothing to count (a room made, people in, a room ending). The answer carries the operator's word for this room.
   async report(force = false, gone = false) {
-    const now = Date.now(), seconds = this.room && this.room.count ? (now - this.reported) / 1000 : 0, messages = this.msgs; this.msgs = 0; this.reported = now;
+    const now = Date.now(), seconds = (this.owed || 0) + (this.room && this.room.count ? (now - this.reported) / 1000 : 0), messages = this.msgs; this.msgs = 0; this.owed = 0; this.reported = now;
     if (!force && !messages && !seconds) return;
     const g = this.room && !gone ? JSON.stringify(this.room.snapshot().graph).length : 0;
     try {
       const r = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds, id: this.meta?.id, created: this.meta?.created, people: this.room ? this.room.count : 0, rev: this.room ? this.room.snapshot().rev : 0, bytes: g, gone }) });
+      if (!r.ok) throw new Error('not told');
       const said = await r.json().catch(() => ({})); if (!gone) await this.obey(said.rule || null);
-    } catch { this.msgs += messages; }   // the count is a guide, not a gate; what was not told is told next time
+    } catch { this.msgs += messages; this.owed = (this.owed || 0) + seconds; }   // failed answers count as failures too (second pass F4); if the answer was lost after the Registry counted it, the same usage can be counted twice: a guide, not a gate   // the count is a guide, not a gate; what was not told is told next time
   }
   // the operator's word: 'close' sends everyone out, 'delete' ends the room, nothing lets it be (and reopens one the operator had closed)
   async obey(rule) {
@@ -173,13 +178,14 @@ export class Room extends DurableObject {
   }
   async after() {
     if (this.room.isDeleted) { await this.report(true, true); await this.ctx.storage.deleteAll(); this.room = null; return; }
-    if (this.room.due()) await this.save();
+    const saved = this.room.due(); if (saved) await this.save();
     // one alarm for the earliest of: the batched save, the hello deadline, the 24-hour deletion, and (while people are in) a once-a-minute look at the kill switch
     const t = Date.now(), at = [this.room.saveAt(), this.room.alarmAt(), this.room.helloAt()].filter((x) => x !== null);
     if (this.room.count) at.push(t + 60000);
     const want = at.length ? Math.min(...at) : null, cur = await this.ctx.storage.getAlarm();
     if (want !== null && (cur === null || cur > want)) await this.ctx.storage.setAlarm(Math.max(want, t + 50));   // an alarm that is early is harmless: it looks and sets the next
     else if (want === null && cur !== null) await this.ctx.storage.deleteAlarm();
+    if (saved) await this.report();   // told with the save, but only once the snapshot is stored and the next alarm is set, so a slow Registry holds neither up (0022 second pass F3)
   }
 }
 

@@ -94,7 +94,7 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
     if (!tab) return closeWith(c, 'this page is out of date: reload it');
     const twin = joined().find((x) => x.meta.tab === tab);   // the same tab again: the old line is probably dead but not noticed yet; the new one replaces it only for the same kind of person (0022 F3)
     if (twin) { if (can(twin.meta.role, 'edit') !== can(who.role, 'edit')) return closeWith(c, 'this tab is already in the room'); closeWith(twin, 'this tab connected again'); }
-    if (can(who.role, 'edit')) { const mem = tabMem(tab), said = Number(m.seq); if (Number.isSafeInteger(said) && said > mem.max) mem.max = said; }   // 0022 F1: what this page says it already sent is behind the barrier even if the server has forgotten the tab: it is refused and the page refreshes, never run over newer music
+    if (can(who.role, 'edit')) { const known = tabs.has(tab), mem = tabMem(tab), said = Number(m.seq); if (!known && Number.isSafeInteger(said) && said > mem.max) mem.max = said; }   // 0022 F1: when the server has forgotten the tab (no history of what ran), what the page says it already sent is behind the barrier; a tab it still remembers needs none, its own history decides (second pass F2): it is refused and the page refreshes, never run over newer music
     c.meta = { clientId, tab, principal: who.principal, role: who.role, name: cleanName(m.name, `Guest ${joined().length + 1}`) + (same ? ` ${same + 1}` : ''), color };
     lastLeft = null;   // somebody is here: no deletion pending
     try { onMeta(c); } catch { /* the host could not remember it: a woken room then asks them to say hello again */ }
