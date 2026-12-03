@@ -188,14 +188,32 @@ export function createRoom({ graph, auth, now = () => Date.now(), limits = {}, f
 // ---- the day's allowance on the free plan, for the Worker that makes rooms (phase 2 keeps the counters in one place) ----
 // Cloudflare Free: 100,000 requests a day (incoming WebSocket messages count 20 to 1) and about 13,000 GB-seconds. At 90% a new room is refused with a plain message; open rooms keep working.
 export const DAY = { requests: 100_000, gbSeconds: 13_000, room: 0.128 /* GB of one object */, refuseAt: 0.9 };
+// Who may make rooms (0021 F1): each creation ATTEMPT counts, wherever it ends, and each address has a small hourly and daily allowance, so one person cannot spend the shared day.
+// An address is only ever held as a short salted scramble (made in the Registry) that is forgotten when the day rolls over; at most `table` addresses are held, the rest share one stricter bucket.
+export const MAKE = { perHour: 6, perDay: 20, table: 1000, overflowPerDay: 300 };
 export function createBudget(state = {}, day = () => new Date().toISOString().slice(0, 10)) {
-  const s = { day: state.day || day(), messages: state.messages || 0, requests: state.requests || 0, seconds: state.seconds || 0 };
-  const roll = () => { const d = day(); if (s.day !== d) { s.day = d; s.messages = 0; s.requests = 0; s.seconds = 0; } };
+  const s = { day: state.day || day(), messages: state.messages || 0, requests: state.requests || 0, seconds: state.seconds || 0, addrs: state.addrs || {}, overflow: state.overflow || 0 };
+  const roll = () => { const d = day(); if (s.day !== d) { s.day = d; s.messages = 0; s.requests = 0; s.seconds = 0; s.addrs = {}; s.overflow = 0; } };
   const used = () => Math.max((s.requests + s.messages / 20) / DAY.requests, (s.seconds * DAY.room) / DAY.gbSeconds);
   return {
     message(n = 1) { roll(); s.messages += n; }, request(n = 1) { roll(); s.requests += n; }, active(sec) { roll(); s.seconds += sec; },
     used() { roll(); return used(); },
     canMakeRoom() { roll(); return used() < DAY.refuseAt; },
-    state() { roll(); return { ...s }; },
+    // one atomic step (the Registry is one object that answers one at a time): look at the day and the address, and count the attempt. `who` is that scrambled address, `now` milliseconds.
+    reserve(who, now = Date.now()) {
+      roll(); s.requests += 1;   // the attempt costs a request whatever happens
+      if (used() >= DAY.refuseAt) return { ok: false, why: "today's room allowance is used up: try again tomorrow (UTC)" };
+      let e = s.addrs[who];
+      if (!e) {
+        if (Object.keys(s.addrs).length >= MAKE.table) { if (s.overflow >= MAKE.overflowPerDay) return { ok: false, why: 'rooms are very busy right now: try again later' }; s.overflow++; s.requests += 2; return { ok: true }; }
+        e = s.addrs[who] = [now, 0, 0];
+      }
+      if (now - e[0] >= 3600_000) { e[0] = now; e[1] = 0; }
+      if (e[2] >= MAKE.perDay) return { ok: false, why: 'you have made as many rooms as one person can in a day: try again tomorrow (UTC)' };
+      if (e[1] >= MAKE.perHour) return { ok: false, why: 'you have made several rooms in the last hour: try again a little later' };
+      e[1]++; e[2]++; s.requests += 2;   // a made room costs about three requests in all (this one and the two that set it up)
+      return { ok: true };
+    },
+    state() { roll(); return { ...s, addrs: { ...s.addrs } }; },
   };
 }

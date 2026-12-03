@@ -198,3 +198,8 @@ Re-run by me on `main` at `0c91749`: F2 **confirmed** (an op id resent on a new 
 - Not numbered, **needs the owner**: (a) test `connect-src 'self'` for `wss:` in Safari and Firefox on the deployed site (Codex and I only have a Chromium check); (b) measure the deployed Worker's real CPU per message with a few honest boards using `wrangler tail`, because the free-plan figure Codex quotes (10 ms for HTTP, separate Durable Object limits) does not settle what a room message costs; (c) whether a custom domain exists for a zone rate-limiting rule.
 - Question "safe to make public?": answered no (verdict, D80).
 
+### Update 2026-12-03 (built, not yet deployed)
+- F1 built (D83): atomic `reserve` in the Registry, every attempt counted, six an hour and twenty a day per address (IPv6 by /64, stored only as a salted short digest dropped each day, at most 1,000 held), usage reported at the minute alarm. Turnstile and a zone rule remain the owner's (account, key, domain).
+- F4 fixed (D82): an index in `src/graph.js`, dense board 2 s to about 150 ms per change, identical answers on 300 random boards, no new limit, a timed test in `verify.mjs`.
+- Still for the owner: deploy, wss in Safari and Firefox, CPU per message on the Worker, the kill switch on open rooms. Then Codex re-tests the deployed Worker.
+

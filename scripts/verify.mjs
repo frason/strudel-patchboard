@@ -2404,6 +2404,15 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
         for (let i = 0; i < 400; i++) { const n = G.makeNode('codesource', 0, 0, { code: 's("bd") //' + 'x'.repeat(3900) }); n.id = 'n' + i; const r = core.receive([{ op: 'addNode', node: n }]); if (r.ok) ok++; else if (!firstRefusal) firstRefusal = r.reason; }
         check('Rooms core (0017 F1): 400 small additions of 4,000-character code modules stop at the shared-board size cap, and the stored board stays under it [' + ok + ' accepted]', ok > 100 && ok < 400 && /larger than a board may be/.test(firstRefusal) && R.bytesOf({ nodes: core.graph.nodes, wires: core.graph.wires, groups: core.graph.groups || [] }) <= 1500000); }
       check('Rooms core (0017 F7): message size is counted in UTF-8 bytes, so 70,000 emoji (280 KB on the wire) is refused', R.checkOps([{ op: 'setParam', id: 'm', key: 'cells', value: '\u{1F600}'.repeat(70000) }]) !== null && R.checkOps([{ op: 'setParam', id: 'm', key: 'cells', value: 'abc' }]) === null);
+      // 0021 F4: a dense board that is accepted (400 modules, 1500 cables, long chains) must not make every change cost seconds: the validation reads an index, not every cable per question
+      { const g = G.emptyGraph(), ids = []; const src = G.makeNode('code', 0, 0, {}); src.id = 'src'; g.nodes.push(src); ids.push('src');
+        for (let i = 0; i < 398; i++) { const n = G.makeNode('fast', i * 10, 50); n.id = 'f' + i; g.nodes.push(n); ids.push(n.id); }
+        const out = G.makeNode('output', 9999, 0); out.id = 'out'; g.nodes.push(out);
+        let w = 0; for (let i = 1; i < ids.length && w < 1498; i++) for (let k = 1; k <= 4 && i - k >= 0 && w < 1498; k++) g.wires.push({ id: 'w' + w++, from: { node: ids[i - k], port: 'out' }, to: { node: ids[i], port: 'in' } });
+        let core = null, why = ''; try { core = R.createRoomCore(g); } catch (e) { why = e.message; }
+        if (core) { const ms = []; for (let i = 0; i < 4; i++) { const b = JSON.parse(JSON.stringify(core.graph)); b.nodes[5].x = 1000 + i; const t = performance.now(); const r = core.receive(R.diffGraph(core.graph, b)); ms.push(performance.now() - t); if (!r.ok) why = r.reason; }
+          check('Live room (0021 F4): a change on a dense accepted board (400 modules, 1500 cables) is applied well under a second (it took about 2 s before)', !why && Math.max(...ms) < 800, why || ms.map((x) => x.toFixed(0)).join(' ') + ' ms');
+        } else check('Live room (0021 F4): the dense board is accepted or refused cleanly', !!why); }
       { const core = R.createRoomCore(base()); const a = G.makeNode('synth', 5, 6, {}); a.id = 'a'; core.receive([{ op: 'addNode', node: a }]); const before = JSON.stringify(core.graph), rev = core.rev;
         const r = core.receive([{ op: 'addNode', node: { ...a } }, { op: 'setField', id: 'a', key: 'x', value: 123 }]);
         check('Rooms core (0017 F5): a message with a duplicate add and an edit is refused as a whole, nothing is applied and the revision stays', r.ok === false && /as a whole/.test(r.reason) && JSON.stringify(core.graph) === before && core.rev === rev);

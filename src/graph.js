@@ -40,52 +40,77 @@ export function singleNoteSource(g, nodeId, seen = new Set()) {
   return false;
 }
 
+// An index over a board's cables, so a question about one module does not read every cable (a dense 400-module board made each change cost about 2 s: 0021 F4).
+// Built once per question; add() keeps it current while normalize() builds a board cable by cable. Nothing outside this file holds one.
+function indexOf(g) {
+  const nodes = new Map(g.nodes.map((n) => [n.id, n])), into = new Map(), from = new Map(), memo = new Map();
+  const without = (a) => ((ix.skip || ix.dead.size) && a.some((w) => w === ix.skip || ix.dead.has(w)) ? a.filter((w) => w !== ix.skip && !ix.dead.has(w)) : a);   // ix.skip: one cable to pretend is not there; ix.dead: cables taken out since
+  const ix = {
+    nodes, memo, skip: null, dead: new Set(),
+    node: (id) => nodes.get(id),
+    into: (id, port) => without(into.get(id + '\0' + port) || []),
+    from: (id) => without(from.get(id) || []),
+    add(w) { const k = w.to.node + '\0' + w.to.port; (into.get(k) || into.set(k, []).get(k)).push(w); (from.get(w.from.node) || from.set(w.from.node, []).get(w.from.node)).push(w); memo.clear(); },
+  };
+  for (const w of g.wires) ix.add(w);
+  return ix;
+}
+
 // What kind of cable does this node's output carry? null = not known yet (a pass-through with nothing plugged in).
-export function outType(g, nodeId, seen = new Set()) {
-  const n = nodeById(g, nodeId);
+function outTypeIx(ix, nodeId, seen = new Set()) {
+  const n = ix.node(nodeId);
   if (!n || seen.has(nodeId)) return null;
   const def = MODULES[n.type];
   if (def.out === 'through') {
+    if (ix.memo.has(nodeId)) return ix.memo.get(nodeId);
     seen.add(nodeId);
-    for (const p of portsOf(n)) {
+    let found = null;
+    scan: for (const p of portsOf(n)) {
       if (p.dir !== 'in' || p.param || p.order) continue;
-      for (const w of wiresInto(g, nodeId, p.id)) {
-        const t = outType(g, w.from.node, seen);
-        if (t) return t;
+      for (const w of ix.into(nodeId, p.id)) {
+        const t = outTypeIx(ix, w.from.node, seen);
+        if (t) { found = t; break scan; }
       }
     }
-    return null;
+    if (seen.size === 1 || found) ix.memo.set(nodeId, found);   // a null found part-way down a walk that skipped something it had already seen may not be final: only keep it from the top
+    return found;
   }
   return def.out;
 }
+export const outType = (g, nodeId, seen) => outTypeIx(indexOf(g), nodeId, seen);
 
 // can `from`'s output reach `target` by following wires? (cycle test)
-export function reaches(g, from, target, seen = new Set()) {
-  if (from === target) return true;
-  if (seen.has(from)) return false;
-  seen.add(from);
-  return wiresFrom(g, from).some((w) => reaches(g, w.to.node, target, seen));
+function reachesIx(ix, from, target) {
+  const seen = new Set(), stack = [from];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === target) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const w of ix.from(id)) stack.push(w.to.node);
+  }
+  return false;
 }
+export const reaches = (g, from, target) => reachesIx(indexOf(g), from, target);
 
 // Returns null if the connection is legal, otherwise a short reason.
-export function whyNot(g, fromNode, toNode, toPort, ignoreWire) {
+function whyNotIx(ix, fromNode, toNode, toPort) {
   if (fromNode === toNode) return 'a module cannot plug into itself';
-  const to = nodeById(g, toNode);
-  const from = nodeById(g, fromNode);
+  const to = ix.node(toNode);
+  const from = ix.node(fromNode);
   if (!to || !from) return 'missing module';
   const port = portsOf(to).find((p) => p.id === toPort);
   if (!port || port.dir !== 'in') return 'no such input';
   if (!MODULES[from.type].out) return 'this module has no output';
   if (port.order && from.type !== 'numpat') return 'only a Number Pattern can set the order of the sections (a slider, macro, wave or random would be ignored)';   // 0018: it looked connected and did nothing
-  const test = ignoreWire ? { ...g, wires: g.wires.filter((w) => w.id !== ignoreWire) } : g;
-  const t = outType(test, fromNode);
+  const t = outTypeIx(ix, fromNode);
   if (port.accept === 'same') {
     if (t === 'number' || t === 'key') return `${t} cables plug into knobs and key inputs, not patterns`;
     // all inputs of a stack/sequence share one type
     for (const p of portsOf(to)) {
       if (p.id === toPort || p.dir !== 'in' || p.accept !== 'same') continue;
-      for (const w of wiresInto(test, toNode, p.id)) {
-        const o = outType(test, w.from.node);
+      for (const w of ix.into(toNode, p.id)) {
+        const o = outTypeIx(ix, w.from.node);
         if (o && t && o !== t) return `this module already holds ${o} cables, not ${t}`;
       }
     }
@@ -96,13 +121,18 @@ export function whyNot(g, fromNode, toNode, toPort, ignoreWire) {
   }
   // an input that takes several cables (Slow, Fast) takes ones of the same kind: they are stacked, and a stack holds one kind
   if (port.multi && port.accept !== 'same' && t) {
-    for (const w of wiresInto(test, toNode, toPort)) {
-      const o = outType(test, w.from.node);
+    for (const w of ix.into(toNode, toPort)) {
+      const o = outTypeIx(ix, w.from.node);
       if (o && o !== t) return `this input already holds ${o} cables, not ${t}`;
     }
   }
-  if (reaches(test, toNode, fromNode)) return 'that would make a feedback loop';
+  if (reachesIx(ix, toNode, fromNode)) return 'that would make a feedback loop';
   return null;
+}
+export function whyNot(g, fromNode, toNode, toPort, ignoreWire) {
+  const ix = indexOf(g);
+  ix.skip = ignoreWire ? g.wires.find((w) => w.id === ignoreWire) || null : null;
+  return whyNotIx(ix, fromNode, toNode, toPort);
 }
 
 // Remove anything illegal: unknown nodes/ports, bad types, loops, doubled single inputs. Returns what was removed.
@@ -114,23 +144,25 @@ export function normalize(g) {
     if (def.data?.cells) n.params.cells = resizeCells(n.type, n.params.cells || [], n.params.steps);
   }
   const keep = [];
-  const draft = { ...g, wires: [] };
+  const draft = indexOf({ nodes: g.nodes, wires: [] });
   const consider = (w) => {
-    const reason = whyNot(draft, w.from.node, w.to.node, w.to.port);
+    const reason = whyNotIx(draft, w.from.node, w.to.node, w.to.port);
     if (reason) return removed.push({ wire: w, reason });
     const port = portOf(g, w.to.node, w.to.port);
-    if (!port.multi && wiresInto(draft, w.to.node, w.to.port).length) return removed.push({ wire: w, reason: 'input already used' });
-    draft.wires.push(w);
+    if (!port.multi && draft.into(w.to.node, w.to.port).length) return removed.push({ wire: w, reason: 'input already used' });
+    draft.add(w);
     keep.push(w);
   };
   g.wires.forEach(consider);
   // types can change after an upstream wire arrived later in the list: re-check until stable
   for (let i = 0; i < 8; i++) {
     let changed = false;
+    const all = indexOf({ nodes: g.nodes, wires: keep });
     for (const w of keep.slice()) {
-      const reason = whyNot({ ...g, wires: keep.filter((k) => k !== w) }, w.from.node, w.to.node, w.to.port);
+      all.skip = w; all.memo.clear();
+      const reason = whyNotIx(all, w.from.node, w.to.node, w.to.port);
       if (reason) {
-        keep.splice(keep.indexOf(w), 1);
+        keep.splice(keep.indexOf(w), 1); all.dead.add(w);
         removed.push({ wire: w, reason });
         changed = true;
       }

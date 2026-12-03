@@ -20,6 +20,8 @@ async function start(extra = []) {
 }
 async function stop() { if (!server) return; server.kill('SIGINT'); await new Promise((r) => { server.once('exit', r); setTimeout(r, 5000); }); server = null; await sleep(500); }
 const board = () => { const g = emptyGraph(), a = makeNode('melody', 10, 10), s = makeNode('synth', 200, 10), o = makeNode('output', 400, 10); g.nodes.push(a, s, o); g.wires.push({ id: 'w0', from: { node: a.id, port: 'out' }, to: { node: s.id, port: 'in' } }); return g; };
+// every request to make a room comes from its own made-up address unless the check names one (on Cloudflare the platform sets this header itself; locally it is ours to send)
+{ const real = globalThis.fetch; let n = 0; globalThis.fetch = (u, o = {}) => (String(u).endsWith('/api/room') && o.method === 'POST' && !(o.headers && o.headers['cf-connecting-ip']) ? real(u, { ...o, headers: { ...(o.headers || {}), 'cf-connecting-ip': '10.1.' + (n >> 8) + '.' + (n++ & 255) } }) : real(u, o)); }
 const make = (graph, headers = {}) => fetch(BASE + '/api/room', { method: 'POST', body: JSON.stringify({ graph }), headers });
 function client(id, value, name, kind = 'link') {
   return new Promise((resolve) => {
@@ -43,6 +45,13 @@ try {
   check('a broken board, another site\'s page, bad JSON and an unknown path are refused', bad1.status === 400 && bad2.status === 403 && bad3.status === 400 && bad4.status === 404, [bad1.status, bad2.status, bad3.status, bad4.status].join());
   const big = await fetch(BASE + '/api/room', { method: 'POST', body: JSON.stringify({ pad: 'x'.repeat(1_700_000) }) });
   check('a board over the size cap is refused before it is read', big.status === 413, String(big.status));
+  // 0021 F1: one address may make only a few rooms an hour, wherever the attempt ends; another address is not affected; an IPv6 address counts by its /64
+  { const same = { 'cf-connecting-ip': '203.0.113.9' }, st = [];
+    for (let i = 0; i < 8; i++) st.push((await make(i % 2 ? { nodes: 'no' } : board(), same)).status);
+    const other = await make(board(), { 'cf-connecting-ip': '203.0.113.10' });
+    const v6 = []; for (let i = 0; i < 8; i++) v6.push((await make(board(), { 'cf-connecting-ip': '2001:db8:1:2:' + (i + 1) + '::' + i })).status);
+    check('one address gets six attempts an hour (failed ones count too), then a plain 429; another address still can', st.slice(0, 6).every((x) => x === 201 || x === 400) && st[6] === 429 && st[7] === 429 && other.status === 201, st.join() + ' / ' + other.status);
+    check('IPv6 addresses count by their /64: eight addresses in one range are limited together', v6.slice(0, 6).every((x) => x === 201) && v6[6] === 429, v6.join()); }
   const made = await make(board()), room = await made.json();
   check('a room is made: an id and three links, shown once', made.status === 201 && /^[0-9a-f]{32}$/.test(room.id) && room.links.edit && room.links.watch && room.links.maker && new Set(Object.values(room.links)).size === 3);
   const plain = await fetch(`${BASE}/api/room/${room.id}`);

@@ -25,6 +25,16 @@ async function readBounded(request, max) {
   return new TextDecoder().decode(all);
 }
 
+// the person's address, as far as the platform tells us (IPv6 by its /64: a person gets a whole range); the Registry only ever stores a salted hash of it
+function addressOf(request) {
+  const a = (request.headers.get('cf-connecting-ip') || '').trim().toLowerCase().slice(0, 64);
+  if (!a.includes(':')) return a || 'unknown';
+  const [head, tail = ''] = a.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const groups = a.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return groups.slice(0, 4).map((g) => g.padStart(4, '0')).join(':');
+}
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);   // ['api', 'room', id?]
@@ -38,15 +48,15 @@ export default {
       const text = await readBounded(request, max);
       if (text === null) return json({ error: 'that board is too large to share' }, 413);
       const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day'));
-      const can = await (await reg.fetch('https://registry/can')).json();
-      if (!can.ok) return json({ error: "today's room allowance is used up: try again tomorrow (UTC)" }, 429);
+      // one atomic step in the Registry: the day's allowance and this address's own, counted even when the attempt fails below
+      const res = await (await reg.fetch('https://registry/reserve', { method: 'POST', body: JSON.stringify({ addr: addressOf(request) }) })).json();
+      if (!res.ok) return json({ error: res.why || 'try again later' }, 429);
       let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad request' }, 400); }
       if (!body || typeof body.graph !== 'object') return json({ error: 'the board is missing' }, 400);
       const secrets = await newRoomSecrets();
       const stub = env.ROOM.get(env.ROOM.idFromName(secrets.id));
       const r = await stub.fetch('https://room/init', { method: 'POST', body: JSON.stringify({ graph: body.graph, facts: secrets.facts }) });
       if (!r.ok) return json({ error: (await r.json().catch(() => ({}))).error || 'the room could not be made' }, 400);
-      await reg.fetch('https://registry/made', { method: 'POST' });
       return json({ id: secrets.id, links: secrets.links }, 201);
     }
     const id = parts[2];
@@ -86,7 +96,7 @@ export class Room extends DurableObject {
       if (!this.room) return json({ error: 'not found' }, 404);
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1]);
-      this.room.open(this.wrap(pair[1]));
+      this.room.open(this.wrap(pair[1])); this.msgs += 20;   // a connection is a request (messages count 20 to 1)
       await this.after();   // a socket that never says hello is closed by the next alarm
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
@@ -107,6 +117,7 @@ export class Room extends DurableObject {
   async alarm() {
     await this.ready; if (!this.room) return;
     this.room.setEnabled(!off(this.env)); this.room.sweep();
+    await this.report();   // the day's counters do not wait for a save
     if (this.room.expired()) { for (const ws of this.ctx.getWebSockets()) try { ws.close(1000, 'the room has ended'); } catch { /* closed */ } await this.ctx.storage.deleteAll(); this.room = null; return; }
     await this.after();
   }
@@ -131,12 +142,17 @@ export class Room extends DurableObject {
 
 // ---- the day's allowance (one object, named "day") ----
 export class Registry extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.ready = ctx.blockConcurrencyWhile(async () => { this.budget = createBudget(await ctx.storage.get('budget') || {}); }); }
+  constructor(ctx, env) { super(ctx, env); this.ready = ctx.blockConcurrencyWhile(async () => { this.budget = createBudget(await ctx.storage.get('budget') || {}); this.salt = await ctx.storage.get('salt'); if (!this.salt) { this.salt = hex(crypto.getRandomValues(new Uint8Array(16))); await ctx.storage.put('salt', this.salt); } }); }
   async fetch(request) {
     await this.ready; const path = new URL(request.url).pathname;
-    if (path === '/can') return json({ ok: this.budget.canMakeRoom(), used: this.budget.used() });
-    if (path === '/made') { this.budget.request(3); }
-    else if (path === '/usage') { const b = await request.json().catch(() => ({})); this.budget.message(Math.max(0, Number(b.messages) || 0)); this.budget.active(Math.max(0, Number(b.seconds) || 0)); }
+    if (path === '/reserve') {
+      const b = await request.json().catch(() => ({})), day = this.budget.state().day;
+      const who = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.salt + '|' + day + '|' + String(b.addr || 'unknown')))).slice(0, 16);
+      const r = this.budget.reserve(who);
+      await this.ctx.storage.put('budget', this.budget.state());
+      return json(r);
+    }
+    if (path === '/usage') { const b = await request.json().catch(() => ({})); this.budget.message(Math.max(0, Number(b.messages) || 0)); this.budget.active(Math.max(0, Number(b.seconds) || 0)); }
     else return json({ error: 'not found' }, 404);
     await this.ctx.storage.put('budget', this.budget.state());
     return json({ ok: true, used: this.budget.used() });

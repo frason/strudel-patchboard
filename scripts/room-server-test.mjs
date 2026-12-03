@@ -1,6 +1,6 @@
 // Rooms (G2) phase 1: the server's logic run in Node against simulated sockets. No Cloudflare, no network. Run: npm run test:rooms
 import { readFileSync } from 'node:fs';
-import { createRoom, createBudget, cleanName, can, ROOM_LIMITS, DAY } from '../worker/roomlogic.js';
+import { createRoom, createBudget, cleanName, can, ROOM_LIMITS, DAY, MAKE } from '../worker/roomlogic.js';
 import { newRoomSecrets, authorize, rotate, sha256hex } from '../worker/roomauth.js';
 import { emptyGraph, makeNode } from '../src/graph.js';
 import { diffGraph } from '../src/roomops.js';
@@ -146,6 +146,24 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   day = '2026-12-03'; check('the next day the counters start again', b.canMakeRoom() && b.state().requests === 0);
   b.message(2_000_000); check('two million incoming messages count as 100,000 requests', Math.abs(b.used() - 1) < 1e-9 && !b.canMakeRoom());
   day = '2026-12-04'; b.active(DAY.gbSeconds / DAY.room * 0.95); check('about 28 hours of active room time refuse a new room', !b.canMakeRoom());
+}
+
+// ---- 0021 F1: who may make rooms ----
+{
+  let day = '2026-12-02', t = 1_000_000; const b = createBudget({}, () => day);
+  const tries = (who, n) => Array.from({ length: n }, () => b.reserve(who, t));
+  check('one address gets six attempts in an hour, the seventh is refused with a plain reason', tries('a', 6).every((r) => r.ok) && (() => { const r = b.reserve('a', t); return !r.ok && /last hour/.test(r.why); })());
+  check('another address is not affected by it', b.reserve('b', t).ok);
+  t += 3600_000; check('after an hour the address may try again', b.reserve('a', t).ok);
+  for (let i = 0; i < 3; i++) { t += 3600_000; tries('a', 6); }   // hourly resets: the day count is what stops it
+  check('twenty a day is the most for one address, whatever the hour', (() => { const r = b.reserve('a', t + 3600_000); return !r.ok && /in a day/.test(r.why); })());
+  check('every attempt is counted as a request, a refusal too, so the day sees what the door is costing', b.state().requests >= 4 * 6 + 20);
+  day = '2026-12-03'; check('the next day forgets every address', b.reserve('a', t).ok && Object.keys(b.state().addrs).length === 1);
+  // the table is bounded: after MAKE.table addresses the rest share one stricter bucket
+  const c = createBudget({}, () => day); for (let i = 0; i < MAKE.table; i++) c.reserve('x' + i, t);
+  const over = []; for (let i = 0; i < MAKE.overflowPerDay + 5; i++) over.push(c.reserve('new' + i, t).ok);
+  check('past the table size new addresses share one bucket with its own daily cap, and the table does not grow', Object.keys(c.state().addrs).length === MAKE.table && over.slice(0, MAKE.overflowPerDay).every(Boolean) && !over[MAKE.overflowPerDay]);
+  const d = createBudget({}, () => day); d.request(91_000); check('the day\'s allowance still stops everybody first', !d.reserve('z', t).ok && /allowance/.test(d.reserve('z', t).why));
 }
 
 // ---- handoff 0021: a change sent again, a connection that was removed, the clocks that must start (D80) ----
