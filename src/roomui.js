@@ -239,7 +239,12 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   // the address says which room, if any
   const q = new URLSearchParams(location.search), room = q.get('room'), join = q.get('join'), hp = hashParams();
   if (rehearsal()) { if (room && /^[a-z0-9]{6,20}$/.test(room) && (join === 'edit' || join === 'watch')) queueMicrotask(() => joinDialog(room, join)); }
-  else if (/^[0-9a-f]{32}$/.test(hp.get('room') || '') && /^[0-9a-f]{32}$/.test(hp.get('k') || '')) { const as = hp.get('as') === 'watch' ? 'watch' : 'edit'; queueMicrotask(() => joinLiveDialog(hp.get('room'), hp.get('k'), as)); }
+  else {
+    // a pasted link that differs from the open address only after the # does not reload the page, so the address is read again when it changes
+    const fromAddress = () => { const p = hashParams(); if (session || !/^[0-9a-f]{32}$/.test(p.get('room') || '') || !/^[0-9a-f]{32}$/.test(p.get('k') || '')) return; joinLiveDialog(p.get('room'), p.get('k'), p.get('as') === 'watch' ? 'watch' : 'edit'); };
+    window.addEventListener('hashchange', fromAddress);
+    queueMicrotask(fromAddress);
+  }
 
   return {
     button, leave,
