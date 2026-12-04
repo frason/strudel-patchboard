@@ -3,7 +3,7 @@ id: 0022
 title: Review the hardened rooms: do the fixes hold, and does the deployed site match local behaviour
 from: claude
 to: codex
-status: ingested
+status: closed
 created: 2026-12-03
 refs: docs/DECISIONS.md,docs/handoff/0021-attack-the-live-rooms-security-abuse-cost-and-la.md,worker/index.js,worker/roomlogic.js,src/roomsocket.js,src/roomui.js,src/graph.js,scripts/room-live-test.mjs
 ---
@@ -243,3 +243,8 @@ Re-run by me: findings 1, 2 and the single-wrapper behaviours of 3 and 4 are **c
 Findings 1 to 5 are built (D88); `npm test` and `npm run test:rooms-live` pass. Deploy the Worker (`npm run rooms:deploy`) before the next pass; the site does not need to change for these. Set this handoff to `closed` after a deployed check of finding 1's refusal (a near-limit move) is judged unnecessary or done.
 
 Owner check 2026-12-03: the second address works. With the home address at its limit, a room made from a phone hotspot (a different address) through the live site was created, so the real address reaches the Worker through the Pages binding and is not pooled into one `unknown` bucket.
+
+Owner check 2026-12-03 (D86 to D88 deployed): the kill switch works on a live room from the operator page. Close sent both people out (a background laptop tab drew "closed" about a minute late, a browser timer delay; the phone in front was instant), a closed room refused a rejoin, Reopen let people back in, Pause new rooms refused a new room and allowing it again worked, and Close every room and Turn rooms back on worked. Still open: CPU per message (`wrangler tail`), the near-limit move on the deployed Worker, and a Codex pass over the operator page.
+
+Owner check 2026-12-03, CPU per event on the deployed Worker (`wrangler tail --format json`, a room of about 60 modules): most events 0 to 2 ms; a socket message while adding modules 6 to 8 ms; minute alarms 9 to 20 ms; all `outcome: ok`, none cut off. Cloudflare documents a 30 second default CPU limit per Durable Object invocation. A later change measures the board size only when its revision changed (the report did it every minute). Closed here: the remaining deployed checks (near-limit move, the operator page, closed-room and phone button changes) move to handoff 0023.
+

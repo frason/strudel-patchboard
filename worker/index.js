@@ -164,9 +164,10 @@ export class Room extends DurableObject {
   async report(force = false, gone = false) {
     const now = Date.now(), seconds = (this.owed || 0) + (this.room && this.room.count ? (now - this.reported) / 1000 : 0), messages = this.msgs; this.msgs = 0; this.owed = 0; this.reported = now;
     if (!force && !messages && !seconds) return;
-    const g = this.room && !gone ? JSON.stringify(this.room.snapshot().graph).length : 0;
+    // the board's size is measured only when the board has changed (it was measured on every report: a minute alarm in a busy room cost about 10 ms)
+    let g = 0; if (this.room && !gone) { const rev = this.room.rev; if (!this.size || this.size.rev !== rev) this.size = { rev, bytes: JSON.stringify(this.room.graph).length }; g = this.size.bytes; }
     try {
-      const r = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds, id: this.meta?.id, created: this.meta?.created, people: this.room ? this.room.count : 0, rev: this.room ? this.room.snapshot().rev : 0, bytes: g, gone }) });
+      const r = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('day')).fetch('https://registry/usage', { method: 'POST', body: JSON.stringify({ messages, seconds, id: this.meta?.id, created: this.meta?.created, people: this.room ? this.room.count : 0, rev: this.room ? this.room.rev : 0, bytes: g, gone }) });
       if (!r.ok) throw new Error('not told');
       const said = await r.json().catch(() => ({})); if (!gone) await this.obey(said.rule || null);
     } catch { this.msgs += messages; this.owed = (this.owed || 0) + seconds; }   // failed answers count as failures too (second pass F4); if the answer was lost after the Registry counted it, the same usage can be counted twice: a guide, not a gate   // the count is a guide, not a gate; what was not told is told next time
