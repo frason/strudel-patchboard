@@ -254,6 +254,9 @@ export function createControls(state = {}, now = () => Date.now()) {
     killedIds() { return Object.entries(s.killed).map(([id, mode]) => ({ id, mode })); },
     // wrong guesses at the password: five from one address in 15 minutes, or sixty from anybody, lock the page for that window
     locked(who) { const t = now(), f = s.fails[who], a = s.all; return (!!f && f[1] >= ADMIN.failsEach && t - f[0] < ADMIN.windowMs) || (a[1] >= ADMIN.failsAll && t - a[0] < ADMIN.windowMs); },
+    // D90: the address's own lock is separate from the global one, so the operator can still get in from a fresh address while a flood of wrong guesses holds the global lock
+    lockedHere(who) { const t = now(), f = s.fails[who]; return !!f && f[1] >= ADMIN.failsEach && t - f[0] < ADMIN.windowMs; },
+    lockedAll() { const t = now(), a = s.all; return a[1] >= ADMIN.failsAll && t - a[0] < ADMIN.windowMs; },
     fail(who) {
       const t = now(), f = s.fails[who];
       if (!f || t - f[0] >= ADMIN.windowMs) s.fails[who] = [t, 1]; else f[1]++;

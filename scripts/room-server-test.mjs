@@ -177,6 +177,7 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   check('four wrong guesses do not lock', !f.locked('w1')); f.fail('w1');
   check('five wrong guesses lock that address and no other', f.locked('w1') && !f.locked('w2'));
   t += ADMIN.windowMs + 1; check('the lock ends after 15 minutes', !f.locked('w1'));
+  { const h = createControls({}, () => t); for (let i = 0; i < ADMIN.failsAll; i++) h.fail('y' + i); check('D90: the global lock is separate from an address lock, so a fresh address is not locked on its own', h.lockedAll() && !h.lockedHere('fresh') && h.lockedHere('y0') === false); h.fail('y0'); }
   const g = createControls({}, () => t); for (let i = 0; i < ADMIN.failsAll; i++) g.fail('x' + i); check('sixty wrong guesses from anybody lock everybody', g.locked('x0') && g.locked('fresh'));
   const s1 = createControls({}, () => t); s1.set({ paused: true, killAll: true }); s1.kill(A, 'delete'); s1.note(B, { people: 1 }); const back = createControls(JSON.parse(JSON.stringify(s1.state())), () => t);
   check('the controls survive being saved and loaded', back.creating() && /switched off/.test(back.entering(A)) && back.ruleFor(A) === 'delete' && back.rooms().length === 1);

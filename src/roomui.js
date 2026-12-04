@@ -190,7 +190,10 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     const box = turnstileOn() ? h('div', { class: 'room-turnstile' }) : null;
     const check = box ? mountTurnstile(box, (t) => { start.disabled = !t; if (!t) msg.textContent = 'Checking that you are a person…'; else if (msg.textContent.startsWith('Checking')) msg.textContent = ''; }) : null;
     if (check) { start.disabled = true; msg.textContent = 'Checking that you are a person…'; check.failed().then((bad) => { if (bad) msg.textContent = 'The check that you are a person could not load. Check the connection and reload the page.'; }); }
+    let busy = false;
     const go = async () => {
+      if (busy || (check && !check.token())) return;   // Enter must not get around the disabled button: no proof, or a try already running, sends nothing (D90)
+      busy = true;
       const n = cleanName(name.value, '') || 'Guest';   // a name is optional: leaving it empty must never make the button do nothing
       start.disabled = true; msg.textContent = 'Starting…';
       try {
@@ -202,10 +205,11 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
         if (!enterLive({ id: data.id, credential: data.links.maker, name: n, maker: true, links: data.links, as: 'edit' })) { msg.textContent = 'This browser cannot start a room.'; start.disabled = false; return; }
         if (check) check.remove();
         closeModal(); setTimeout(openPanel, 0);
-      } catch { msg.textContent = 'Could not reach the room server. Check the connection and try again.'; start.disabled = false; }
+      } catch { if (check) check.reset(); msg.textContent = 'Could not reach the room server. Check the connection and try again.'; start.disabled = !!check; }
+      finally { busy = false; }
     };
     start.addEventListener('click', go);
-    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     const rejoin = mine ? h('button', { class: 'btn ghost', id: 'room-rejoin', type: 'button', onclick: () => {
       const n = cleanName(name.value, '') || cleanName(readName(), 'Maker');
       if (enterLive({ id: mine.id, credential: mine.links.maker, name: n, maker: true, links: mine.links, as: 'edit' })) { closeModal(); setTimeout(openPanel, 0); }

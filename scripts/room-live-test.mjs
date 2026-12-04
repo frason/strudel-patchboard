@@ -146,7 +146,12 @@ try {
     const st2 = await (await A('state')).json();
     check('deleting a room removes it: it cannot be joined and it leaves the list', del.status === 200 && !gone2.last('welcome') && !st2.rooms.some((r) => r.id === R2.id), JSON.stringify(st2.rooms.map((r) => r.id.slice(0, 6))));
     const bad = await post('room', { id: 'zz', action: 'close' });
-    check('the admin refuses an id that is not a room', bad.status === 400); }
+    check('the admin refuses an id that is not a room', bad.status === 400);
+    // D90: a damaged or oversized request never flips a switch
+    await post('killall', { on: true });
+    const big = await post('killall', { on: false, pad: 'x'.repeat(3000) }), nob = await post('killall', {}), st3 = await (await A('state')).json();
+    check('an oversized or incomplete switch request is refused and the switch stays on (413, 400)', big.status === 413 && nob.status === 400 && st3.killAll === true, big.status + '/' + nob.status + '/' + st3.killAll);
+    await post('killall', { on: false }); }
   // ---- the kill switch ----
   await stop(); await start(['--var', 'ROOMS_ENABLED:0']);
   const off = await make(board());

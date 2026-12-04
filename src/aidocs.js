@@ -158,13 +158,22 @@ export const GUIDES = () => [
     ],
   },
   {
-    slug: 'privacy', title: 'Privacy and what the app stores', summary: 'What Patchboard keeps in your browser and which sites it talks to.',
+    slug: 'privacy', title: 'Privacy and what the app stores', summary: 'What Patchboard keeps in your browser, what a live room stores, and which sites it talks to.',
     blocks: [
       ['ul', [
-        'No account, no cookies, no analytics. Your boards, history and settings are kept in your browser\'s own storage on your device only.',
+        'No account, no analytics, and Patchboard sets no cookies of its own. Your boards, history and settings are kept in your browser\'s own storage on your device only, unless you start or join a live room (below).',
         'Sound libraries (drum machines, General MIDI instruments, sample packs) are downloaded from GitHub-hosted sources when a sound needs them.',
         'The optional AI helper is off until you add your own API key. When you use it, your request and the board text it needs are sent to the AI provider you chose (Anthropic), together with your key, which that request requires. The key is stored only in your browser and is never written into a board, an export or a shared file.',
         'A shared or imported patch cannot run code outside Strudel\'s own calls (see the import guide), and sample packs never download without your yes.',
+      ]],
+      ['h2', 'Live rooms'],
+      ['ul', [
+        'Rooms are optional. Your board stays in your browser until you start a room. Starting one sends the board to the rooms server (run on Cloudflare by the person who runs this site), which keeps it so everyone in the room sees the same board. The people in a room see each other\'s display name (which is optional) and pointer.',
+        'Only the board and live edits go to a room. Audio is never sent: each person hears it on their own device. Your sample files, API key and settings are never sent.',
+        'A room is reached only by its links. The server stores a scrambled form of each link, not the link itself. A room is deleted 24 hours after the last person leaves, and its maker can reset the links at any time.',
+        'To limit abuse, the rooms server counts rooms, people and messages for the day, and keeps a daily scrambled form of the network address that made a room (it is replaced every day and cannot be turned back into the address). Cloudflare, which hosts the site, sees ordinary request data such as IP addresses.',
+        'Starting a room asks Cloudflare Turnstile to check that you are a person; that check is loaded from challenges.cloudflare.com and Cloudflare may use its own browser storage for it. Joining a room by a link needs no check.',
+        'The person who runs this site can see how many rooms and people there are, and each room\'s id, size and age. They cannot see a room\'s board, names or links, and they can close or delete a room.',
       ]],
       ['p', DISCLAIMER],
     ],

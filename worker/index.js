@@ -50,11 +50,18 @@ async function admin(request, env, action) {
   if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
   const reg = env.REGISTRY.get(env.REGISTRY.idFromName('day')), addr = addressOf(request);
   const post = (path, body) => reg.fetch('https://registry/admin/' + path, { method: 'POST', body: JSON.stringify(body) });
-  if ((await (await post('gate', { addr })).json()).locked) return json({ error: 'too many wrong attempts: try again in 15 minutes' }, 429);
-  if (!(await adminOk(request.headers.get('x-admin-token') || '', env.ADMIN_TOKEN))) { await post('fail', { addr }); return json({ error: 'that is not the right token' }, 401); }
+  const gate = await (await post('gate', { addr })).json();
+  if (gate.here) return json({ error: 'too many wrong attempts: try again in 15 minutes' }, 429);   // this address has guessed wrong five times: it is not even checked
+  if (!(await adminOk(request.headers.get('x-admin-token') || '', env.ADMIN_TOKEN))) {
+    if (gate.all) return json({ error: 'too many wrong attempts: try again in 15 minutes' }, 429);   // a flood of wrong guesses holds the global lock, but a right token from another address still gets in (D90)
+    await post('fail', { addr }); return json({ error: 'that is not the right token' }, 401);
+  }
   if (action === 'state' && request.method === 'GET') return new Response(await (await reg.fetch('https://registry/admin/state')).text(), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   if (request.method !== 'POST' || !['pause', 'killall', 'room'].includes(action)) return json({ error: 'not found' }, 404);
-  const text = await readBounded(request, 2000); let body; try { body = JSON.parse(text || '{}'); } catch { return json({ error: 'bad request' }, 400); }
+  const text = await readBounded(request, 2000); if (text === null) return json({ error: 'that request is too large' }, 413);
+  let body; try { body = JSON.parse(text || '{}'); } catch { return json({ error: 'bad request' }, 400); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad request' }, 400);
+  if ((action === 'pause' || action === 'killall') && typeof body.on !== 'boolean') return json({ error: 'say on: true or on: false' }, 400);   // a missing or damaged request never flips a switch (D90)
   const r = await post(action, body); return json(await r.json().catch(() => ({})), r.status);
 }
 
@@ -225,7 +232,7 @@ export class Registry extends DurableObject {
       return json({ ok: true, used: this.budget.used(), rule: body.id ? this.ctl.ruleFor(String(body.id)) : null });
     }
     // ---- the admin page (the Worker has already checked the password) ----
-    if (path === '/admin/gate') return json({ locked: this.ctl.locked(await this.who(body.addr, day)) });
+    if (path === '/admin/gate') return json({ here: this.ctl.lockedHere(await this.who(body.addr, day)), all: this.ctl.lockedAll() });
     if (path === '/admin/fail') { this.ctl.fail(await this.who(body.addr, day)); await this.saveControls(); return json({ ok: true }); }
     if (path === '/admin/state') {
       const b = this.budget.state(), ro = this.ctl.rooms();
