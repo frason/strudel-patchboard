@@ -354,7 +354,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; h
 .k-label { text-transform: uppercase; font-size: 9px; letter-spacing: .05em; }
 
 .bpm { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 11px; }
-.bpm-input { width: 54px; background: #11161b; color: var(--text); border: 1px solid #364250; border-radius: 6px; padding: 4px 6px; font: 600 14px var(--mono); text-align: right; }
+.bpm-input { width: 62px; background: #11161b; color: var(--text); border: 1px solid #364250; border-radius: 6px; padding: 4px 6px; font: 600 14px var(--mono); text-align: right; }
 .bpm-input:disabled { opacity: .4; }
 .palette-hidden .main { grid-template-columns: 44px 1fr var(--codew, minmax(380px, 34%)); }
 .palette-hidden.code-hidden .main { grid-template-columns: 44px 1fr; }
@@ -686,7 +686,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; h
    sheet, and the code is a full-screen sheet over the board. */
 html, body { overscroll-behavior: none; }
 #app { height: 100dvh; }
-.code-close { display: none; }
+.code-close { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; position: absolute; top: 8px; right: 8px; }
+.code-head { position: relative; padding-right: 42px; }
 @media (max-width: 900px) {
   body { font-size: 14px; }
   input, select, textarea { font-size: 16px; }   /* anything smaller makes iOS zoom the page when a field is focused */
@@ -1305,3 +1306,26 @@ html, body { overscroll-behavior: none; }
 .room-btn.lost .room-dot { background: #e8a838; border-color: #e8a838; }
 .room-error { color: #e8a838; min-height: 1.2em; }
 .room-keep { flex-direction: row; align-items: center; gap: 6px; }
+
+/* in a room (editing or watching): an orange border on the board window */
+.room-on .board { outline: 3px solid rgba(76, 208, 125, .3); outline-offset: -3px; }
+.room-on.room-watch .board { outline-style: dashed; }
+.pal-item.pal-first, .wins-list button.pal-first { border-color: #f0a030; box-shadow: 0 0 0 1px #f0a030; }
+
+/* the transport bar: one font for every label and button in it */
+.transport .rec-btn, .transport .room-btn, .transport .bpm-tap, .transport .bpm, .transport .status, .transport .over { font: 600 12px/1 var(--mono); }
+.transport .room-btn, .transport .rec-btn { height: 34px; padding: 0 10px; margin-left: 0; border-radius: 9px; border: 1px solid #3a4652; background: #1b232b; color: #c7d0d9; cursor: pointer; white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 7px; }
+.transport .room-btn:hover { background: #232d37; }
+.transport .room-btn.lost { color: #e8a838; }
+.room-label, .room-full { white-space: nowrap; }
+.bpm { display: flex; align-items: center; gap: 4px; }
+.bpm-tap { background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--dim); padding: 4px 5px; cursor: pointer; min-width: 4ch; text-align: left; }
+.bpm-tap:hover { color: var(--text); border-color: #364250; background: #1b232b; }
+.bpm-tap:active { background: #232d37; }
+.transport .bpm span, .transport label.bpm > span { font: 600 12px/1 var(--mono); }
+/* the output picture grows and shrinks with the room there is */
+.transport .out-scope { flex: 1 1 140px; width: auto; min-width: 80px; max-width: 420px; }
+.codecol .code-head { gap: 6px 8px; }
+/* watching: what cannot be done is greyed out */
+.palette.locked { opacity: .45; pointer-events: none; }
+.topbar .btn:disabled { opacity: .35; cursor: not-allowed; }

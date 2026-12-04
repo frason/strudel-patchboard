@@ -130,6 +130,7 @@ function drawOutScope() {
   }
   if (live || engine.playing) scopeRaf = requestAnimationFrame(drawOutScope);
 }
+{ const fit = () => { const r = scopeCv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); if (r.width > 0 && r.height > 0) { scopeCv.width = Math.round(r.width * dpr); scopeCv.height = Math.round(r.height * dpr); } }; if (window.ResizeObserver) new ResizeObserver(fit).observe(scopeCv); }   // the picture's own pixels follow its size
 const syncOutScope = () => {
   const on = getPrefs().outScope !== false && getPrefs().animations !== false;
   scopeCv.style.display = getPrefs().outScope === false ? 'none' : '';
@@ -200,20 +201,20 @@ bpmInput.addEventListener('change', () => {
   if (out && Number.isFinite(v)) hooks.setParam(out.id, 'bpm', v);
   syncBpm();
 });
-const bpmBox = h('label', { class: 'bpm' }, bpmInput, h('span', {}, 'BPM'));
 // Tap tempo: tap along to a song and the Output's tempo follows (three taps or more; a pause of 2.5 s starts again)
 let taps = [], tapReset = null;
-const tapBtn = h('button', { class: 'btn sm tap-btn', id: 'tap', type: 'button', title: 'Tap along to the song to set the tempo (three taps or more)', 'aria-label': 'Tap tempo' }, 'Tap');
+const tapBtn = h('button', { class: 'bpm-tap', id: 'tap', type: 'button', title: 'Tap here along to a song to set the tempo (three taps or more). Or type a number in the box.', 'aria-label': 'Tap tempo: tap along to a song to set the BPM' }, 'BPM');
+const bpmBox = h('div', { class: 'bpm' }, bpmInput, tapBtn);
 tapBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const out = store.graph.nodes.find((n) => n.type === 'output');
   if (!out) return toast('Add an Output module first: the tempo lives there.', [], 3000);
   taps.push(e.timeStamp || performance.now()); taps = taps.slice(-12);   // the event's own time, so a busy moment in the app never skews a tap
-  clearTimeout(tapReset); tapReset = setTimeout(() => { taps = []; tapBtn.textContent = 'Tap'; }, 2500);
+  clearTimeout(tapReset); tapReset = setTimeout(() => { taps = []; tapBtn.textContent = 'BPM'; }, 2500);
   const r = tapBpm(taps);
-  if (!r) { tapBtn.textContent = taps.length + ' · tap on'; return; }
+  if (!r) { tapBtn.textContent = 'tap ' + taps.length; return; }
   const v = Math.min(220, Math.max(40, r.bpm));
-  tapBtn.textContent = v + '';
+  tapBtn.textContent = 'tap';
   if (v !== out.params.bpm) hooks.setParam(out.id, 'bpm', v);
 });
 const beatsSel = h('select', { id: 'beats', class: 'beats-sel', title: 'Beats per cycle (the time signature)' }, [2, 3, 4, 5, 6, 8].map((v) => h('option', { value: v }, v)));
@@ -230,14 +231,16 @@ iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', '
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Strudel'), ' Patchboard'),
-  h('div', { class: 'transport' }, playBtn, recBtn, bpmBox, tapBtn, beatsBox, scopeCv, statusEl, overEl, busyEl),
-  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
+  h('div', { class: 'transport' }, playBtn, recBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
+  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
   h('button', { class: 'pal-burger', id: 'modules-toggle', title: 'Show or hide the module list', onclick: () => setPaletteShown(!paletteShown) }, '☰'),
   h('span', { class: 'pal-title' }, 'Modules'),
   h('button', { class: 'pal-collapse', title: 'Collapse the module list', onclick: () => setPaletteShown(false) }, '«')));
 const boardEl = h('main', { class: 'board', id: 'board' });
+const codeClose = h('button', { class: 'btn sm code-close', id: 'code-close', title: 'Close the code (Ctrl/⌘ \\)', 'aria-label': 'Close the code', onclick: () => setCodeShown(false) });
+codeClose.append(icon('close', 14));
 const codeHead = h('div', { class: 'code-head' },
   h('b', {}, 'Strudel code'),
   h('span', { class: 'sp' }),
@@ -245,8 +248,8 @@ const codeHead = h('div', { class: 'code-head' },
     h('input', { type: 'checkbox', id: 'notes-toggle', checked: showNotes, onchange: (e) => { showNotes = e.target.checked; localStorage.setItem('pb.notes', showNotes ? '1' : '0'); panel.setShowNotes(showNotes); } }), ' explain'),
   h('button', { class: 'btn sm', id: 'copy', onclick: copyCode }, 'Copy'),
   h('button', { class: 'btn sm', id: 'snapshot', title: 'Draw the rhythm of this patch over a few bars as a picture you can look at, download or share', onclick: () => openSnapshot() }, 'Snapshot'),
-  h('button', { class: 'btn sm code-close', id: 'code-close', 'aria-label': 'Close the code', onclick: () => setCodeShown(false) }, 'Close'),
-  h('button', { class: 'btn sm', id: 'open-cc', onclick: openInStrudel }, 'Open in strudel.cc ↗'));
+  h('button', { class: 'btn sm', id: 'open-cc', onclick: openInStrudel }, 'Open in strudel.cc ↗'),
+  codeClose);
 const codeHost = h('div', { class: 'code-host', id: 'code-host' });
 const issuesEl = h('div', { class: 'issues', id: 'issues' });
 const syncEl = h('div', { class: 'sync-bar', id: 'sync-bar', hidden: true, role: 'status' });
@@ -510,8 +513,10 @@ const hooks = {
         rows.push(h('div', { class: 'pal-sub' }, title), ...here.map(([t, d]) => h('button', { type: 'button', dataset: { type: t }, onclick: () => { closePop(); hooks.insertOnWire(wireId, { type: t }, cx, cy); } }, h('span', { class: 'wdot cat-' + d.cat, 'aria-hidden': 'true' }), d.title, d.blurb ? h('small', {}, d.blurb) : null)));
       }
       list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'imp-hint' }, fits.length ? 'No module matches that.' : 'No module can go into this cable.')]));
+      if (f) list.querySelector('button')?.classList.add('pal-first');   // Enter picks the highlighted first match
     };
     q.addEventListener('input', draw); draw();
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = q.value.trim() && list.querySelector('button'); if (b) { e.preventDefault(); b.click(); } } });
     // descriptions are shown by default; the box hides them and the choice is remembered in this browser
     let showDesc = true; try { showDesc = localStorage.getItem('pb.insDesc') !== '0'; } catch { /* private mode */ }
     list.classList.toggle('nodesc', !showDesc);
@@ -1135,7 +1140,14 @@ recBtn.addEventListener('click', async () => {
 });
 
 // ---------- undo / redo ----------
-function refreshUndo() { undoBtn.disabled = roomApi?.inRoom ? !roomApi.canUndo : !store.canUndo; redoBtn.disabled = roomApi?.inRoom ? !roomApi.canRedo : !store.canRedo; }
+function refreshUndo() { undoBtn.disabled = roomApi?.inRoom ? !roomApi.canUndo : !store.canUndo; redoBtn.disabled = roomApi?.inRoom ? !roomApi.canRedo : !store.canRedo; syncWatching(); }
+// while only watching a room, the controls that change the board are disabled (the store would refuse them anyway)
+function syncWatching() {
+  const w = document.documentElement.classList.contains('room-watch');
+  for (const b of [addBtn, newBtn, importBtn, aiBtn]) { if (b.dataset.title === undefined) b.dataset.title = b.title; b.disabled = w; b.title = w ? 'You are watching: ask for an edit link to change the board.' : b.dataset.title; }
+  if (w) { undoBtn.disabled = true; redoBtn.disabled = true; }
+  paletteEl.classList.toggle('locked', w); paletteEl.querySelector('.pal-search')?.toggleAttribute('disabled', w);
+}
 function doUndo() { if (roomApi?.inRoom) { if (roomApi.undo()) toast('Undone', [{ label: 'Redo', fn: doRedo }], 2500); return; } if (store.undo()) toast('Undone', [{ label: 'Redo', fn: doRedo }], 2500); }
 function doRedo() { if (roomApi?.inRoom) { roomApi.redo(); return; } store.redo(); }
 

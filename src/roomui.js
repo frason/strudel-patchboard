@@ -42,6 +42,7 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   function paintButton() {
     const n = session ? session.cursors.peers.size + 1 : 0, st = session?.live ? session.sock.state : 'live';
     button.classList.toggle('in-room', !!session);
+    document.documentElement.classList.toggle('room-on', !!session); document.documentElement.classList.toggle('room-watch', !!session?.watching);   // the board gets an orange border while you are in a room
     button.classList.toggle('watching', !!session?.watching);
     button.classList.toggle('lost', !!session && st !== 'live');
     short.textContent = !session ? '' : st === 'connecting' ? '…' : st === 'reconnecting' ? '…' : st === 'offline' ? '!' : String(n);

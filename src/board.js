@@ -1462,9 +1462,10 @@ export function createBoard(root, store, hooks) {
     }
     if (node.type === 'samplesource' && ctl.inputs.src && !isCol(node)) {   // the consent and download state sits right under the address
       const field = ctl.inputs.src.closest('.field') || ctl.inputs.src;
-      ctl.inputs.src.placeholder = 'github:OWNER/REPO@REF/PATH/file.wav';
+      ctl.inputs.src.placeholder = 'Paste a github.com link to a .wav file';
       ctl.inputs.src.addEventListener('change', () => hooks.confirmSource(node.id));   // typing the address and leaving the box is the person adding it: that is what allows it, not each keystroke
       ctl.inputs.src.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ctl.inputs.src.blur(); } });
+      ctl.inputs.src.addEventListener('paste', () => setTimeout(() => ctl.inputs.src.blur(), 0));   // pasting a link is the person adding it: do not wait for them to click away (Safari showed nothing until then)
       ctl.srcStatus = h('div', { class: 'srcstat', role: 'status' });
       ctl.srcBox = h('div', { class: 'srcbox ghost' }, ctl.srcStatus);   // the status line and the file's picture share one box: until the file is loaded the box shows a faint picture of a wave file with the status (and the Allow button) laid over it
       field.after(ctl.srcBox);
@@ -2804,6 +2805,11 @@ export function buildPalette(root, hooks, getGraph) {
   try { shut = new Set(JSON.parse(localStorage.getItem('pb.palShut') || '[]')); } catch { /* private mode */ }
   const search = h('input', { type: 'search', class: 'pal-search', placeholder: 'Search modules', 'aria-label': 'Search the module list' });
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } else search.blur(); } });   // Escape clears the search, then leaves the box
+  // the first match is highlighted while searching, and Enter adds it to the board
+  const firstMatch = () => { for (const [type, item] of items) if (!item.hidden && !item.classList.contains('disabled')) return [type, item]; return null; };
+  const markFirst = () => { for (const item of items.values()) item.classList.remove('pal-first'); if (search.value.trim()) firstMatch()?.[1].classList.add('pal-first'); };
+  search.addEventListener('input', () => queueMicrotask(markFirst));   // after the list has been filtered
+  search.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const m = search.value.trim() && firstMatch(); if (!m) return; e.preventDefault(); e.stopPropagation(); hooks.dropFromPalette(m[0]); });
   root.append(search);
   for (const [cat, title] of CATEGORIES) {
     // a section heading opens and closes its section (remembered); a search opens every section that has a match
