@@ -4,7 +4,7 @@
 //          GET  /api/room/<id>  (WebSocket)  join
 import { DurableObject } from 'cloudflare:workers';
 import { createRoom, createBudget, createControls, DAY } from './roomlogic.js';
-import { authorize, rotate, newRoomSecrets, adminOk } from './roomauth.js';
+import { authorize, rotate, newRoomSecrets, adminOk, verifyTurnstile } from './roomauth.js';
 import { LIMITS } from '../src/validate.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -71,6 +71,7 @@ export default {
       // admission first, before a byte of the body is read: one atomic step in the Registry (the day's allowance and this address's own); every attempt counts, an oversize or broken one too
       const res = await (await reg.fetch('https://registry/reserve', { method: 'POST', body: JSON.stringify({ addr: addressOf(request) }) })).json();
       if (!res.ok) return json({ error: res.why || 'try again later' }, res.status || 429);
+      if (env.TURNSTILE_SECRET) { const v = await verifyTurnstile(env.TURNSTILE_SECRET, request.headers.get('x-turnstile')); if (!v.ok) return json({ error: v.why }, v.status); }   // after the address is counted, before a byte of the body is read; with no secret set there is no check (D89)
       const max = LIMITS.bytes + 4096;
       if (Number(request.headers.get('content-length') || 0) > max) return json({ error: 'that board is too large to share' }, 413);   // an early answer; the count below is the real bound
       const text = await readBounded(request, max);

@@ -5,6 +5,7 @@ compatibility_date = "2025-10-01"
 
 [vars]
 # The admin page (/admin on the site) needs a secret, never a variable here: npx wrangler secret put ADMIN_TOKEN --config worker/wrangler.toml (at least 16 characters; with none set the admin does not exist).
+# Turnstile (D89): the secret key of the Turnstile widget, as a secret never a variable: npx wrangler secret put TURNSTILE_SECRET --config worker/wrangler.toml. With none set, rooms are made without the check.
 ROOMS_ENABLED = "1"          # "0" is the kill switch: every connection is closed and no room is made
 
 [[durable_objects.bindings]]

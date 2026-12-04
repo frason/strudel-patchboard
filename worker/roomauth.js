@@ -50,3 +50,17 @@ export async function adminOk(given, expected) {
   return sameText(await sha256hex(given), await sha256hex(expected));
 }
 
+// Cloudflare Turnstile: the page's one-time proof that a person (not a script) is starting a room. Checked by asking Cloudflare; it fails closed (no room) when the check cannot be made.
+// A missing or odd-looking proof is refused without asking anyone. Cloudflare itself refuses a proof that was already used.
+export async function verifyTurnstile(secret, token, fetcher = globalThis.fetch) {
+  if (typeof token !== 'string' || token.length < 10 || token.length > 2048) return { ok: false, status: 403, why: 'the check that you are a person did not come with the request: reload the page and try again' };
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    const r = await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ secret, response: token }).toString(), signal: stop.signal });
+    if (!r.ok) return { ok: false, status: 503, why: 'the check that you are a person could not be made: try again in a moment' };
+    const j = await r.json().catch(() => null);
+    return j && j.success === true ? { ok: true } : { ok: false, status: 403, why: 'the check that you are a person did not pass: reload the page and try again' };
+  } catch { return { ok: false, status: 503, why: 'the check that you are a person could not be made: try again in a moment' }; }
+  finally { clearTimeout(timer); }
+}
+

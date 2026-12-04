@@ -1,7 +1,7 @@
 // Rooms (G2) phase 1: the server's logic run in Node against simulated sockets. No Cloudflare, no network. Run: npm run test:rooms
 import { readFileSync } from 'node:fs';
 import { createRoom, createBudget, createControls, ADMIN, cleanName, can, ROOM_LIMITS, DAY, MAKE } from '../worker/roomlogic.js';
-import { newRoomSecrets, authorize, rotate, sha256hex } from '../worker/roomauth.js';
+import { newRoomSecrets, authorize, rotate, sha256hex, verifyTurnstile } from '../worker/roomauth.js';
 import { emptyGraph, makeNode } from '../src/graph.js';
 import { diffGraph, createRoomCore, bytesOf } from '../src/roomops.js';
 import { LIMITS } from '../src/validate.js';
@@ -198,6 +198,20 @@ check('the room stores only hashes of the links', !JSON.stringify(S.facts).inclu
   const over = []; for (let i = 0; i < MAKE.overflowPerDay + 5; i++) over.push(c.reserve('new' + i, t).ok);
   check('past the table size new addresses share one bucket with its own daily cap, and the table does not grow', Object.keys(c.state().addrs).length === MAKE.table && over.slice(0, MAKE.overflowPerDay).every(Boolean) && !over[MAKE.overflowPerDay]);
   const d = createBudget({}, () => day); d.request(91_000); check('the day\'s allowance still stops everybody first', !d.reserve('z', t).ok && /allowance/.test(d.reserve('z', t).why));
+}
+
+// ---- Turnstile: the check that a person starts a room (D89) ----
+{
+  const asks = []; const reply = (status, body) => async (url, o) => { asks.push({ url, body: String(o.body), signal: !!o.signal }); return { ok: status === 200, status, json: async () => body }; };
+  const good = 'a'.repeat(40);
+  check('Turnstile: a missing, short or non-text proof is refused (403) without asking anyone', (await Promise.all([undefined, null, '', 'short', 5, {}, 'x'.repeat(3000)].map((t) => verifyTurnstile('s', t, reply(200, { success: true }))))).every((r) => !r.ok && r.status === 403) && asks.length === 0);
+  const ok = await verifyTurnstile('SECRET', good, reply(200, { success: true }));
+  check('Turnstile: Cloudflare says success: the room may be made, and only the secret and the proof are sent', ok.ok === true && asks.length === 1 && asks[0].url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && new URLSearchParams(asks[0].body).get('secret') === 'SECRET' && new URLSearchParams(asks[0].body).get('response') === good && [...new URLSearchParams(asks[0].body).keys()].length === 2 && asks[0].signal);
+  const no = await verifyTurnstile('s', good, reply(200, { success: false, 'error-codes': ['timeout-or-duplicate'] }));
+  check('Turnstile: a proof Cloudflare rejects (or one already used) is refused (403)', !no.ok && no.status === 403);
+  check('Turnstile: success must be exactly true', !(await verifyTurnstile('s', good, reply(200, { success: 'true' }))).ok && !(await verifyTurnstile('s', good, reply(200, {}))).ok);
+  const down = await verifyTurnstile('s', good, reply(500, {})), thrown = await verifyTurnstile('s', good, async () => { throw new Error('offline'); }), junk = await verifyTurnstile('s', good, async () => ({ ok: true, json: async () => { throw new Error('not json'); } }));
+  check('Turnstile: when Cloudflare cannot be reached or answers badly, no room is made (503 for an error, 403 for nonsense): it fails closed', !down.ok && down.status === 503 && !thrown.ok && thrown.status === 503 && !junk.ok && junk.status === 403);
 }
 
 // ---- handoff 0022: what the first hardening still missed (D84) ----

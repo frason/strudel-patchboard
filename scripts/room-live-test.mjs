@@ -151,6 +151,17 @@ try {
   await stop(); await start(['--var', 'ROOMS_ENABLED:0']);
   const off = await make(board());
   check('with the kill switch off no room is made', off.status === 503);
+  // ---- Turnstile (D89): with a secret set, a room needs a proof Cloudflare accepts. Cloudflare's published test secrets always pass / always fail, so this needs a network ----
+  await stop(); await start(['--var', 'TURNSTILE_SECRET:2x0000000000000000000000000000000AA']);
+  const proof = { 'x-turnstile': 'XXXX.DUMMY.TOKEN.XXXX' };
+  const none = await make(board()), failing = await make(board(), proof);
+  check('with Turnstile on, a request with no proof is refused (403) before anything else', none.status === 403, String(none.status));
+  check('with a secret that always fails, even a well-formed proof is refused (403)', failing.status === 403, String(failing.status));
+  await stop(); await start(['--var', 'TURNSTILE_SECRET:1x0000000000000000000000000000000AA']);
+  const passing = await make(board(), proof);
+  check('with a secret that always passes, a proof makes the room (201)', passing.status === 201, String(passing.status));
+  const noProof = await make(board());
+  check('and a request with no proof is still refused when the secret would pass anything', noProof.status === 403, String(noProof.status));
 } catch (e) { console.log('FAIL the live test stopped: ' + (e && e.stack || e)); failures++; }
 finally { await stop(); rmSync(persist, { recursive: true, force: true }); }
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1); }

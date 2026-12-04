@@ -8,6 +8,7 @@ import { startRoomSync } from './roomsync.js';
 import { createRoomSocket } from './roomsocket.js';
 import { cleanName, MAX_PEOPLE } from './presence.js';
 import { storage } from './store.js';
+import { turnstileOn, mountTurnstile } from './turnstile.js';
 
 const NAME_KEY = 'pb.room.name';
 const readName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
@@ -185,15 +186,21 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
   function startLiveDialog() {
     const name = nameBox(true), msg = h('p', { class: 'imp-hint room-error', role: 'alert' }), mine = readMine();
     const start = h('button', { class: 'btn', id: 'room-start', type: 'button' }, 'Start room');
+    // Turnstile (D89): a check that a person is starting the room; the button waits for it. Shown only when a site key is set.
+    const box = turnstileOn() ? h('div', { class: 'room-turnstile' }) : null;
+    const check = box ? mountTurnstile(box, (t) => { start.disabled = !t; if (!t) msg.textContent = 'Checking that you are a person…'; else if (msg.textContent.startsWith('Checking')) msg.textContent = ''; }) : null;
+    if (check) { start.disabled = true; msg.textContent = 'Checking that you are a person…'; check.failed().then((bad) => { if (bad) msg.textContent = 'The check that you are a person could not load. Check the connection and reload the page.'; }); }
     const go = async () => {
       const n = cleanName(name.value, '') || 'Guest';   // a name is optional: leaving it empty must never make the button do nothing
       start.disabled = true; msg.textContent = 'Starting…';
       try {
-        const r = await fetch('/api/room', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ graph: store.graph }) });
+        const r = await fetch('/api/room', { method: 'POST', headers: { 'content-type': 'application/json', ...(check ? { 'x-turnstile': check.token() } : {}) }, body: JSON.stringify({ graph: store.graph }) });
+        if (check) check.reset();   // a proof is used once: the next try gets a fresh one
         const data = await r.json().catch(() => ({}));
-        if (!r.ok || !data.id) { msg.textContent = (data.error ? data.error.charAt(0).toUpperCase() + data.error.slice(1) : 'The room could not be made') + '.'; start.disabled = false; return; }
+        if (!r.ok || !data.id) { msg.textContent = (data.error ? data.error.charAt(0).toUpperCase() + data.error.slice(1) : 'The room could not be made') + '.'; start.disabled = !!check; return; }
         saveMine({ id: data.id, links: data.links, at: Date.now() });
         if (!enterLive({ id: data.id, credential: data.links.maker, name: n, maker: true, links: data.links, as: 'edit' })) { msg.textContent = 'This browser cannot start a room.'; start.disabled = false; return; }
+        if (check) check.remove();
         closeModal(); setTimeout(openPanel, 0);
       } catch { msg.textContent = 'Could not reach the room server. Check the connection and try again.'; start.disabled = false; }
     };
@@ -206,7 +213,7 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     showModal('Start a room', h('div', {},
       note('Everyone you invite edits this board with you, live. Each person hears it on their own speakers; no audio is sent. Your sample files, keys and settings never leave your browser.'),
       note('You get two links: one to edit, one to only watch. The room is deleted 24 hours after the last person leaves.'),
-      h('label', { class: 'room-field' }, 'Your name', name), msg,
+      h('label', { class: 'room-field' }, 'Your name', name), ...(box ? [box] : []), msg,
       h('div', { class: 'modal-btns' }, start, ...(rejoin ? [rejoin] : []), h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'))));
     name.focus();
   }
