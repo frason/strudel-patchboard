@@ -20,7 +20,7 @@
     $('stamp').textContent = 'UTC day ' + s.day + ', updated ' + new Date().toLocaleTimeString();
     $('gauges').replaceChildren(
       gauge('Free allowance used today', Math.round(s.used * 100) + '%', 'new rooms are refused at ' + Math.round(s.refuseAt * 100) + '%', s.used),
-      gauge('People in rooms', num(s.people), num(s.rooms.length) + ' rooms reporting'),
+      gauge('People in rooms', num(s.people), num(s.rooms.length) + (s.rooms.length === 1 ? ' room' : ' rooms') + ' reporting'),
       gauge('Requests counted', num(s.requests), 'of 100,000 a day, plus ' + num(s.messages) + ' socket messages (20 count as 1)'),
       gauge('Room time', Math.round(s.seconds / 3600 * 10) / 10 + ' h', 'about 28 hours of continuous use fills the day'),
       gauge('Addresses seen', num(s.addresses), s.overflow ? num(s.overflow) + ' in the shared bucket' : 'creating rooms today'));

@@ -206,7 +206,7 @@ const SECTIONS = [
     'Browsers: Chrome, Safari, Firefox; iOS Safari.',
   ]],
   ['X11', 'Rooms (rehearsal and design)', [
-    'Open `?rooms=1` (live server: `npm run rooms:dev` beside `npm run dev`, or the deployed site): Start, copy both links, Join with the edit link and the watch link in two browsers (Safari and Firefox too), Leave, people list, pointers at zoom and pan, fading, Flow layout hidden. Pull the network cable for a minute: the pill says Reconnecting, then Offline, and edits made meanwhile arrive on return. Reset links and Close room as the maker. `?rooms=local` keeps the one-browser rehearsal.',
+    'Open the site (live server: `npm run rooms:dev` beside `npm run dev`, or the deployed site): Start, copy both links, Join with the edit link and the watch link in two browsers (Safari and Firefox too), Leave, people list, pointers at zoom and pan, fading, Flow layout hidden. Pull the network cable for a minute: the pill says Reconnecting, then Offline, and edits made meanwhile arrive on return. Reset links and Close room as the maker. `?rooms=local` keeps the one-browser rehearsal.',
     'Presence: names (markup, control characters, 24 characters), rate limiting, ninth person refused, colour reuse.',
     'Pure room core (`src/roomops.js`): the 0017 findings, as regressions, once fixed; random three-client convergence.',
     'Design review follow-ups: 0017 F8 questions when the owner has answered.',

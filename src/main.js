@@ -4,7 +4,7 @@ import './style.css';
 document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 if (import.meta.env.DEV) import('./capture.js');   // developer-only audio capture; stripped from the build
 import { createStore, storage } from './store.js';
-import { createRoomUI, roomsEnabled } from './roomui.js';
+import { createRoomUI } from './roomui.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
@@ -231,7 +231,7 @@ iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', '
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Strudel'), ' Patchboard'),
-  h('div', { class: 'transport' }, playBtn, recBtn, ...(roomsEnabled() ? [roomButtonSlot] : []), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
+  h('div', { class: 'transport' }, playBtn, recBtn, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
   h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
@@ -885,7 +885,7 @@ const hooks = {
 let roomApi = null;   // set when the rehearsal rooms are on (?rooms): while in a room, undo and redo are per person (src/roomsync.js)
 const board = createBoard(boardEl, store, hooks);
 if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
-if (roomsEnabled()) { const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo(), onLeft: () => { const own = storage.personal(); if (own) toast('You left the room. The board you had before you joined is saved.', [{ label: 'Get my board back', fn: () => { store.replace(own, 'my own board'); storage.clearPersonal(); board.fit?.(); } }], 20000); } }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rehearsal: hidden unless the address has ?rooms
+{ const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo(), onLeft: () => { const own = storage.personal(); if (own) toast('You left the room. The board you had before you joined is saved.', [{ label: 'Get my board back', fn: () => { store.replace(own, 'my own board'); storage.clearPersonal(); board.fit?.(); } }], 20000); } }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rooms are open to everyone (D91); ?rooms=local is the one-browser rehearsal
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });
 views.start();
@@ -1901,7 +1901,7 @@ const STEPS = [['1', 'Build it with modules', 'Add a melody, drums or an instrum
 const FOOT = () => ['An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.)'];
 let introEl = null, introKey = null;
 function closeIntro() { introEl?.remove(); introEl = null; if (introKey) { document.removeEventListener('keydown', introKey, true); introKey = null; } try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
-const INTRO_PAGES = 3;
+const INTRO_PAGES = 4;
 const ART_BOARD = `<svg viewBox="0 0 520 124" role="img" aria-label="A Melody module cabled to an Instrument and an Output, next to the code they write" xmlns="http://www.w3.org/2000/svg">
 <g font-family="system-ui,sans-serif" font-size="10">
 <g transform="translate(6,22)"><rect width="92" height="62" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="var(--notes)"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Melody</text>
@@ -1917,6 +1917,7 @@ const ART_BOARD = `<svg viewBox="0 0 520 124" role="img" aria-label="A Melody mo
 <circle cx="14" cy="76" r="3.4" fill="#7fb4ff"/><text x="24" y="80" fill="#e6ebf0">.gain(0.8)</text>
 <text x="14" y="100" fill="#7d8996" font-family="system-ui,sans-serif" font-size="9">the code each module writes</text></g>
 </g></svg>`, ART_LESSONS = `<svg viewBox="0 0 520 118" role="img" aria-label="Lessons climb from one drum sound through layers, harmony, and FM and effects to a Feature test board" xmlns="http://www.w3.org/2000/svg"><g font-family="system-ui,sans-serif" font-size="11"><rect x="6" y="86" width="102" height="28" fill="#1a2027" stroke="#2c3641"/><rect x="108" y="66" width="102" height="48" fill="#1b222a" stroke="#2c3641"/><rect x="210" y="46" width="102" height="68" fill="#1c2530" stroke="#2c3641"/><rect x="312" y="26" width="102" height="88" fill="#1d2a3a" stroke="#2c3641"/><rect x="414" y="6" width="102" height="108" fill="#1f2f48" stroke="#2c3641"/><path d="M6 86H108" stroke="var(--notes)" stroke-width="2.4"/><path d="M108 66H210" stroke="var(--notes)" stroke-width="2.4"/><path d="M210 46H312" stroke="var(--notes)" stroke-width="2.4"/><path d="M312 26H414" stroke="var(--notes)" stroke-width="2.4"/><path d="M414 6H516" stroke="var(--notes)" stroke-width="2.4"/><circle cx="6" cy="86" r="3.6" fill="var(--notes)"/><text x="14" y="79" fill="var(--notes)" font-size="10">start here</text><text x="57" y="104" fill="#dde3ea" text-anchor="middle">One drum sound</text><text x="159" y="104" fill="#dde3ea" text-anchor="middle">Layers</text><text x="261" y="104" fill="#dde3ea" text-anchor="middle">Harmony</text><text x="363" y="104" fill="#dde3ea" text-anchor="middle">FM and effects</text><text x="465" y="104" fill="#dbe9ff" text-anchor="middle" font-weight="600">Feature test</text><path d="M465 40l5 11 12 1.200-9 8 2.800 11.800L465 65l-10.800 7 2.800-11.800-9-8 12-1.200z" fill="#ffd36e"/></g></svg>`, ART_DEVICES = `<svg viewBox="0 0 64 28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="1" y="3" width="30" height="20" rx="2.500"/><path d="M9 26h14M16 23v3"/><rect x="43" y="2" width="11" height="22" rx="2.500"/><path d="M47.500 21h2"/></g></svg>`;
+const ART_ROOMS = `<svg viewBox="0 0 520 110" role="img" aria-label="Two people with pointers working on the same board of modules" xmlns="http://www.w3.org/2000/svg"><g font-family="system-ui,sans-serif" font-size="10"><rect x="6" y="6" width="508" height="98" rx="10" fill="#12161b" stroke="rgba(76,208,125,.45)" stroke-width="3"/><g transform="translate(40,30)"><rect width="96" height="50" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="var(--notes)"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Melody</text><rect x="10" y="28" width="10" height="8" rx="2" fill="var(--notes)"/><rect x="23" y="28" width="10" height="8" rx="2" fill="#2c3641"/><rect x="36" y="28" width="10" height="8" rx="2" fill="var(--notes)"/></g><g transform="translate(220,40)"><rect width="96" height="40" rx="8" fill="#1a2027" stroke="#2c3641"/><circle cx="12" cy="13" r="4" fill="var(--sound)"/><text x="22" y="16.5" fill="#dde3ea" font-weight="600">Instrument</text></g><path d="M136 55C170 55 190 62 220 62" fill="none" stroke="var(--notes)" stroke-width="2.2"/><g transform="translate(356,26)"><path d="M0 0l0 16 4.500-4 3 7 3-1.500-3-7 6 0z" fill="#ffb454"/><rect x="12" y="14" width="36" height="14" rx="7" fill="#ffb454"/><text x="30" y="24" fill="#1a1405" text-anchor="middle" font-size="9" font-weight="600">Sam</text></g><g transform="translate(120,60)"><path d="M0 0l0 16 4.500-4 3 7 3-1.500-3-7 6 0z" fill="#7fb4ff"/><rect x="12" y="14" width="30" height="14" rx="7" fill="#7fb4ff"/><text x="27" y="24" fill="#0e1722" text-anchor="middle" font-size="9" font-weight="600">You</text></g><text x="500" y="94" fill="#7d8996" text-anchor="end">one board, everyone sees the same changes</text></g></svg>`;
 const art = (svg, cls = '') => { const d = h('div', { class: 'intro-art ' + cls, 'aria-hidden': 'false' }); d.innerHTML = svg; return d; };   // fixed pictures drawn here, never user text
 function showIntro(page = 0) {
   closeIntro();
@@ -1939,7 +1940,14 @@ function showIntro(page = 0) {
         h('li', {}, h('b', {}, 'Settings and Code'), ' hold your options and the Strudel code your board writes.'))],
     () => [h('p', { class: 'intro-lead' }, h('b', {}, 'Learning path: '), `${lessons} short lessons teach Strudel one idea at a time, from a single drum sound to layering, harmony, FM synthesis and effects. Each lesson is a patch you can open, change and rebuild by hand. Lesson ${lessons + 1}, the Feature test, is one board that uses most of the modules together to try.`),
       art(ART_LESSONS),
-      h('div', { class: 'intro-find' }, h('div', { class: 'intro-ic on' }, h('span', { class: 'intro-ic-box' }, icon('book', 26)), h('small', {}, 'Learn')), h('span', {}, 'The book button in the toolbar opens the learning path again any time, so you can pick a lesson up where you left off.')),
+      h('div', { class: 'intro-find' }, h('div', { class: 'intro-ic on' }, h('span', { class: 'intro-ic-box' }, icon('book', 26)), h('small', {}, 'Learn')), h('span', {}, 'The book button in the toolbar opens the learning path again any time, so you can pick a lesson up where you left off.'))],
+    () => [h('p', { class: 'intro-lead' }, h('b', {}, 'Rooms: '), 'build a board together, live. Everyone in a room sees the same board and each other\'s pointers.'),
+      art(ART_ROOMS),
+      h('ol', { class: 'intro-steps' },
+        step('1', 'Start a room', 'Press Room next to Record. You get two links: one to edit, one to only watch.'),
+        step('2', 'Send the link', 'Anyone who opens it joins. A green border on the board shows you are in a room.'),
+        step('3', 'Leave when you like', 'The room closes when everyone has left a while. Your own board is kept and comes back when you leave.')),
+      h('p', { class: 'intro-device' }, h('span', {}, 'Rooms are optional. Boards only leave your device when you start one. Details on the privacy page.')),
       h('div', { class: 'intro-btns' },
         h('button', { class: 'btn primary', id: 'intro-start', type: 'button', onclick: () => { closeIntro(); loadLesson(LESSONS[0]); requestAnimationFrame(() => board.tidy({ merge: true })); } }, 'Start the first lesson'),
         h('button', { class: 'btn', type: 'button', onclick: closeIntro }, 'Look around')),

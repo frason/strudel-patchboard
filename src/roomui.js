@@ -16,7 +16,7 @@ const saveName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* 
 const newRoomId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 const linkFor = (room, role) => `${location.origin}${location.pathname}?rooms=local&room=${room}&join=${role}`;   // rehearsal links
 // live links keep the secret in the fragment: a browser never sends it to any server, and it stays out of logs and referrers. `as` only says what the dialog should promise; the server decides the role.
-const liveLink = (id, key, as) => `${location.origin}${location.pathname}?rooms=1#room=${id}&k=${key}&as=${as}`;
+const liveLink = (id, key, as) => `${location.origin}${location.pathname}#room=${id}&k=${key}&as=${as}`;
 const wsUrl = (id) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/room/${id}`;
 const MINE_KEY = 'pb.room.mine';   // the room this browser made last: its links (shown by the server only once) and the maker key, so a reload can go back in
 const readMine = () => { try { const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); return m && /^[0-9a-f]{32}$/.test(m.id) && m.links?.maker ? m : null; } catch { return null; } };
@@ -25,7 +25,6 @@ const forgetMine = (id) => { try { if (readMine()?.id === id) localStorage.remov
 const hashParams = () => new URLSearchParams(location.hash.replace(/^#/, ''));
 const clearHash = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
 
-export const roomsEnabled = () => new URLSearchParams(location.search).has('rooms');
 const rehearsal = () => new URLSearchParams(location.search).get('rooms') === 'local';
 
 export function createRoomUI({ board, store, showModal, closeModal, notify = () => {}, onUndoChange = () => {}, onLeft = () => {} }) {
@@ -164,7 +163,7 @@ export function createRoomUI({ board, store, showModal, closeModal, notify = () 
     if (session?.live) { const sock = session.sock; session = null; sock.close(); } else session = null;
     if (joined) onLeft({ joined });   // the person's own board was saved when they joined: main offers to bring it back
     paintButton(); onUndoChange();
-    if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname + '?rooms=' + (rehearsal() ? 'local' : '1'));   // the address no longer points at the room
+    if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname + (rehearsal() ? '?rooms=local' : ''));   // the address no longer points at the room
     clearHash();
   }
 

@@ -21,7 +21,7 @@ button:disabled { opacity: .5; cursor: default; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; white-space: nowrap; } th { color: var(--mut); font-weight: 500; }
-td code { font-size: 13px; } td.act { display: flex; gap: 6px; } td.act button { padding: 5px 9px; font-size: 13px; }
+td code { font-size: 13px; } td.act { white-space: nowrap; } td.act button { padding: 5px 9px; font-size: 13px; } td.act button + button { margin-left: 6px; }
 .tag { padding: 2px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); } .tag.closed { color: var(--warn); border-color: var(--warn); }
 .note { color: var(--mut); font-size: 13px; margin-top: 12px; }
 @media (max-width: 640px) { table { display: block; overflow-x: auto; } }
