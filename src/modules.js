@@ -217,6 +217,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: 'notes', label: 'notes', required: true }, { id: 'rhythm', type: 'trigger', label: 'rhythm', required: false }],
     params: [
       { key: 'wave', label: 'sound', kind: 'instrument', def: 'sawtooth', call: 's', str: true, always: true },
+      { key: 'env', label: 'envelope', kind: 'select', def: 'on', hide: true, options: [['on', 'on'], ['off', 'off']] },
       ...ADSR().map((p) => ({ ...p, fold: true })),
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
       { key: 'lpq', label: 'lpq', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, call: 'lpq', tip: 'filter resonance', fold: true },
@@ -635,7 +636,7 @@ export const MODULES = {
     ],
   },
   pitchenv: {
-    title: 'Pitch env', cat: 'effect', out: 'sound',
+    title: 'Pitch env', cat: 'effect', out: 'sound', data: { pitchenvpic: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Bends the pitch of every note and settles back: a downward bend makes kick-drum thumps and laser zaps.',
     params: [

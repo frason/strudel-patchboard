@@ -195,5 +195,5 @@ export function drawSnapshot(canvas, lay, { title = '' } = {}) {
   c.strokeStyle = '#59636e'; c.fillStyle = '#8b98a6'; c.font = '13px system-ui, sans-serif'; c.lineWidth = 1;
   c.beginPath(); c.moveTo(LEFT, bodyBottom + 4); c.lineTo(W - RIGHT, bodyBottom + 4); c.stroke();
   for (let s = 0; s <= Math.floor(lay.total + 1e-9); s++) { const x = px(s); c.beginPath(); c.moveTo(x, bodyBottom + 4); c.lineTo(x, bodyBottom + 10); c.stroke(); c.fillText(s + ' s', x - 8, bodyBottom + 26); }
-  c.fillStyle = '#59636e'; c.font = '12px system-ui, sans-serif'; c.fillText('Strudel Patchboard', W - 150, H - 10);
+  c.fillStyle = '#59636e'; c.font = '12px system-ui, sans-serif'; c.fillText('Patchboard', W - 100, H - 10);
 }

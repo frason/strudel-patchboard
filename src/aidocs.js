@@ -9,9 +9,9 @@ import { LESSONS } from './starters.js';
 const teachingLessons = () => LESSONS.filter((l) => l.id !== 'feature-test').length;   // the Feature test is a tour board, not a one-idea lesson
 
 export const SITE_DEFAULT = 'https://strudel-patchboard.pages.dev';
-export const NAME = 'Strudel Patchboard';
+export const NAME = 'Patchboard';
 export const TAGLINE = 'An unofficial visual patcher for Strudel, the live-coding music language that runs in the browser.';
-export const DISCLAIMER = 'Strudel Patchboard is an unofficial, independent tool. It is not made or endorsed by the Strudel project. Strudel is free and open source (AGPL-3.0) and lives at strudel.cc.';
+export const DISCLAIMER = 'Patchboard is an unofficial, independent tool. It is not made or endorsed by the Strudel project. Strudel is free and open source (AGPL-3.0) and lives at strudel.cc.';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const firstSentence = (s) => { const m = /^(.+?[.!?])(\s|$)/.exec(String(s).trim()); return (m ? m[1] : String(s)).trim(); };
@@ -174,6 +174,10 @@ export const GUIDES = () => [
         'To limit abuse, the rooms server counts rooms, people and messages for the day, and keeps a daily scrambled form of the network address that made a room (it is replaced every day and cannot be turned back into the address). Cloudflare, which hosts the site, sees ordinary request data such as IP addresses.',
         'Starting a room asks Cloudflare Turnstile to check that you are a person; that check is loaded from challenges.cloudflare.com and Cloudflare may use its own browser storage for it. Joining a room by a link needs no check.',
         'The person who runs this site can see how many rooms and people there are, and each room\'s id, size and age. They cannot see a room\'s board, names or links, and they can close or delete a room.',
+      ]],
+      ['h2', 'Sending feedback'],
+      ['ul', [
+        'Send feedback (in Settings and on the first-visit page) opens a new GitHub issue in another tab. It is filled in with your browser and screen size, the build, the audio health text and the number of modules on your board. You can read and edit it all before you send, and nothing is sent by Patchboard itself. Your board\'s contents, samples, API key and settings are not included. What you post on GitHub is public and follows GitHub\'s own rules.',
       ]],
       ['p', DISCLAIMER],
     ],

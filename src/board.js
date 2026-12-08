@@ -616,7 +616,7 @@ function foldSummary(node, g) {
     case 'melody': return `${p.steps} steps · ${cyc} · ${key ? key.root + ' ' + key.scale : 'note names'}`;
     case 'rhythm': return `${p.steps} steps · ${cyc}`;
     case 'chords': return `${p.steps} chords · ${cyc}${p.register ? ' · ' + REG_NAME[p.register] : ''}`;
-    case 'synth': return `envelope ${fmt(p.attack)} / ${fmt(p.decay)} / ${fmt(p.sustain)} / ${fmt(p.release)}`;
+    case 'synth': return p.env === 'off' ? 'envelope off' : `envelope ${fmt(p.attack)} / ${fmt(p.decay)} / ${fmt(p.sustain)} / ${fmt(p.release)}`;
     case 'sample': return `${p.fit === 'on' ? 'fit · ' : ''}attack ${fmt(p.attack)} · decay ${fmt(p.decay)} · release ${fmt(p.release)}`;
     case 'filter': return `${p.ftype} · envelope ${p.env > 0 ? fmt(p.env) : 'off'}`;
     case 'fm': { const ops = 1 + [p.index2, p.index3, p.index4].filter((v) => v > 0).length; const routes = Object.keys(p).filter((k) => /^r\d\d$/.test(k) && p[k] > 0).length; return `decay ${fmt(p.decay)} · sustain ${fmt(p.sustain)} · ${ops} modulator${ops > 1 ? 's' : ''}${routes ? ' · ' + routes + ' extra route' + (routes > 1 ? 's' : '') : ''}${[p.fb1, p.fb2, p.fb3, p.fb4].some((v) => v > 0) ? ' · feedback' : ''}`; }
@@ -1794,12 +1794,14 @@ export function createBoard(root, store, hooks) {
     if (handles.d && sampleEnv) handles.d.addEventListener('keydown', (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); set(K.d, D.def); } });   // back to no decay
     if (handles.r) onKeys(handles.r, ([dx], sh) => dx && set(K.r, nudge(K.r, R, dx, sh)));
     // Source and Bank Sample: an on/off switch for the whole envelope. Off writes none of the three and plays the whole file; the settings are kept for when it is on again. A stage at 0 is none.
+    const synthEnv = node.type === 'synth', hasSw = sampleEnv || synthEnv;   // an Instrument has the switch too: on writes its envelope (the default), off writes none of it and Strudel's own envelope plays
+    const isOff = (p) => (sampleEnv ? p.env !== 'on' : synthEnv ? p.env === 'off' : false);
     let swBtns = null, swRow = null;
-    if (sampleEnv) {
+    if (hasSw) {
       const mkSw = (label, val) => {
-        const b = h('button', { class: 'src-seg', type: 'button', role: 'radio', title: val === 'on' ? 'Write the attack, decay and release you set (a stage at 0 is none)' : 'Write none of them: the whole file plays as it is. Your settings are kept.' }, label);
+        const b = h('button', { class: 'src-seg', type: 'button', role: 'radio', title: val === 'on' ? (synthEnv ? 'Write the attack, decay, sustain and release you set' : 'Write the attack, decay and release you set (a stage at 0 is none)') : (synthEnv ? 'Write none of them: Strudel uses its own default envelope. Your settings are kept.' : 'Write none of them: the whole file plays as it is. Your settings are kept.') }, label);
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', () => { if (paramsOf().env !== val) hooks.setParam(node.id, 'env', val); });
+        b.addEventListener('click', () => { if ((paramsOf().env ?? (synthEnv ? 'on' : 'off')) !== val) hooks.setParam(node.id, 'env', val); });
         return b;
       };
       swBtns = [mkSw('Off', 'off'), mkSw('On', 'on')];
@@ -1807,8 +1809,8 @@ export function createBoard(root, store, hooks) {
     }
     ctl.envelope = {
       draw(p) {
-        const off = sampleEnv && p.env !== 'on';
-        if (off) p = { ...p, [K.a]: 0, [K.d]: 0, [K.r]: 0 };   // drawn flat: the whole file plays
+        const off = isOff(p);
+        if (off && sampleEnv) p = { ...p, [K.a]: 0, [K.d]: 0, [K.r]: 0 };   // drawn flat: the whole file plays
         const l = layout(p);
         const pts = [[l.x0, A ? BASE : yOf(l.pk)]];
         if (A) pts.push([l.xa, yOf(l.pk)]);
@@ -1826,8 +1828,8 @@ export function createBoard(root, store, hooks) {
         if (handles.r) handles.r.setAttribute('aria-valuetext', `release ${p[K.r]} seconds`);
         const f = (v) => (v < 0.1 ? Math.round(v * 1000) + 'ms' : (+v.toFixed(2)) + 's');
         read.textContent = AMT && !(p[K.amt] > 0) ? 'envelope off: drag the top corner up to open the filter' : [AMT && 'opens ' + p[K.amt], A && (sampleEnv && !(p[K.a] > 0) ? 'no attack' : 'attack ' + f(p[K.a])), D && (noDecay(p) ? 'no decay' : 'decay ' + f(p[K.d])), S && 'sustain ' + Math.round(p[K.s] * 100) + '%', R && (sampleEnv && !(p[K.r] > 0) ? 'no release' : 'release ' + f(p[K.r]))].filter(Boolean).join('  ');
-        if (sampleEnv) {
-          if (off) read.textContent = 'envelope off: the whole file plays';
+        if (hasSw) {
+          if (off) read.textContent = synthEnv ? 'envelope off: Strudel\'s own envelope plays' : 'envelope off: the whole file plays';
           svg.classList.toggle('env-off', off);
           swBtns[0].classList.toggle('on', off); swBtns[1].classList.toggle('on', !off);
           swBtns[0].setAttribute('aria-checked', String(off)); swBtns[1].setAttribute('aria-checked', String(!off));
@@ -2337,6 +2339,17 @@ export function createBoard(root, store, hooks) {
     if (dr) {
       const t = node.params.tracks[Math.min(dr.sel.i, node.params.tracks.length - 1)];
       dr.xBtns.forEach((b, i) => { b.replaceChildren(xIcon(t?.cells[i]?.x)); b.classList.toggle('active', !!t?.cells[i]?.x); });
+    }
+    if (node.type === 'randnotes') {   // Random Notes has no grid, but a plugged-in Key still decides its key and scale: the two choices are locked and show what is in effect
+      const key = effectiveKey(g, node), keyWired = !!key?.wired;
+      for (const kk of ['root', 'scale']) {
+        const sel = v.ctl.inputs[kk], f = sel?.closest('.field');
+        if (!sel) continue;
+        f?.classList.toggle('driven', keyWired);
+        sel.disabled = keyWired;
+        if (keyWired) sel.value = key[kk];
+        sel.title = keyWired ? 'set by the Key module plugged into this module' : '';
+      }
     }
     const s = v.ctl.seq;
     if (s) {

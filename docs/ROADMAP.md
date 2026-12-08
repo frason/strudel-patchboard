@@ -130,8 +130,35 @@ sample pattern) of exactly what it plays over that range (same mechanism as A, b
 ### F. Verified patch library and safe sharing
 
 **Idea.** Patches that pass the guard cannot run arbitrary code, unlike pasted strudel.cc code. Offer shared patches with: a "verified: plays the same as its code" check (the same replay used in tests), sample packs that ask first, a share link.
-**Design.** Static first: a `patches/` folder of curated patches (JSON + the code), a browse dialog, import = existing import. Later: user-submitted via a server (G2).
-**Risks.** Moderation and licences for songs; start with original/licensed examples only. **Effort.** S/M.
+**Design.** Static first: a `patches/` folder of curated patches (JSON + the code), a browse dialog, import = existing import. Later: user-submitted via a server.
+**Staging (2026-12-07, after looking at a competitor's Browse page: Lattice keeps songs on its server behind accounts, with a feed of tracks, hearts, opens, search and remix lineage; its 17 shared tracks were mostly untitled and unliked, so a feed alone does not bring activity).**
+- **F1. Curated gallery. S.** Static `patches/` files and a Browse dialog; opening one is the existing import (a copy, checked first like a share link). Start with the lesson boards and a few original songs. No accounts, no server, nothing leaves the browser; the privacy page needs no change.
+- **F2. Publish to gallery (opt-in). M.** A "Publish" button with no accounts: a secret delete link (as rooms have), the guard and the share-link checks on the server, Turnstile and a per-address limit (reusing the rooms Worker's limits), owner moderation from the admin page. Needs a storage choice (D1 or R2), a size cap, a report button, and a privacy page update that says what a publish sends. Hearts and sorting wait.
+- **F3. Accounts, feeds and remix lineage. L.** Only if F1 and F2 are used. Needs sign-in, per-person libraries, "Mine / Liked", and a "from" link on remixes.
+**Risks.** Moderation and licences for songs; start with original/licensed examples only. Anything stored on a server breaks the "boards stay on this device" promise unless it is a clear, deliberate publish. **Effort.** S/M.
+
+### F2. Song timeline (added 2026-12-07, after studying Lattice's Timeline and Patch views)
+
+**Idea.** Today the song's shape is a single row (the Arrange module) and a read-only Song form map (`src/formmap.js`). Make the shape editable and add a few cheap song-level controls, without giving up code that pastes into strudel.cc. Lattice compiles its timeline to Strudel with its own helper functions (`songLoop`, `inClips`, a per-event `withHap`) that exist only inside its app; we keep to `arrange()`, `mask()` and `.late()` where they can say it.
+**Staging.**
+- **T1. Song or Loop switch, and per-voice solo. S.** One toggle in the play bar: play the whole arrangement, or just the pattern in front of you. A solo button beside the mute on every sound maker. No new code shapes.
+- **T2. Editable form map. M.** Drag a part's start and end in the Song form map; it writes the Arrange module's lengths, or a new Clips module (a list of `[start, end]` spans per part) that compiles to `arrange()`/`mask()` with a plain-English note per span. Snap to bars. The map already queries each voice over a range of cycles.
+- **T3. Full Timeline view. L.** Only if T2 is used: rows with on/off, Move and Slice tools, a part list with colours and clip counts, fit and minimap, an automation lane for knob values over bars (Lattice's was empty in the example, so confirm there is demand first).
+**Open question.** Starting playback from the middle of a song has no clean answer in Strudel (see C): a click-to-start-here needs a way to evaluate from an offset, so T2 and T3 may play only from the top, or from a bar via `.early()`. Research before promising it.
+**Not borrowed.** Free-form code boxes as the module (readable boards are the point) and helper functions that only the app supplies.
+**Also seen worth considering later.** Presence avatars on rows (rooms already know who is where), a "slack" slider on auto-layout, remix lineage (only with a gallery, F3).
+
+### F3. Macros: custom functions without script mode (added 2026-12-07, proposed; needs the owner's go-ahead because it sits next to D2)
+
+**Why.** Real songs build their sound with their own helpers (the Strudeldudel song from the Hacker News thread: `register('withAsdr', ...)`, `let chordSynth = (notes, options) => ...`; the Pyramid Song and a guitar-strum script before it). The importer skips them today ("a custom function cannot be turned into modules"), so a pasted song keeps only what it wrote outside the helpers and plays almost nothing. We tried the song through the importer: only a `brown` noise layer inside a bare `arrange` survived.
+**Idea.** A macro is a named, reusable chunk of a patch. It is expanded where it is used, so the code that reaches the guard is ordinary Strudel with no function definitions. D2 (no script mode) is unchanged: nothing here runs the song's JavaScript, and loops, recursion, side effects and calls outside the allow-list stay refused. The existing expansion cost limits (`expansionCost`, `MAX_EXPANSION`) still apply.
+**Staging.**
+- **M1. Import simple helpers. S/M.** `register('name', x => chain)` aliases and one-expression `let f = (a, b) => chain` helpers with plain-value arguments are expanded by the importer into ordinary modules at each call. A helper with `??`, ternaries, default arguments or object lookups is still skipped, with a plain message. Needs real-song replay tests in `scripts/verify.mjs` (project rule). Risk is low: the guard only ever sees the expanded code. This alone would import `withAsdr` and `withLpfVib` but not most of Strudeldudel.
+- **M2. Custom modules in the UI. M/L.** Select modules, "Make a module": name it, choose which knobs to expose, its inputs (notes) and its output (sound). It appears in the module list; each copy keeps its own knob values; editing the recipe changes every copy. Compiled by inlining, with a note in the code panel saying which macro made each stretch. The saved graph already carries a `groups` field; check what it does before building something new.
+- **M3. Write `register(...)` when a macro repeats. M.** Many uses read as `.chordSynth(...)` in the code, like hand-written Strudel. The guard would admit a `register` only when its body is a one-argument arrow over allowed methods that calls nothing outside the allow-list (today it admits exactly one hard-coded definition, `acidenv`). Riskiest stage: send it to Codex as a handoff first.
+- **M4. A tiny constant evaluator. L, only if there is demand.** Folds constant `??`, ternaries on literal inputs, default arguments and object lookups at import, so helpers like `chordSynth(notes, options)` come in. A hard subset (no loops, no recursion, no mutation, bounded size) and a security review; it is the closest of the four to script mode, so it needs its own decision.
+**Trade-offs.** Inlining makes code longer than hand-written Strudel; M3 restores that. Module highlighting must map each expansion back to its call site, as the segment map does today.
+**Order.** M1 first (no UI), M2 if people want to build reusable parts, M3 and M4 only after a Codex pass on the macro rule. Record the outcome in D2 as "macros, not script mode".
 
 ### G. Multiplayer
 

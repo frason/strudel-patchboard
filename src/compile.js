@@ -172,7 +172,9 @@ function compileBoard(g, reserved) {
   // right after it that plays "the chord only" needs the chord's own notes, but a sibling branch (a Synth, an unconnected Arpeggiate) must keep the chosen list (0015 F4).
   let via = null;
   const through = (consumer, node, depth, inline) => { const prev = via; via = consumer; try { return compileNode(node, depth, inline); } finally { via = prev; } };
+  const bypassUp = new Map();   // while a switched-off effect is written as a comment: the code of what feeds it, so it is built once
   function input(n, portId, depth, inline) {
+    if (portId === 'in' && bypassUp.has(n.id)) return bypassUp.get(n.id);
     const ws = wiresInto(g, n.id, portId);
     if (!ws.length) return null;
     if (ws.length > 1 && portsOf(n).find((q) => q.id === portId)?.multi) {   // several cables into one input (Slow, Fast): they play together, as stack(a, b)
@@ -359,9 +361,29 @@ function compileBoard(g, reserved) {
     }
   }
 
+  // A switched-off effect stays in the code, as comment lines: the effect is built as if it were on, on top of the same input, and every line it adds gets "// " in front.
+  // Only in a chain written one call to a line (inline code would comment out whatever follows it), and not for modules that change something elsewhere in the code.
+  function commentedOut(n, up, depth, inline) {
+    if (!up || inline || ['acid', 'orbit', 'duck', 'fx', 'code'].includes(n.type)) return up;
+    const kept = issues.length;
+    let on = null;
+    bypassUp.set(n.id, up);
+    try { on = compileInner({ ...n, muted: false }, depth, inline); } catch (e) { if (e === OVER) throw e; on = null; } finally { bypassUp.delete(n.id); issues.length = kept; }
+    if (!on || on.length <= up.length || up.some((x, i) => on[i] !== x)) return up;
+    const out = [...up];
+    let fresh = false;
+    for (const t of on.slice(up.length)) {
+      if (t.nl !== undefined) { out.push(t); fresh = true; continue; }
+      if (fresh) { out.push(S('// ', { node: n.id, role: 'off' })); fresh = false; }
+      out.push(S(t.t, { node: n.id, role: 'off' }));
+    }
+    out.push({ ...NL(depth + 1), soft: true });   // so the next token never lands on the comment's line; dropped when a new line follows anyway
+    return out;
+  }
+
   function compileInner(n, depth, inline) {
     if (n.muted && MUTE_KIND[n.type]) {
-      if (MUTE_KIND[n.type] === 'bypass') return input(n, 'in', depth, inline);
+      if (MUTE_KIND[n.type] === 'bypass') return commentedOut(n, input(n, 'in', depth, inline), depth, inline);
       mutedOut.add(n.id);
       return null;
     }
@@ -515,7 +537,7 @@ function compileBoard(g, reserved) {
         if (!trig && wiresInto(g, n.id, 'rhythm').length) return silent(n, 'rhythm');
         const calls = [];
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") puts the rhythm from the wire on the notes: x = hit, ~ = silence. Each hit plays the note that sits at that point of the cycle.' }), ...trig, S(')', m)]);
-        calls.push(...paramCalls(n, depth));
+        calls.push(...paramCalls(n, depth, p.env === 'off' ? ['attack', 'decay', 'sustain', 'release'] : []));   // the envelope switch: off writes none of the four
         return chain(up, calls, depth, inline);
       }
       case 'codesource': {   // a whole pattern written as code, kept as written (see the Strudel Code (pattern) module)
@@ -913,6 +935,20 @@ function compileBoard(g, reserved) {
     return null;
   }
 
+  // A muted source (and what is fed only by it) stays in the code as a commented-out $: block: the same board with its sound makers switched on, the one line for this cable.
+  function mutedLines(src) {
+    if (!mutedOut.has(src.id)) return null;
+    const alt = { ...g, nodes: g.nodes.map((x) => (x.muted && MUTE_KIND[x.type] === 'silence' ? { ...x, muted: false } : x)) };
+    const keep = [spent, cap];
+    let r = null;
+    try { r = compileTap(alt, src.id); } catch (e) { if (e === OVER) throw e; r = null; } finally { [spent, cap] = keep; }
+    const at = r && !r.error ? r.code.indexOf('$: ') : -1;
+    if (at < 0) return null;
+    const out = [];
+    r.code.slice(at).split('\n').forEach((line, i) => { if (i) out.push(NL(0)); out.push(S('// ' + line, { node: src.id, role: 'off' })); });
+    return out;
+  }
+
   // ---------- top level ----------
   const parts = [];
   const outputs = g.nodes.filter((n) => n.type === 'output');
@@ -927,7 +963,7 @@ function compileBoard(g, reserved) {
     const blocks = [];
     for (const { src } of ws) {
       const expr = compileNode(src, 0, false);
-      if (!expr) continue;
+      if (!expr) { const off = mutedLines(src); if (off) blocks.push(off); continue; }
       blocks.push([S('$: ', { node: o.id, role: 'label', note: '$: starts a pattern that plays in parallel with the other $: lines.' }), ...expr]);
       played++;
     }
@@ -1105,7 +1141,9 @@ function flatten(parts, issues, played) {
   let code = '', run = '';   // run is what the app evaluates: the same code with each Source's readable name swapped for its hashed one and the samples({...}) lines left out
   const segments = [];
   const notes = [];
-  for (const p of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.soft && (i + 1 >= parts.length || parts[i + 1].nl !== undefined)) continue;
     if (p.nl !== undefined) {
       code += '\n' + '  '.repeat(p.nl);
       if (!p.runSkip) run += '\n' + '  '.repeat(p.nl);

@@ -5,7 +5,7 @@ import { checkSize, LIMITS } from './validate.js';
 
 export const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
 export const unb64 = (s) => decodeURIComponent(escape(atob(s)));
-const HEADER = '// Strudel Patchboard export. Paste into strudel.cc, or import this file back into Patchboard.\n';
+const HEADER = '// Patchboard export. Paste into strudel.cc, or import this file back into Patchboard.\n';
 
 export function strudelFile(graph) {
   const res = compile(graph);
@@ -21,7 +21,7 @@ export function parseImport(text) {
   if (!m) return { error: 'This file has no Patchboard patch inside. Patchboard can only import .strudel files it exported itself, because it cannot turn arbitrary Strudel code back into modules.' };
   let graph;
   try { graph = validateShape(JSON.parse(unb64(m[1]))); } catch (e) { return { error: 'The embedded patch is damaged: ' + e.message }; }
-  const codePart = t.slice(0, m.index).replace(/^\/\/ Strudel Patchboard export.*\n/, '').trim();
+  const codePart = t.slice(0, m.index).replace(/^\/\/ (?:Strudel )?Patchboard export.*\n/, '').trim();
   const expected = compile(graph).code.trim();
   if (codePart !== expected) {
     const a = codePart.split('\n'), b = expected.split('\n');

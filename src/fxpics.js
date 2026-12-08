@@ -271,6 +271,35 @@ export function buildVibratoPic(node, ctl, deps) {
     }, { base: false });
 }
 
+// the pitch envelope of one note: pitch (in semitones off the note) over time. It rises from 0 to `bend` over the attack, then falls back to 0 over the decay (the shape superdough draws).
+export function pitchEnvAt(p, t) {
+  const a = Math.max(0.001, Number(p.attack) || 0.001), d = Math.max(0.001, Number(p.decay) || 0.001), bend = Number(p.amount) || 0;
+  if (t <= 0) return 0;
+  if (t < a) return bend * (t / a);
+  if (t < a + d) return bend * (1 - (t - a) / d);
+  return 0;
+}
+export function buildPitchEnvPic(node, ctl, deps) {
+  const SPAN = 1.25;   // seconds across the picture
+  return live(node, ctl, deps, 'pitchenvpic', 'The pitch of one note: it bends away from the note, then settles back',
+    (svg) => {
+      const ax = el('line', { class: 'fx-base', x1: 8, x2: W - 8, y1: WAVE_Y, y2: WAVE_Y }), glow = el('path', { class: 'fx-out fx-soft', fill: 'none' }), curve = el('path', { class: 'fx-out', fill: 'none' }), dot = el('circle', { class: 'fx-dot', r: 3.5 });
+      const grid = [-12, 12].map((st) => el('line', { class: 'fx-lim', x1: WX0, x2: WX1, y1: WAVE_Y - WAVE_A * (st / 24), y2: WAVE_Y - WAVE_A * (st / 24) }));
+      svg.append(...grid, ax, glow, curve, dot);
+      const t1 = caption(svg, WX1, WAVE_Y - WAVE_A * 0.5 - 2, 'end'), t2 = caption(svg, WX1, WAVE_Y + WAVE_A * 0.5 + 9, 'end'); t1.textContent = '+12 st'; t2.textContent = '\u221212 st';
+      return { curve, glow, dot, cap: caption(svg, 10, H - 6) };
+    },
+    (svg, st, p, pos) => {
+      const bend = clamp(Number(p.amount) || 0, -24, 24), scale = 24;   // a fixed scale (24 semitones from the middle to the edge) so every bend looks as big as it is
+      const f = (u) => pitchEnvAt(p, u * SPAN) / scale;
+      const d = wavePath(f, 200);
+      put(st.curve, 'd', d); put(st.glow, 'd', d);
+      const u = pos > 1 ? 0 : pos;
+      put(st.dot, 'cx', (WX0 + (WX1 - WX0) * u).toFixed(1)); put(st.dot, 'cy', (WAVE_Y - WAVE_A * f(u)).toFixed(1));
+      putText(st.cap, `${bend > 0 ? '+' : ''}${bend} st at the start, settled in ${((Number(p.attack) || 0) + (Number(p.decay) || 0)).toFixed(2)} s`);
+    }, { base: false });
+}
+
 export function buildTremoloPic(node, ctl, deps) {
   return live(node, ctl, deps, 'tremolopic', 'A held note whose volume wobbles up and down',
     (svg) => {
@@ -359,5 +388,5 @@ export const buildClipPic = gridPic('clip', 'clippic', 'Eight steps along one cy
 // every picture, by the flag a module sets in its `data`
 export const FXPICS = {
   delaypic: buildDelayPic, reverbpic: buildReverbPic, distortionpic: buildDistortionPic, lofipic: buildLofiPic, compressorpic: buildCompressorPic,
-  vibratopic: buildVibratoPic, tremolopic: buildTremoloPic, phaserpic: buildPhaserPic, latepic: buildLatePic, swingpic: buildSwingPic, clippic: buildClipPic,
+  vibratopic: buildVibratoPic, pitchenvpic: buildPitchEnvPic, tremolopic: buildTremoloPic, phaserpic: buildPhaserPic, latepic: buildLatePic, swingpic: buildSwingPic, clippic: buildClipPic,
 };

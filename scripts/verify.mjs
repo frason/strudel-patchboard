@@ -420,13 +420,14 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   check('plays normally by default', compile(g).code.includes('.lpf(700)'));
   fil.muted = true;
   const byp = compile(g);
-  check('bypassing an effect lets the sound through without it', byp.code.includes('$: note(') && !byp.code.includes('.lpf(700)') && byp.issues.length === 0);
+  const live = (c) => c.code.replace(/^\s*\/\/.*$/gm, '');   // what runs: a switched-off module stays in the code as comment lines
+  check('bypassing an effect lets the sound through without it (its line stays as a comment)', byp.code.includes('$: note(') && !live(byp).includes('.lpf(700)') && /\/\/ \.lpf\(700\)/.test(byp.code) && byp.issues.length === 0);
   fil.muted = false; mel.muted = true;
   const mu = compile(g);
-  check('muting a source silences everything after it, with no warnings', !mu.code.includes('$:') && mu.issues.length === 0 && mu.played === 0);
+  check('muting a source silences everything after it, with no warnings (the block stays as comments)', !live(mu).includes('$:') && /\/\/ \$: /.test(mu.code) && mu.issues.length === 0 && mu.played === 0);
   const rh = N('rhythm'), sm = N('sample', { name: 'sd' }); rh.muted = true;
   const g2 = { v: 1, nodes: [rh, sm, out], wires: [W(rh, sm), W(sm, out)] };
-  check('muting a rhythm silences the Sample it drives (instead of playing it plain)', !compile(g2).code.includes('$:') && compile(g2).issues.length === 0);
+  check('muting a rhythm silences the Sample it drives (instead of playing it plain)', !live(compile(g2)).includes('$:') && compile(g2).issues.length === 0);
 }
 
 {
@@ -2361,6 +2362,13 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       const one = (type, params) => { const g = eg(), n = mn(type, 0, 0, params), o = mn('output', 0, 0, {}); g.nodes.push(n, o); g.wires.push({ id: 'w', from: { node: n.id, port: 'out' }, to: { node: o.id, port: 'in' } }); normalize(g); return g; };
       const SRC = 'github:o/r@main/k.wav', env = (type, extra) => compile(one(type, type === 'sample' ? { name: 'bev', ...extra } : { src: SRC, ...extra })).run.replace(/pbsrc_[0-9a-f]+/, 'N');
       const offC = env('samplesource', { attack: 0.2, decay: 0.5, release: 1, env: 'off' }), onC = env('samplesource', { attack: 0.2, decay: 0.5, release: 1, env: 'on' }), partC = env('samplesource', { attack: 0.2, env: 'on' }), restC = env('sample', { release: 0.01, decay: 0.05, env: 'on' });
+      const inst = (extra) => { const g = eg(), m = mn('melody', 0, 0, {}), n = mn('synth', 0, 0, { attack: 0.3, decay: 0.2, sustain: 0.4, release: 0.5, ...extra }), o = mn('output', 0, 0, {}); g.nodes.push(m, n, o); g.wires.push({ id: 'w1', from: { node: m.id, port: 'out' }, to: { node: n.id, port: 'in' } }, { id: 'w2', from: { node: n.id, port: 'out' }, to: { node: o.id, port: 'in' } }); normalize(g); return compile(g).run; };
+      const iOn = inst({}), iOff = inst({ env: 'off' });
+      const withFx = (fxMuted, srcMuted) => { const g = eg(), m = mn('melody', 0, 0, {}), n = mn('synth', 0, 0, {}), f = mn('filter', 0, 0, { lpf: 800 }), o = mn('output', 0, 0, {}); m.muted = !!srcMuted; f.muted = !!fxMuted; g.nodes.push(m, n, f, o); g.wires.push({ id: 'w1', from: { node: m.id, port: 'out' }, to: { node: n.id, port: 'in' } }, { id: 'w2', from: { node: n.id, port: 'out' }, to: { node: f.id, port: 'in' } }, { id: 'w3', from: { node: f.id, port: 'out' }, to: { node: o.id, port: 'in' } }); normalize(g); return compile(g); };
+      { const fOn = withFx(false), fOff = withFx(true), sOff = withFx(false, true);
+        check('Switched-off effect: it stays in the code as a comment line, the rest runs, and the sound is the same as with it removed ' + JSON.stringify(fOff.code), /\n\s*\/\/ \.lpf\(800\)/.test(fOff.code) && /lpf\(800\)/.test(fOn.code) && !/(^|\n)\s*\.lpf\(800\)/.test(fOff.code) && !!fOff.code.match(/\n\s*\.s\(|\.s\(/));
+        check('Switched-off Source/Melody: the whole $: block stays as comments, nothing plays, and the evaluated code has no live $: ' + JSON.stringify(sOff.code), /\/\/ \$: /.test(sOff.code) && !/(^|\n)\$: /.test(sOff.code)); }
+      check('Instrument: the envelope switch is on by default and writes the four stages; off writes none of them and keeps the other calls ' + JSON.stringify([iOn.match(/\.(attack|decay|sustain|release)\(/g), iOff.match(/\.(attack|decay|sustain|release)\(/g)]), (iOn.match(/\.(attack|decay|sustain|release)\(/g) || []).length === 4 && !/\.(attack|decay|sustain|release)\(/.test(iOff) && /\.s\(/.test(iOff) && mn('synth', 0, 0, {}).params.env === 'on');
       check('Source: with the envelope Off none of attack, decay and release is written even if they have values; On writes the stages above 0 only; decay 0.05 and release 0.01 can now be written ' + JSON.stringify([/attack|decay|release/.test(offC), onC.match(/\.(attack|decay|release)\([^)]*\)/g), partC.match(/\.(attack|decay|release)\([^)]*\)/g), restC.match(/\.(attack|decay|release)\([^)]*\)/g)]),
         !/attack|decay|release/.test(offC) && onC.includes('.attack(0.2)') && onC.includes('.decay(0.5)') && onC.includes('.release(1)') && partC.includes('.attack(0.2)') && !/decay|release/.test(partC) && restC.includes('.decay(0.05)') && restC.includes('.release(0.01)'));
       check('Bank Sample: a new one has the envelope off and writes none; one made with a release value has it on (a lesson, an import or a test that names a stage means it)', mn('sample', 0, 0, { name: 'bd' }).params.env === 'off' && mn('sample', 0, 0, { name: 'bd', release: 1 }).params.env === 'on' && mn('samplesource', 0, 0, { src: SRC, decay: 0.3 }).params.env === 'on' && mn('sample', 0, 0, { name: 'bd', release: 1, env: 'off' }).params.env === 'off' && !/attack|decay|release/.test(env('sample', {})));
@@ -2874,7 +2882,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   const docs = A.allModuleDocs();
   check('Docs: every module has its own page and a plain-language description in the full text', Object.keys(MM).every((t) => byUrl.has(`/modules/${A.slugOf(t)}/`)) && docs.length === Object.keys(MM).length && docs.every((d) => d.blurb.length > 20) && Object.values(MM).every((d) => A.llmsFullTxt(site).includes(d.title)));
   const llms = A.llmsTxt(site), links = [...llms.matchAll(/\]\((https:\/\/example\.test([^)]*))\)/g)].map((m) => m[2]);
-  check('Docs: llms.txt is a title, a one-paragraph summary and links, and every link points at a file the site really has', /^# Strudel Patchboard\n\n> /.test(llms) && links.length >= 6 && links.every((u) => u === '/' || byUrl.has(u)) && /unofficial/i.test(llms));
+  check('Docs: llms.txt is a title, a one-paragraph summary and links, and every link points at a file the site really has', /^# Patchboard\n\n> /.test(llms) && links.length >= 6 && links.every((u) => u === '/' || byUrl.has(u)) && /unofficial/i.test(llms));
   const sm = files.find((f) => f.path === 'sitemap.xml').content, locs = [...sm.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
   check('Docs: the sitemap lists every page once, and robots.txt points at it and welcomes crawlers', files.filter((f) => f.path.endsWith('.html')).every((f) => locs.includes(site + f.url)) && new Set(locs).size === locs.length && /^<\?xml/.test(sm) && /Sitemap: https:\/\/example\.test\/sitemap\.xml/.test(files.find((f) => f.path === 'robots.txt').content) && /Allow: \//.test(files.find((f) => f.path === 'robots.txt').content));
   const pages = files.filter((f) => f.path.endsWith('.html'));

@@ -168,6 +168,14 @@ const healthText = () => {
     `page stalls over 0.15 s: ${stalls.length}${stalls.length ? ', longest ' + Math.max(...stalls.map((x) => x.ms)) + ' ms, while playing ' + playingStalls.length + (playingStalls.length ? ' (last ' + ago(playingStalls[playingStalls.length - 1].at) + ')' : '') : ''}`,
   ].filter(Boolean).join('\n');
 };
+// Send feedback: opens a new GitHub issue in a new tab, prefilled with details the person can read and edit before anything is sent (nothing is sent by the app itself). The board's contents are not included, only its size.
+const feedbackUrl = () => {
+  const body = ['What happened, and what did you expect?', '', '(write here)', '', '---', 'Details (edit or delete anything you like):',
+    'Build ' + BUILD_LABEL, 'Browser: ' + navigator.userAgent, 'Screen: ' + window.innerWidth + '×' + window.innerHeight + (navigator.maxTouchPoints ? ' (touch)' : ''),
+    'Board: ' + store.graph.nodes.length + ' modules', healthText()].join('\n');
+  return SOURCE_URL + '/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body);
+};
+const openFeedback = () => { window.open(feedbackUrl(), '_blank', 'noopener'); };
 setInterval(() => {
   if (engine.playing && engine.peak() > 1.0) lastOver = Date.now();
   const show = Date.now() - lastOver < 2000;
@@ -230,7 +238,7 @@ iconify(learnBtn, 'book', 'Learning path'); iconify(savesBtn, 'folder', 'Saves a
 iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', 'Show or hide the Strudel code (Ctrl/⌘ \\)'); iconify(settingsBtn, 'sliders', 'Display settings');
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const top = h('header', { class: 'topbar' },
-  h('div', { class: 'brand' }, h('b', {}, 'Strudel'), ' Patchboard'),
+  h('div', { class: 'brand' }, h('b', {}, 'Patchboard')),
   h('div', { class: 'transport' }, playBtn, recBtn, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
   h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
 
@@ -1246,6 +1254,7 @@ function openSettings() {
     h('div', { class: 'menu-h' }, 'Audio health'),
     h('pre', { class: 'menu-empty health', id: 'health-text', title: 'Notes can be skipped when the page stalls. If notes go missing, copy this and send it with the problem.' }, healthText()),
     h('button', { class: 'btn sm', id: 'health-copy', onclick: async () => { const t = 'Build ' + BUILD_LABEL + '\n' + healthText(); try { await navigator.clipboard.writeText(t); toast('Audio health copied', [], 1800); } catch { toast('Could not copy', [], 2500); } } }, 'Copy'),
+    h('button', { class: 'btn sm', id: 'send-feedback', title: 'Opens a GitHub issue in a new tab with the details above filled in. You read and edit it before you send.', onclick: openFeedback }, 'Send feedback'),
     h('div', { class: 'menu-empty about' }, 'An unofficial visual editor for ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', not made or endorsed by the Strudel team. Built on Strudel (AGPL-3.0).', SOURCE_URL ? [' ', h('a', { href: SOURCE_URL, target: '_blank', rel: 'noopener' }, 'Source code')] : null)));
 }
 settingsBtn.addEventListener('click', openSettings);
@@ -1455,7 +1464,7 @@ function importText(text, label, back) {
     const m = parseImport(t);
     if (m.graph && !m.error) { closeModal(); return loadGraph(m.graph, label); }
     // exported by this app but edited, or code from anywhere else: read the code itself
-    const code = t.replace(/\/\*\s*patchboard-patch v1[\s\S]*?\*\/\s*$/, '').replace(/^\/\/ Strudel Patchboard export.*\n/, '');
+    const code = t.replace(/\/\*\s*patchboard-patch v1[\s\S]*?\*\/\s*$/, '').replace(/^\/\/ (?:Strudel )?Patchboard export.*\n/, '');
     const r = importStrudel(code, { sounds: (name, bank) => soundsFor(bank || '').includes(name) });
     if (r.error) return toast(r.error, [], 9000);
     reportDialog(r, label, back);
@@ -1898,7 +1907,7 @@ const LEAD = () => ['Learn ', h('a', { href: 'https://strudel.cc', target: '_bla
 const STEPS = [['1', 'Build it with modules', 'Add a melody, drums or an instrument and drag cables between them.'],
   ['2', 'Read the code it writes', 'Each line of code is lined up with the module that made it, with a plain-English note.'],
   ['3', 'Change it and hear it', 'Edit a number or pick a sound in the code, and the module and the sound change straight away. You can paste in Strudel code too.']];
-const FOOT = () => ['An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.)'];
+const FOOT = () => ['An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.) Found a problem or have an idea? ', h('a', { href: SOURCE_URL + '/issues/new', onclick: (e) => { e.preventDefault(); openFeedback(); } }, 'Send feedback'), '.'];
 let introEl = null, introKey = null;
 function closeIntro() { introEl?.remove(); introEl = null; if (introKey) { document.removeEventListener('keydown', introKey, true); introKey = null; } try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
 const INTRO_PAGES = 4;
@@ -1963,10 +1972,10 @@ function showIntro(page = 0) {
     introEl.querySelector('.intro-count').textContent = (page + 1) + ' of ' + INTRO_PAGES;
     (page === INTRO_PAGES - 1 ? introEl.querySelector('#intro-start') : nav.querySelector('.btn.primary'))?.focus();
   };
-  introEl = h('div', { class: 'intro-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'About Strudel Patchboard', onpointerdown: (e) => { if (e.target === introEl) closeIntro(); } },
+  introEl = h('div', { class: 'intro-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'About Patchboard', onpointerdown: (e) => { if (e.target === introEl) closeIntro(); } },
     h('div', { class: 'intro' },
       h('div', { class: 'intro-top' },
-        h('h2', {}, h('b', {}, 'Strudel'), ' Patchboard'),
+        h('h2', {}, h('b', {}, 'Patchboard')),
         h('span', { class: 'intro-count' }),
         h('button', { class: 'intro-x', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: closeIntro }, '\u00d7')),
       h('div', { class: 'intro-body' }),
