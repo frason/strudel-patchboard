@@ -591,3 +591,13 @@ Consequences: the operator can act during a spread-out guessing flood; guessing 
 Context: the owner's two-device test, the operator page re-check and the Safari check all passed after D90; the Chrome checks of the deployed site passed earlier.
 Decision: the `?rooms` address flag is gone. The Room button is always in the play bar, new live links are `#room=...&k=...&as=...` with no query, and old `?rooms=1` links still work (the query is ignored). `?rooms=local` stays as the one-browser rehearsal. Rooms is the fourth page of the intro, and the first-lesson buttons moved to it. The admin page says "1 room reporting" and its actions column lines up.
 Consequences: the hard stops are unchanged: Pause new rooms and Close every room on the admin page, and `ROOMS_ENABLED = "0"` in `worker/wrangler.toml` (deploy with `npm run rooms:deploy`). Watch the admin gauges during the first days.
+
+## D92 (2026-12-08): a MIDI keyboard's port is opened before listening
+Context: the owner plugged in a piano in Chrome and Record notes listed it ("1 MIDI input found") but recorded nothing.
+Decision: `listen` in `src/midiin.js` now calls `open()` on the input port before adding the `midimessage` listener. Chrome only opens a port by itself when the `onmidimessage` property is set, not for `addEventListener`, so no note arrived. A test with a fake port that delivers only once opened is in `scripts/verify.mjs`.
+Consequences: not yet confirmed with the owner's real piano, and not deployed. A keyboard without its own speaker still makes no sound while recording; only the computer keyboard plays a tone.
+
+## D93 (2026-12-08): the Take shows a playhead
+Context: while a Take plays there was no sign of where in the recording the music was; the Melody, Rhythm, Chord and Drum modules light their current step.
+Decision: a red line moves across the Take's roll while the music plays. One bar of a take is one cycle (takecode.js writes the take as one sequence slowed over its bars), so `views.js` turns the engine's cycle, through any Fast, Slow or Reverse after the Take, into a beat position; it hides the line when the Take is muted, empty, or after a Cat or Arrange (speed unknown, as for the other playheads) or when animations are off.
+Consequences: display only; the code and sound are unchanged. A loop set on the take's length is not followed specially.

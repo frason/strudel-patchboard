@@ -1650,6 +1650,22 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Mixer: master volume written as mul(postgain(..)) reads back as the same board', back.nodes.find((n) => n.type === 'output').params.mvol === 0.85 && back.nodes.find((n) => n.type === 'mixer').params.strips[0].vol === 0.3);
 }
 
+// ---------- MIDI keyboard input ----------
+{
+  // A fake Web MIDI port that behaves like Chrome's: messages arrive only once the port is open (addEventListener does not open it)
+  const ls = []; let opened = false;
+  const port = { id: 'p1', name: 'Piano', state: 'connected', open() { opened = true; return Promise.resolve(this); }, addEventListener(_t, f) { ls.push(f); }, removeEventListener(_t, f) { ls.splice(ls.indexOf(f), 1); } };
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { requestMIDIAccess: async () => ({ inputs: new Map([['p1', port]]) }) } });
+  const { openMidi } = await import('../src/midiin.js');
+  const m = await openMidi(), got = [];
+  const stop = m.listen('p1', (k, n, v) => got.push([k, n, Math.round(v * 100)]));
+  for (const f of ls) if (opened) { f({ data: [0x90, 60, 127], timeStamp: 5 }); f({ data: [0x90, 60, 0], timeStamp: 9 }); }
+  stop();
+  check('MIDI keyboard: the port is opened (Chrome sends nothing otherwise) and note-on and note-off arrive', opened && got.length === 2 && got[0].join() === 'on,60,100' && got[1].join() === 'off,60,0' && ls.length === 0);
+  if (prev) Object.defineProperty(globalThis, 'navigator', prev); else delete globalThis.navigator;
+}
+
 // ---------- MIDI file import ----------
 {
   const { parseMidi, pickGrid, isMidiFile } = await import('../src/midifile.js');

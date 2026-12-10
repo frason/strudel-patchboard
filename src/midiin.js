@@ -16,6 +16,8 @@ export async function openMidi() {
         if (kind === 0x90 && v > 0) onNote('on', n, v / 127, ts);
         else if (kind === 0x80 || (kind === 0x90 && v === 0)) onNote('off', n, 0, ts);
       };
+      // Chrome only opens a port by itself when the onmidimessage property is set, not for addEventListener, so open it here or no note ever arrives
+      try { const p = inp.open?.(); if (p && p.catch) p.catch(() => {}); } catch { /* it opens on the first message in some browsers */ }
       inp.addEventListener('midimessage', fn);
       return () => inp.removeEventListener('midimessage', fn);
     },
