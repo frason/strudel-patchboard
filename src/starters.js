@@ -189,7 +189,7 @@ export const LESSONS = [
   },
   {
     id: 'trance', title: '16 · Trance: acid, ducking and views',
-    learned: 'This brings together what the lessons before it introduced: a Key shared by two melodies, a Slider and a Wave moving knobs, Duck pushing the sound down on every kick, and the Piano Roll and Scope to watch it. Plus register() adds your own method (acidenv). .duck() on the kick dips whatever is on the same .orbit(), and .analyze() feeds the Scope. A break loop with fit on is stretched to fill its step. Two layers use the same Key and one rand-driven detune. In the original video the kick (tbd) and top loop come from the author\'s own sample folder, so the kick here is a TR909 and the loop is the public-domain breaks library.',
+    learned: 'This brings together what the lessons before it introduced: a Key shared by two melodies, a Slider and a Wave moving knobs, Duck pushing the sound down on every kick, and the Piano Roll and Scope to watch it. Plus register() adds your own method (acidenv). .duck() on the kick dips whatever is on the same .orbit(), and .analyze() feeds the Scope. The break is a file on GitHub (the public-domain breaks by Switch Angel), played by a Source set to its GitHub file side: it asks before it downloads. The loop is two bars at 165 BPM, so speed 0.82 and Slow 2 stretch it to fill two cycles of this 136 BPM song. Two layers use the same Key and one rand-driven detune. In the original video the kick (tbd) and top loop come from the author\'s own sample folder, so the kick here is a TR909 and the loop is a file from the public-domain breaks library.',
     graph: () => build([
       ['k', 'key', 40, 40, { root: 'G', scale: 'minor' }],
       ['m', 'melody', 40, 250, deg([0, 4, 0, 9, 7], { mode: 'turns' })],
@@ -201,7 +201,8 @@ export const LESSONS = [
       ['pr', 'pianoroll', 1250, 250, {}],
       ['kk', 'sample', 700, 880, { name: 'bd*4', bank: 'RolandTR909' }],
       ['sc', 'scope', 1000, 880, { style: 'wave' }],
-      ['tp', 'sample', 1000, 1150, { name: 'breaks:1/2', fit: 'on', gain: 0.6 }],
+      ['tp', 'samplesource', 1000, 1150, { src: 'github:switchangel/breaks@main/11_break.wav', speed: 0.82, gain: 0.6 }],
+      ['ts', 'slow', 1340, 1150, { n: 2 }],
       ['m2', 'melody', 40, 560, deg(Array(16).fill(0))],
       ['t2', 'transpose', 420, 560, { n: -24 }],
       ['wv', 'wave', 700, 760, { shape: 'rand', min: 0, max: 1, slow: 1 }],
@@ -211,7 +212,7 @@ export const LESSONS = [
       ['pr2', 'pianoroll', 1250, 560, {}],
       ['d', 'duck', 1500, 480, { orbit: 3, depth: 0.8, attack: 0.16 }],
       ['o', 'output', 1800, 480, { bpm: 136 }],
-    ], [['k', 'm', 'key'], ['m', 'f'], ['f', 't'], ['t', 'sy'], ['sy', 'ac'], ['sl', 'ac', 'p:amount'], ['ac', 'pr'], ['pr', 'd', 'lead'], ['tp', 'd', 'lead'], ['k', 'm2', 'key'], ['m2', 't2'], ['t2', 'sy2'], ['wv', 'sy2', 'p:detune'], ['sy2', 'ac2'], ['sl2', 'ac2', 'p:amount'], ['ac2', 'pr2'], ['pr2', 'd', 'lead'], ['kk', 'sc'], ['sc', 'd', 'kick'], ['d', 'o']]),
+    ], [['k', 'm', 'key'], ['m', 'f'], ['f', 't'], ['t', 'sy'], ['sy', 'ac'], ['sl', 'ac', 'p:amount'], ['ac', 'pr'], ['pr', 'd', 'lead'], ['tp', 'ts'], ['ts', 'd', 'lead'], ['k', 'm2', 'key'], ['m2', 't2'], ['t2', 'sy2'], ['wv', 'sy2', 'p:detune'], ['sy2', 'ac2'], ['sl2', 'ac2', 'p:amount'], ['ac2', 'pr2'], ['pr2', 'd', 'lead'], ['kk', 'sc'], ['sc', 'd', 'kick'], ['d', 'o']]),
   },
   {
     id: 'instruments', title: '17 · Instruments: guitar, strings, flute',

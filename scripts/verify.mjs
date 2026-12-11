@@ -17,6 +17,8 @@ const fmtHap = (h) => {
   const bits = [v.s && `s=${v.s}`, v.note !== undefined && `note=${v.note}`, v.bank && `bank=${v.bank}`].filter(Boolean);
   return `${h.whole.begin.toFraction()}→${h.whole.end.toFraction()} ${bits.join(' ')}${v.velocity !== undefined ? ` vel=${v.velocity}` : ''}`;
 };
+// a lesson can load a file from GitHub (a Source on its GitHub file side), which writes a samples('github:...') line: here nothing is downloaded, the events are what is checked
+globalThis.samples = () => Promise.resolve();
 for (const l of LESSONS) {
   const g = l.graph();
   const { code, issues } = compile(g);
@@ -255,9 +257,9 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
 {
   const g = LESSONS.find((l) => l.id === 'trance').graph();
   const r = compile(g);
-  check('top sample uses fit() and shares the ducked orbit', r.code.includes('s("breaks:1/2")') && r.code.includes('.fit()') && (r.code.match(/\.orbit\(3\)/g) || []).length === 3);
+  check('the break is a GitHub file Source (speed 0.82, Slow 2) and shares the ducked orbit', r.code.includes("samples({ src_11_break: ['11_break.wav'] }, 'github:switchangel/breaks/main')") && r.code.includes('s("src_11_break")') && r.code.includes('.speed(0.82)') && r.code.includes('.slow(2)') && (r.code.match(/\.orbit\(3\)/g) || []).length === 3);
   const ev = (await evaluate(r.code, false)).queryArc(0, 1).filter((h) => h.hasOnset());
-  check('break loop plays with unit c and orbit 3', ev.some((h) => h.value.s === 'breaks' && h.value.n === 1 && h.value.unit === 'c' && h.value.orbit == 3));
+  check('break loop plays once per two cycles, slowed to 0.82, on orbit 3', ev.some((h) => h.value.s === 'src_11_break' && h.value.speed === 0.82 && h.value.orbit == 3 && h.whole.end.sub(h.whole.begin).valueOf() === 2));
   check('second layer: supersaw an octave lower, detune driven by rand, own acid amount', ev.some((h) => h.value.s === 'supersaw' && h.value.note === 'G1' && typeof h.value.detune === 'number' && Math.abs(h.value.lpenv - 0.717 * 9) < 1e-9));
 }
 
@@ -882,7 +884,8 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   // the guard on its own: the old attack text, written straight into code, is refused
   check('security: the guard refuses injected statements, other functions, template strings, computed access, constructors and imports',
     ['setcpm(1); globalThis.__pwned = 1; (0/4)', '$: s("bd").gain(1); fetch("x")', 's("bd")["gain"](1)', '$: s(`bd ${1}`)', 's("bd").constructor.constructor("1")()', 'eval("1")', 'import("x")', 'new Function("1")()', '$: s("bd").every(2, x=>{globalThis.a=1})', '$: s("bd").lpf);globalThis.a=1;((1)', 'x => 1', 'globalThis.a = 1'].every((c) => !!guardCode(c)));
-  const good = [...LESSONS.map((l) => compile(l.graph()).code), ...DRUM_PRESETS.map((p) => { const g = emptyGraph(), d = makeNode('drums', 0, 0, JSON.parse(JSON.stringify(p.params))), o = makeNode('output', 0, 0); g.nodes.push(d, o); g.wires.push({ id: 'w', from: { node: d.id, port: 'out' }, to: { node: o.id, port: 'in' } }); return compile(g).code; })];
+  const good = [...LESSONS.map((l) => compile(l.graph()).run),   // the code the app runs (a GitHub file is named by its generated sound, with no samples() line)
+    ...DRUM_PRESETS.map((p) => { const g = emptyGraph(), d = makeNode('drums', 0, 0, JSON.parse(JSON.stringify(p.params))), o = makeNode('output', 0, 0); g.nodes.push(d, o); g.wires.push({ id: 'w', from: { node: d.id, port: 'out' }, to: { node: o.id, port: 'in' } }); return compile(g).code; })];
   const refusedGood = good.map((c, i) => [i, guardCode(c)]).filter(([, r]) => r);
   check('security: the guard allows everything the app really writes (all lessons and drum templates) [' + refusedGood.slice(0, 2).map(([i, r]) => i + ': ' + r).join('; ') + ']', refusedGood.length === 0 && good.length > 40);
 

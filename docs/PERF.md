@@ -53,7 +53,7 @@ a load that blocks the page for 600 ms in the middle of the window now shows up 
 - The highest cost on every board is still frame time (the animated pictures): Oleander spends about 200 ms of every second inside animation frames with three piano-roll views drawing. A lighter piano roll is the first place to look if a slower computer struggles.
 
 ## Not measured
-A phone, a slow or throttled computer, a long session, listening, dense expanded chains, long Takes, and a person editing live (the 2 s load re-reads on a timer; it does not change the patch). One fixed query repeated is a heavy load, not a universal worst case. These numbers are one machine's baseline, not guarantees.
+A phone, a slow or throttled computer, a long session (one 30-minute run exists, see the end of this page), listening, dense expanded chains, long Takes, and a person editing live (the 2 s load re-reads on a timer; it does not change the patch). One fixed query repeated is a heavy load, not a universal worst case. These numbers are one machine's baseline, not guarantees.
 
 > The tables above were measured on earlier builds, before the 2-second reading gap, the cost accounting and the stricter gate described below. They are historical observations on one machine. Only the section below describes the current x-ray, and it is not a guarantee either.
 
@@ -127,3 +127,15 @@ New options: `--phone` (390x844, mobile) and `--code <file>` (a board of your ow
 `npm run ui:pass` (`scripts/ui-pass.mjs`, needs a build and Chrome): opens the Library, runs every board's checks, opens "Steps vs steady pace" and reads the code, and fails on any uncaught page error. Result on a0b1107: all boards pass. **Trance** shows an honest partial label, not a cross: the 292 attacks match, but 4 later pieces of events (a control changing part-way through an event) were folded, so the read is "not a full comparison" (the same in Node and the browser; the script allows exactly this label and fails on "a different event record"). An earlier run of this pass showed a different label for Trance ("begin is 0 in one and not set in the other"); it did not come back in 5 runs on a fresh build of the current tree and in a run that dumped both code texts and both event lists (equal), so it is most likely from a stale `dist` left from the 0007 comparison. Not proven.
 
 **Scope note added 2026-11-29 (Codex review 0012, F4).** Rows called "x-ray refresh load" re-read an unchanged board. They do not measure real live editing (compiling, validating, reconciling, re-evaluating the audio, autosaving and redrawing after an edit); that is still not measured. The overnight numbers are from build a0b1107, before the module-list, plus-on-cable and delete-bridge changes (D24), so they say nothing about those. An attempt on 2026-11-29 to re-measure after the cached-only x-ray change (D25) was not usable: the machine was heavily loaded by other programs (load average about 50) and even the run with no x-ray load had underruns, so no conclusion is drawn.
+
+## Long session (2026-12-07, build db6a63d, this Mac, headless Chrome, no speakers)
+One continuous 1800 s window on the whole-song board (`npm run perf:play -- --only whole-song --repeat 1 --seconds 1800 --save long-30min-idle`). Music was playing at the start and the end and the audio clock moved. The second run was made with the Mac left alone and kept awake.
+
+| run | board | notes skipped | underruns | page stalls | long tasks (ms) | longest task (ms) | CPU ms/s | frame ms/s | heap growth MB |
+|---|---|---|---|---|---|---|---|---|---|
+| 30 minutes, machine idle | whole-song | 0 | 0 | 0 | 0 (0) | 0 | 218 | 45.9 | 4.1 |
+| 30 minutes, machine busy (disturbed) | whole-song | 49 | 18 | 11 | 78 (7470) | 363 | 258 | 54.9 | 4.3 |
+
+- **Idle, 30 minutes of playback skipped nothing**, with no underruns, stalls or long tasks, and 4.1 MB retained after a garbage collection (no sign of a leak).
+- **The busy run is kept because it shows what other load does.** During it the site was rebuilt, a second headless Chrome took screenshots and the owner was using the Mac. We cannot say which of these caused the skips, but players on a loaded computer may hear some.
+- Still not done: other boards over a long session, a phone, a slow computer, and listening (headless Chrome has no speakers).
