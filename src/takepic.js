@@ -75,8 +75,18 @@ export function buildTakePic(node, ctl, { store, hooks, h }) {
     };
     canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   });
-  ctl.take = { draw };
-  const wrap = h('div', { class: 'takewrap' }, canvas, info, row);
+  // the playhead: a red line over the roll, moved while the music plays (beat is a position in the take, in beats; null hides it)
+  const head = h('div', { class: 'takehead', 'aria-hidden': 'true' });
+  const stage = h('div', { class: 'takestage' }, canvas, head);
+  let shown = null;
+  const setPlayhead = (beat) => {
+    if (beat == null || !lay) { if (shown !== null) { head.style.display = 'none'; shown = null; } return; }
+    const pct = Math.round(clamp(beat / lay.span, 0, 1) * 2000) / 20;
+    if (pct === shown) return;
+    shown = pct; head.style.display = 'block'; head.style.left = pct + '%';
+  };
+  ctl.take = { draw, setPlayhead };
+  const wrap = h('div', { class: 'takewrap' }, stage, info, row);
   draw(node.params);
   return wrap;
 }

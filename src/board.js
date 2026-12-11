@@ -2800,7 +2800,8 @@ export function createBoard(root, store, hooks) {
       if (idx != null) dots[idx]?.classList.add('on');
       v.ph = idx;
     },
-    clearPlayheads() { views.forEach((v) => { const dots = v.ctl.seq?.dots || v.ctl.chords?.dots || v.ctl.drums?.dots; dots?.forEach((d) => d.classList.remove('on')); v.ph = null; }); },
+    setTakeHead(id, beat) { views.get(id)?.ctl.take?.setPlayhead?.(beat); },
+    clearPlayheads() { views.forEach((v) => { v.ctl.take?.setPlayhead?.(null); const dots = v.ctl.seq?.dots || v.ctl.chords?.dots || v.ctl.drums?.dots; dots?.forEach((d) => d.classList.remove('on')); v.ph = null; }); },
     canvases: () => [...views].filter(([, v]) => v.ctl.canvas).map(([id, v]) => ({ id, type: v.ctl.node.type, canvas: v.ctl.canvas })),
     // palette drop
     placeFromPalette(type, cx, cy) {
