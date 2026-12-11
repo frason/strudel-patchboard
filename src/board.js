@@ -673,6 +673,7 @@ function makeHSlider(spec, onChange) {
 const CAT_COLOR = { sequencer: '#f2b134', source: '#78d68b', transform: '#b48cf2', combine: '#8fa0b3', effect: '#ef8f5b', number: '#4cc3f0', output: '#e6ebf0', view: '#7aa2ff' };
 
 export function createBoard(root, store, hooks) {
+  let headSink = null;   // the Take editor at the bottom of the screen listens here for the playhead
   soundHooks = hooks;
   boardStore = store;
   const world = h('div', { class: 'world' });
@@ -2800,8 +2801,9 @@ export function createBoard(root, store, hooks) {
       if (idx != null) dots[idx]?.classList.add('on');
       v.ph = idx;
     },
-    setTakeHead(id, beat) { views.get(id)?.ctl.take?.setPlayhead?.(beat); },
-    clearPlayheads() { views.forEach((v) => { v.ctl.take?.setPlayhead?.(null); const dots = v.ctl.seq?.dots || v.ctl.chords?.dots || v.ctl.drums?.dots; dots?.forEach((d) => d.classList.remove('on')); v.ph = null; }); },
+    setTakeHead(id, beat) { views.get(id)?.ctl.take?.setPlayhead?.(beat); headSink?.(id, beat); },
+    onTakeHead(f) { headSink = f; },
+    clearPlayheads() { headSink?.(null, null); views.forEach((v) => { v.ctl.take?.setPlayhead?.(null); const dots = v.ctl.seq?.dots || v.ctl.chords?.dots || v.ctl.drums?.dots; dots?.forEach((d) => d.classList.remove('on')); v.ph = null; }); },
     canvases: () => [...views].filter(([, v]) => v.ctl.canvas).map(([id, v]) => ({ id, type: v.ctl.node.type, canvas: v.ctl.canvas })),
     // palette drop
     placeFromPalette(type, cx, cy) {

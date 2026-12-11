@@ -231,7 +231,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     const cm = commentBefore(expr), m = cm && /^\s*Take\s+"([^"]{0,40})"\s+snap\s+(\d+)\s+bpm\s+([\d.]+)\s+beats\s+(\d+)\s+bars\s+(\d+)\s*$/.exec(cm);
     if (!m) return null;
     const grid = Number(m[2]), bpm = Number(m[3]), bpb = Number(m[4]), totalBars = Number(m[5]);
-    if (![2, 4, 12].includes(grid) || !(bpm >= 20 && bpm <= 300) || !(bpb >= 1 && bpb <= 12) || !(totalBars >= 1 && totalBars <= 512)) return null;
+    if (![1, 2, 3, 4, 6, 8, 12].includes(grid) || !(bpm >= 20 && bpm <= 300) || !(bpb >= 1 && bpb <= 12) || !(totalBars >= 1 && totalBars <= 512)) return null;
     const T = grid * bpb, events = [];
     // One lane: note("names").velocity("loudness") written in weights. The weights are in whole steps of the grid divided by a common factor, so a lane of
     // `bars` bars has T * bars / (its total weight) grid steps in each weight unit. Adds its notes; returns false when it is not a lane a Take writes.

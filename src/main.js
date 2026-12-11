@@ -29,6 +29,7 @@ import { patternToDrums } from './todrums.js';
 import { loopToPattern, resultToTracks } from './onsets.js';
 import { CONVERTERS } from './convert.js';
 import { openRecorder } from './recordui.js';
+import { createTakeDock } from './takedock.js';
 import { mergeGraph } from './recorder.js';
 import { approvePacks, approvedPacks } from './packs.js';
 import { chatPack } from './aidocs.js';
@@ -269,7 +270,8 @@ readOnlyNote.textContent = noteText();
 const codeResizer = h('div', { class: 'code-resizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the code panel', tabindex: 0, title: 'Drag to resize the code panel (double-click to reset)' });
 const codeCol = h('aside', { class: 'codecol' }, codeResizer, codeHead, codeHost, syncEl, learnEl, issuesEl, readOnlyNote);
 const toastEl = h('div', { class: 'toasts', id: 'toasts' });
-app.append(top, h('div', { class: 'main' }, paletteEl, boardEl, codeCol), popHost, toastEl);
+const dockHost = h('div', { class: 'takedock-host', id: 'takedock-host' });
+app.append(top, h('div', { class: 'main' }, paletteEl, boardEl, codeCol), dockHost, popHost, toastEl);
 
 // ---------- phone layout ----------
 // On a narrow screen the board fills the screen, the code is a sheet that is closed to begin with (and not remembered), and a lesson's text moves over the board.
@@ -791,6 +793,7 @@ const hooks = {
     toast(`Now a Drum Machine: ${r.tracks.length} rows, ${r.steps} steps.${r.alternates ? ' The first cycle of the pattern was used.' : ''}${lost.length ? ` The Sample's ${lost.join(', ')} setting${lost.length > 1 ? 's' : ''} had no place on a Drum Machine.` : ''}`, [undoAction], 9000);
   },
   recordTake(id) { openRecord(id); },
+  openTakeEditor(id) { takeDock.open(id); },
   // the notes of a Take after a click or drag on its roll (one undo step for a whole drag)
   editTake(id, events) {
     store.update((g) => {
@@ -893,7 +896,21 @@ const hooks = {
 };
 let roomApi = null;   // set when the rehearsal rooms are on (?rooms): while in a room, undo and redo are per person (src/roomsync.js)
 const board = createBoard(boardEl, store, hooks);
-if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine };   // developer-only, for tests
+// the Take editor at the bottom of the screen (src/takedock.js): the notes go through the same store as everything else, so undo and rooms see them
+const takeDock = createTakeDock({
+  host: dockHost, store, h,
+  edit(id, events, key) {
+    store.update((g) => { const n = nodeById(g, id); if (!n || n.type !== 'take') return; n.params.events = cleanParams('take', { ...n.params, events }).events; }, { coalesce: key ? key + ':' + id : null, label: 'edit a take' });
+  },
+  setParams(id, patch) {
+    store.update((g) => { const n = nodeById(g, id); if (!n || n.type !== 'take') return; Object.assign(n.params, cleanParams('take', { ...n.params, ...patch })); }, { label: 'change a take' });
+  },
+  rerecord: (id) => openRecord(id), restore: (id, i) => hooks.restoreTake(id, i),
+  undo: () => doUndo(), redo: () => doRedo(),
+  afterResize: () => { requestAnimationFrame(() => board?.drawCables?.()); },
+});
+board.onTakeHead((id, beat) => (id === null ? takeDock.clearHead() : takeDock.setHead(id, beat)));
+if (import.meta.env.DEV) window.__app = { store, hooks, LESSONS, setPref, panel, engine, takeDock };   // developer-only, for tests
 { const room = createRoomUI({ board, store, showModal, closeModal, notify: (t) => toast(t, [], 5000), onUndoChange: () => refreshUndo(), onLeft: () => { const own = storage.personal(); if (own) toast('You left the room. The board you had before you joined is saved.', [{ label: 'Get my board back', fn: () => { store.replace(own, 'my own board'); storage.clearPersonal(); board.fit?.(); } }], 20000); } }); roomButtonSlot.replaceWith(room.button); roomApi = room; if (import.meta.env.DEV) window.__room = room; }   // rooms are open to everyone (D91); ?rooms=local is the one-browser rehearsal
 const palette = buildPalette(paletteEl, hooks, () => store.graph);
 const views = createViews({ board, store, engine, getEvaluated: () => evaluated });

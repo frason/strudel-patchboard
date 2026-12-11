@@ -3533,4 +3533,71 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   }
 }
 
+// ---------- A Take in a Key ----------
+{
+  const { detectKey, mapNote, inKey, referenceKey } = await import('../src/takekey.js');
+  const { emptyGraph: eg, makeNode: mn } = await import('../src/graph.js');
+  const { cleanParams } = await import('../src/validate.js');
+  const cMinor = [60, 62, 63, 65, 67, 68, 70, 72].map((n, i) => ({ t: i * 0.5, d: 0.5, n, v: 0.8 }));
+  const dk = detectKey(cMinor);
+  check('Take in a Key: the key a take was played in is read from its notes (C minor: all eight notes fit inside it)', dk && dk.fit === 1 && ((dk.root === 'C' && dk.scale === 'minor') || (dk.root === 'D#' && dk.scale === 'major')));
+  const ref = { root: 'C', scale: 'minor' };
+  check('Take in a Key: the same key leaves every note where it was', inKey(cMinor, ref, { root: 'C', scale: 'minor' }).same && JSON.stringify(inKey(cMinor, ref, { root: 'C', scale: 'minor' }).events) === JSON.stringify(cMinor));
+  const toF = inKey(cMinor, ref, { root: 'F', scale: 'minor' }).events.map((e) => e.n);
+  check('Take in a Key: C minor moved to F minor goes up a fourth, note for note (the nearest way)', toF.join() === cMinor.map((e) => e.n + 5).join());
+  const toDor = inKey(cMinor, ref, { root: 'C', scale: 'dorian' }).events.map((e) => e.n);
+  check('Take in a Key: C minor moved to C dorian changes only the sixth step', toDor.join() === [60, 62, 63, 65, 67, 69, 70, 72].join());
+  check('Take in a Key: a note outside the scale keeps its distance from the step below (c# above c stays one half step above the new first step)', mapNote(61, ref, { root: 'D', scale: 'minor' }) === 63 && mapNote(61, ref, { root: 'C', scale: 'minor' }) === 61);
+  check('Take in a Key: moving a take to another key and back gives the same notes', (() => { const odd = [...cMinor, { t: 5, d: 1, n: 61, v: 0.5 }, { t: 6, d: 1, n: 66, v: 0.5 }]; const there = inKey(odd, ref, { root: 'A', scale: 'minor' }).events; return JSON.stringify(inKey(there, { root: 'A', scale: 'minor' }, ref).events.map((e) => e.n)) === JSON.stringify(odd.map((e) => e.n)); })());
+  check('Take in a Key: a scale with fewer notes maps the steps across and never leaves 0 to 127', inKey(cMinor, ref, { root: 'C', scale: 'minor pentatonic' }).events.every((e) => e.n >= 0 && e.n <= 127) && inKey([{ t: 0, d: 1, n: 127, v: 1 }, { t: 1, d: 1, n: 0, v: 1 }], ref, { root: 'B', scale: 'blues' }).events.every((e) => e.n >= 0 && e.n <= 127));
+  check('Take in a Key: auto detects the key from the notes when it is not set', referenceKey(cMinor, { root: 'auto', scale: 'auto' }).auto === true && referenceKey(cMinor, ref).auto === false);
+  // on the board: a Take with a Key plugged in writes the moved notes, unplugged writes the played notes again
+  const tk = mn('take', 0, 0, { name: 'T', bpm: 120, beats: 4, grid: 4, events: cMinor, refroot: 'C', refscale: 'minor' }), ky = mn('key', 0, 0, { root: 'F', scale: 'minor' }), sy = mn('synth', 0, 0), o = mn('output', 0, 0);
+  const g = eg(); g.nodes.push(tk, ky, sy, o);
+  g.wires.push({ id: 'a', from: { node: tk.id, port: 'out' }, to: { node: sy.id, port: 'in' } }, { id: 'b', from: { node: sy.id, port: 'out' }, to: { node: o.id, port: 'in' } });
+  const plain = compile(g);
+  g.wires.push({ id: 'k', from: { node: ky.id, port: 'out' }, to: { node: tk.id, port: 'key' } });
+  const keyed = compile(g);
+  const notesOf = async (code) => (await evaluate(code, false)).queryArc(0, 2).filter((h) => h.hasOnset()).map((h) => h.value.note).sort();
+  const pn = await notesOf(plain.code), kn = await notesOf(keyed.code);
+  console.log('   keyed:', kn.join(' '), '| plain:', pn.join(' '));
+  check('Take in a Key: plugging a Key into a Take moves the notes that play (c d# f g ... of C minor become f g# a# c ... of F minor)', pn.length === 16 && kn.length === 16 && [...new Set(kn)].join() === 'a#4,c#5,c5,d#5,f4,f5,g#4,g4' && [...new Set(pn)].join() === 'a#4,c4,c5,d#4,d4,f4,g#4,g4');
+  g.wires = g.wires.filter((w) => w.id !== 'k');
+  check('Take in a Key: unplugging the Key writes exactly the notes that were played, and the Take\'s own notes never changed', compile(g).code === plain.code && JSON.stringify(tk.params.events) === JSON.stringify(cMinor));
+  check('Take in a Key: the new snap choices and the played-in key survive a save and load', (() => { const c = cleanParams('take', { ...tk.params, grid: 3, refroot: 'D', refscale: 'dorian' }); return c.grid === 3 && c.refroot === 'D' && c.refscale === 'dorian'; })());
+  const odd = cleanParams('take', { ...tk.params, grid: 5, refroot: 'H', refscale: 'nonsense' });
+  check('Take in a Key: a snap or key that is not on the list falls back to the default', odd.grid === 4 && odd.refroot === 'auto' && odd.refscale === 'auto');
+  const { takeToCode } = await import('../src/takecode.js');
+  for (const grid of [1, 2, 3, 4, 6, 8, 12]) {
+    const r = takeToCode({ bpm: 120, beatsPerBar: 4, events: Array.from({ length: 8 }, (_, i) => ({ t: i * (1 / grid) * 3, d: 1 / grid, n: 60 + i, v: 0.7 })) }, { grid, sound: 'sine' });
+    const got = (await evaluate(r.code, false)).queryArc(0, 8).filter((h) => h.hasOnset()).length;
+    check(`Take snap: ${grid} steps to a beat writes code that plays every note (8 of 8)`, got >= 8 && r.notes === 8);
+  }
+}
+
+// ---------- Take editor: the note operations ----------
+{
+  const E = await import('../src/takeedit.js');
+  const base = [{ t: 0.09, d: 0.4, n: 60, v: 0.5 }, { t: 0.62, d: 0.3, n: 64, v: 0.6 }, { t: 1.97, d: 1, n: 67, v: 0.9 }, { t: 3, d: 0.5, n: 72, v: 0.4 }];
+  const frozen = JSON.stringify(base), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const q = E.quantize(base, new Set(), { grid: 2, strength: 1, start: true, length: true });
+  check('Take editor: Quantize at full strength puts every start and length on the grid (8ths)', q.map((e) => e.t).join() === '0,0.5,2,3' && q.every((e) => (e.d * 2) % 1 === 0 && e.d >= 0.5));
+  const half = E.quantize(base, new Set(), { grid: 2, strength: 0.5, start: true, length: false });
+  check('Take editor: Quantize at half strength moves a note half way to the grid and leaves lengths alone', Math.abs(half[0].t - 0.045) < 1e-9 && half[0].d === 0.4);
+  check('Take editor: Quantize with strength 0 changes nothing, and only the selected notes move', same(E.quantize(base, new Set(), { grid: 2, strength: 0 }), base) && E.quantize(base, new Set([1]), { grid: 2 })[0].t === 0.09 && E.quantize(base, new Set([1]), { grid: 2 })[1].t === 0.5);
+  check('Take editor: no operation changes the list it was given', same(base, JSON.parse(frozen)) && (E.legato(base, new Set()), E.transpose(base, new Set(), 3), E.stretch(base, new Set(), 2), E.reverse(base, new Set()), E.duplicate(base, new Set()), E.remove(base, new Set([0])), same(base, JSON.parse(frozen))));
+  check('Take editor: Legato lengthens each note to the start of the next, and the last note stays', E.legato(base, new Set()).map((e) => e.d).join() === '0.53,1.35,1.03,0.5');
+  check('Take editor: Transpose moves the selected notes, and moves nothing at all when one would leave 0 to 127', E.transpose(base, new Set([0]), 12)[0].n === 72 && E.transpose(base, new Set([1]), 12)[0].n === 60 && same(E.transpose([{ t: 0, d: 1, n: 126, v: 1 }, { t: 1, d: 1, n: 60, v: 1 }], new Set(), 5).map((e) => e.n), [126, 60]));
+  check('Take editor: Stretch by 2 doubles the starts and lengths around the first note; reverse mirrors them inside their span', E.stretch(base, new Set(), 2)[3].t === 0.09 + (3 - 0.09) * 2 && E.reverse(base, new Set()).map((e) => e.t).join() === base.map((e) => Math.round((0.09 + 3.5 - (e.t + e.d)) * 1000) / 1000).join());
+  const dup = E.duplicate(base, new Set([0, 1]), { grid: 4 });
+  check('Take editor: Duplicate puts a copy right after the selected notes and selects the copy', dup.events.length === 6 && dup.sel.size === 2 && dup.events[4].t >= 0.62 + 0.3 - 1e-9 && dup.events[4].n === 60 && dup.events[5].n === 64);
+  const pst = E.paste(base, [{ t: 5, d: 1, n: 60, v: 1 }, { t: 6, d: 1, n: 62, v: 1 }], 10);
+  check('Take editor: Paste puts the earliest copied note at the beat, keeps the gaps, and selects the new notes', pst.events.length === 6 && pst.events[4].t === 10 && pst.events[5].t === 11 && [...pst.sel].join() === '4,5');
+  check('Take editor: Delete removes the selected notes only; an empty selection deletes nothing', E.remove(base, new Set([1, 2])).events.length === 2 && E.remove(base, new Set()).events.length === 4);
+  check('Take editor: a box picks the notes it touches, and a click picks the note under the point (the last drawn wins)', [...E.inBox(base, 0, 1, 59, 65)].join() === '0,1' && E.noteAt(base, 2, 67) === 2 && E.noteAt(base, 2, 66) === -1 && E.noteAt([{ t: 0, d: 2, n: 60 }, { t: 1, d: 1, n: 60 }], 1.5, 60) === 1);
+  check('Take editor: nudge never moves a note before the start of the take', E.nudge(base, new Set([0]), -5, 0)[0].t === 0 && E.nudge(base, new Set(), 0.5, 2)[3].n === 74);
+  check('Take editor: loudness stays between 0 and 1', E.setVelocity(base, new Set([0]), 2)[0].v === 1 && E.scaleVelocity(base, new Set(), 2).every((e) => e.v <= 1) && E.scaleVelocity(base, new Set(), 0.5)[2].v === 0.45);
+  check('Take editor: the length of a take is counted in whole bars, with its saved length', E.takeBars(base, 4, 0) === 1 && E.takeBars(base, 4, 9) === 3 && E.takeBars([], 4, 0) === 1);
+}
+
 process.exit(failures ? 1 : 0);

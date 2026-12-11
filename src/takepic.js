@@ -27,10 +27,13 @@ export function buildTakePic(node, ctl, { store, hooks, h }) {
   const rec = h('button', { type: 'button', class: 'btn sm', title: 'Play this take again. The one you replace is kept under Earlier takes.' }, '● Re-record');
   rec.addEventListener('pointerdown', (e) => e.stopPropagation());
   rec.addEventListener('click', () => hooks.recordTake(node.id));
+  const edit = h('button', { type: 'button', class: 'btn sm', title: 'Open the full-width editor at the bottom of the screen: timeline, quantize, velocity, key and more' }, 'Edit ⤢');
+  edit.addEventListener('pointerdown', (e) => e.stopPropagation());
+  edit.addEventListener('click', () => hooks.openTakeEditor(node.id));
   const older = h('select', { class: 'sel takeolder', 'aria-label': 'Earlier takes' });
   older.addEventListener('pointerdown', (e) => e.stopPropagation()); older.addEventListener('keydown', (e) => e.stopPropagation());
   older.addEventListener('change', () => { const i = Number(older.value); older.value = ''; if (Number.isInteger(i)) hooks.restoreTake(node.id, i); });
-  const row = h('div', { class: 'takerow' }, rec, older);
+  const row = h('div', { class: 'takerow' }, rec, edit, older);
   let lay = null, locked = null;
   const draw = (p) => {
     const P = p || paramsOf(), ev = Array.isArray(P.events) ? P.events : [];

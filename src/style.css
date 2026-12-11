@@ -1331,3 +1331,74 @@ html, body { overscroll-behavior: none; }
 /* watching: what cannot be done is greyed out */
 .palette.locked { opacity: .45; pointer-events: none; }
 .topbar .btn:disabled { opacity: .35; cursor: not-allowed; }
+
+/* the Take editor: a full-width view at the bottom of the screen */
+.takedock-host { flex: none; }
+.takedock { --tdh: 380px; height: var(--tdh); background: var(--panel); border-top: 2px solid #3a4a58; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.takedock[hidden] { display: none; }
+.td-grip { height: 8px; margin-top: -5px; cursor: ns-resize; flex: none; position: relative; z-index: 2; }
+.td-grip::after { content: ''; position: absolute; left: 50%; top: 3px; width: 56px; margin-left: -28px; height: 3px; border-radius: 2px; background: #4a5a6a; }
+.td-grip:hover::after, .td-grip:focus-visible::after { background: var(--accent); }
+.td-bar { flex: none; padding: 4px 10px 2px; display: flex; flex-direction: column; gap: 4px; }
+.td-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.td-row label { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 4px; }
+.td-title { font-size: 12.5px; white-space: nowrap; }
+.td-grp { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border: 1px solid #27313b; border-radius: 8px; background: #151b21; }
+.td-gt { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #6f7c8a; margin-right: 2px; }
+.td-grp .btn.sm.on { background: #2c6b3c; border-color: #3f8a52; }
+.td-name { width: 120px; }
+.td-num { background: #11161b; color: var(--text); border: 1px solid #364250; border-radius: 6px; padding: 2px 5px; font: 12px var(--mono); }
+.td-sel { max-width: 150px; }
+.td-range { width: 96px; accent-color: var(--accent); }
+.td-val { font: 11px var(--mono); color: var(--dim); min-width: 34px; }
+.td-chk { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 3px; }
+.td-keyinfo { font-size: 11.5px; color: #e879c9; }
+.td-status { font: 11.5px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+.td-close { font-size: 13px; }
+.td-rec { color: #ff9b8f; }
+.td-stage { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(120px, 1fr) 60px auto; margin: 0 10px 8px; border: 1px solid #27313b; border-radius: 6px; overflow: hidden; background: #0b0f13; }
+.td-roll { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+.td-roll:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.td-vel { width: 100%; height: 60px; display: block; border-top: 1px solid #27313b; touch-action: none; cursor: ns-resize; }
+.td-hscroll { width: 100%; margin: 0; height: 12px; accent-color: #4a5a6a; background: #11161b; }
+#app.takedock-open .main { min-height: 140px; }
+@media (max-width: 900px) { .takedock { --tdh: 320px; } .td-status { max-width: 160px; } }
+
+.takedock .td-bar .sel, .takedock .td-bar .txt, .takedock .td-bar .td-num { flex: none; }
+.td-main { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding-bottom: 2px; scrollbar-width: thin; }
+.td-main > * { flex: none; }
+.td-main > .sp { flex: 1 1 0; min-width: 4px; }
+.td-main .td-status { flex: 0 1 auto; min-width: 0; max-width: 200px; }
+.td-name { width: 118px; font: 600 12.5px var(--ui); }
+.td-pair { display: inline-flex; gap: 4px; }
+.td-grp { padding: 2px 6px; }
+.td-main .td-grp { gap: 4px; }
+.td-go { background: #2c6b3c; border-color: #3f8a52; }
+.td-more { padding: 6px 0 2px; border-top: 1px solid #27313b; margin-top: 2px; }
+.td-more[hidden] { display: none; }
+.td-zoom { display: inline-flex; align-items: center; gap: 3px; font-size: 14px; color: var(--dim); }
+.td-zoom .td-range { width: 78px; }
+.td-morebtn { min-width: 62px; }
+.td-main .td-gt { display: none; }
+.td-main .td-status { max-width: 150px; }
+
+.td-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px 18px; padding: 8px 2px 4px; border-top: 1px solid #27313b; margin-top: 4px; }
+.td-more[hidden] { display: none; }
+.td-cell { min-width: 0; }
+.td-cap { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #6f7c8a; margin-bottom: 3px; }
+.td-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.td-ctl label, .td-chk { white-space: nowrap; }
+.td-keyinfo { flex-basis: 100%; }
+
+/* More opens over the roll instead of pushing it down, so the roll never shrinks */
+.td-bar { position: relative; z-index: 3; }
+.td-more { position: absolute; left: 10px; right: 10px; top: calc(100% - 2px); margin: 0; padding: 10px 12px 8px; background: #1b2128; border: 1px solid #3a4a58; border-radius: 0 0 10px 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, .5); }
+
+/* narrow screens: the main row wraps onto a second line instead of running off to the right */
+.td-main { flex-wrap: wrap; overflow: visible; row-gap: 5px; }
+@media (max-width: 1250px) { .td-main .td-status { display: none; } .td-main .sp { flex: 1 1 8px; } }
+@media (max-width: 760px) { .td-name { width: 96px; } .td-zoom .td-range { width: 56px; } .takedock { --tdh: 360px; } }
+
+/* the drag handle on the top edge of the Take editor: easier to see and to grab */
+.td-grip { height: 14px; margin-top: -8px; }
+.td-grip::after { top: 5px; width: 72px; margin-left: -36px; height: 4px; background: #6b7c8c; }

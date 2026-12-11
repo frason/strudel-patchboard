@@ -6,6 +6,7 @@ import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
 import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
 import { takeToPattern } from './takecode.js';
+import { inKey } from './takekey.js';
 import { nodeById, wiresInto, wiresFrom, singleNoteSource, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
 const FM_WAVES = new Set(['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'pulse', 'sin', 'saw', 'sqr', 'tri', 'z_sine', 'z_sawtooth', 'z_square', 'z_triangle']);   // oscillators FM can modulate
 
@@ -820,8 +821,9 @@ function compileBoard(g, reserved) {
       case 'take': {   // a recording, written as a pattern (see takecode.js)
         const ev = Array.isArray(p.events) ? p.events : [];
         if (!ev.length) return silent(n, 'recording');
-        const r = takeToPattern({ bpm: p.bpm, beatsPerBar: p.beats, events: ev, length: Number(p.len) > 0 ? Number(p.len) : undefined }, { grid: Number(p.grid) || 4 });
-        const say = `Your recording "${p.name || 'Take'}": ${r.notes} note${r.notes === 1 ? '' : 's'} over ${r.bars} bar${r.bars === 1 ? '' : 's'}, snapped to the grid and written as a pattern.`;
+        const key = effectiveKey(g, n), moved = key ? inKey(ev, { root: p.refroot, scale: p.refscale }, key) : null;   // a plugged-in Key moves the notes into that key; the Take's own notes stay as they were played
+        const r = takeToPattern({ bpm: p.bpm, beatsPerBar: p.beats, events: moved ? moved.events : ev, length: Number(p.len) > 0 ? Number(p.len) : undefined }, { grid: Number(p.grid) || 4 });
+        const say = `Your recording "${p.name || 'Take'}": ${r.notes} note${r.notes === 1 ? '' : 's'} over ${r.bars} bar${r.bars === 1 ? '' : 's'}, snapped to the grid and written as a pattern.` + (moved && !moved.same ? ` The Key moved it from ${moved.from.root} ${moved.from.scale} to ${moved.to.root} ${moved.to.scale}; unplug the Key to get the notes as you played them.` : '');
         // the quoted notes are mini-notation: written as their own pieces, so the code panel lights up each note as it plays (like a Note Pattern)
         const tag = S(`/* Take "${String(p.name || 'Take').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40)}" snap ${Number(p.grid) || 4} bpm ${Number(p.bpm) || 120} beats ${Number(p.beats) || 4} bars ${r.bars} */ `, { ...m, role: 'comment', note: 'A comment that says this pattern is a recording from a Take module, so pasting the code back brings the Take back.' });
         return [tag, ...r.pattern.split(/("(?:[^"\\]|\\.)*")/).filter((x) => x !== '').map((part) => S(part, part.startsWith('"') ? { ...m, role: 'mini', note: say } : { ...m, role: 'fn', note: say }))];

@@ -199,6 +199,10 @@ export function effectiveKey(g, n) {
     const w0 = wiresInto(g, n.id, 'key')[0], k0 = w0 && nodeById(g, w0.from.node);
     return k0 && k0.type === 'key' ? { root: k0.params.root, scale: k0.params.scale, node: k0.id, wired: true } : { root: n.params.root, scale: n.params.scale, node: n.id, wired: false };
   }
+  if (n.type === 'take') {   // a Take has no key of its own: it follows a plugged-in Key, or stays as it was recorded
+    const wt = wiresInto(g, n.id, 'key')[0], kt = wt && nodeById(g, wt.from.node);
+    return kt && kt.type === 'key' ? { root: kt.params.root, scale: kt.params.scale, node: kt.id, wired: true } : null;
+  }
   if (n.type !== 'melody' && n.type !== 'chords') return null;
   const w = wiresInto(g, n.id, 'key')[0];
   const k = w && nodeById(g, w.from.node);

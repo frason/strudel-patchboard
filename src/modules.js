@@ -24,6 +24,7 @@ export const SCALES = {
   lydian: [0, 2, 4, 6, 7, 9, 11], mixolydian: [0, 2, 4, 5, 7, 9, 10], 'harmonic minor': [0, 2, 3, 5, 7, 8, 11],
   'major pentatonic': [0, 2, 4, 7, 9], 'minor pentatonic': [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10],
 };
+export const TAKE_GRIDS = [[1, 'quarter notes'], [2, '8ths'], [3, '8th triplets'], [4, '16ths'], [6, '16th triplets'], [8, '32nds'], [12, '16ths and triplets']];
 export const ROOTS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const WAVES = ['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'piano'];
 // ---- FM operator waves ----
@@ -115,10 +116,13 @@ export const MODULES = {
   },
   take: {
     title: 'Take', cat: 'sequencer', out: 'notes', data: { take: true },
-    blurb: 'A recording of you playing a keyboard. It keeps your notes exactly (when each started, how long it lasted, how hard you pressed), and writes them as a pattern snapped to the grid you choose. Press Re-record to play it again; the take you replace is kept under Earlier takes, so you can go back to it. Plug it into an Instrument.',
+    blurb: 'A recording of you playing a keyboard. Plug a Key into it and the whole recording moves into that key; unplug it and your original notes are back. It keeps your notes exactly (when each started, how long it lasted, how hard you pressed), and writes them as a pattern snapped to the grid you choose. Press Re-record to play it again; the take you replace is kept under Earlier takes, so you can go back to it. Plug it into an Instrument.',
+    inputs: [{ id: 'key', type: 'key', label: 'key', required: false }],
     params: [
       { key: 'name', label: 'name', kind: 'text', def: 'Take' },
-      { key: 'grid', label: 'snap to', kind: 'select', def: 4, options: [[4, '16ths'], [2, '8ths'], [12, '16ths and triplets']], num: true, tip: 'how finely your timing is snapped: 8ths are tidier, 16ths keep more of how you played' },
+      { key: 'grid', label: 'snap to', kind: 'select', def: 4, options: TAKE_GRIDS, num: true, tip: 'how finely your timing is snapped: 8ths are tidier, 16ths keep more of how you played' },
+      { key: 'refroot', label: 'played in', kind: 'select', def: 'auto', options: ['auto', ...ROOTS], fold: true, tip: 'the key you played in. It only matters when a Key is plugged in: every note moves from this key to that one. Auto reads it from your notes.' },
+      { key: 'refscale', label: 'scale', kind: 'select', def: 'auto', options: ['auto', ...Object.keys(SCALES)], fold: true, tip: 'the scale you played in (auto reads it from your notes)' },
     ],
   },
   hitpattern: {
