@@ -433,3 +433,6 @@ export const LESSONS = [
 ];
 
 export const lessonGraph = (id) => LESSONS.find((l) => l.id === id)?.graph();
+// a link to one lesson: https://site/#lesson=<id>. The id is the lesson's own id (not its number or title), so renaming or renumbering a lesson does not break a link that was shared
+export const lessonHash = (l) => '#lesson=' + l.id;
+export const lessonFromHash = (hash) => { const m = /^#lesson=([a-z0-9-]{1,40})$/.exec(String(hash || '')); return m ? LESSONS.find((l) => l.id === m[1]) || null : null; };

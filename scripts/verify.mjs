@@ -1,6 +1,6 @@
 // Evaluates the code every starter patch compiles to, in real Strudel (core + mini + tonal + transpiler), and
 // prints the events of the first cycles so they can be compared with the patch's intent.
-import { LESSONS } from '../src/starters.js';
+import { LESSONS, lessonFromHash, lessonHash } from '../src/starters.js';
 import { compile } from '../src/compile.js';
 import { evalScope, repl, ref } from '@strudel/core';
 import { makeSliderWithID } from '../src/slider.js';
@@ -254,6 +254,13 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   check('acid helper is defined once, before use', (r.code.match(/register\('acidenv'/g) || []).length === 1 && r.code.indexOf('register(') < r.code.indexOf('acidenv(slider'));
 }
 
+{
+  // links to lessons: every lesson has its own id, and a hash made from it opens that lesson and no other
+  const ids = LESSONS.map((l) => l.id);
+  check('lesson links: every lesson id is unique and plain (a-z, 0-9, hyphen), so it can sit in an address', new Set(ids).size === ids.length && ids.every((i) => /^[a-z0-9-]{1,40}$/.test(i)));
+  check('lesson links: the hash made for each lesson opens that same lesson', LESSONS.every((l) => lessonFromHash(lessonHash(l)) === l));
+  check('lesson links: anything else is no lesson (unknown id, empty, capitals, extra parts, a share link, a room link)', ['#lesson=nope', '#lesson=', '#lesson=Trance', '#lesson=trance&x=1', '#lesson=trance/../x', '#share=abc', '#room=' + 'a'.repeat(32) + '&k=' + 'b'.repeat(32), '', undefined, null].every((h) => lessonFromHash(h) === null));
+}
 {
   const g = LESSONS.find((l) => l.id === 'trance').graph();
   const r = compile(g);

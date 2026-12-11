@@ -24,7 +24,7 @@ import { applyCodeEdit } from './reconcile.js';
 import { tapBpm } from './tap.js';
 import { queryPatch, layoutSnapshot, drawSnapshot } from './snapshot.js';
 import { patchText, checkSync } from './textsync.js';
-import { LESSONS } from './starters.js';
+import { LESSONS, lessonFromHash, lessonHash } from './starters.js';
 import { patternToDrums } from './todrums.js';
 import { loopToPattern, resultToTracks } from './onsets.js';
 import { CONVERTERS } from './convert.js';
@@ -1221,7 +1221,11 @@ function setBanner(lesson) {
   if (!lesson) { learnEl.hidden = true; return; }
   learnEl.hidden = false;
   learnEl.replaceChildren(h('b', {}, lesson.title), h('div', {}, h('span', { class: 'learned' }, 'What you just learned: '), lesson.learned),
-    h('div', { class: 'rebuild' }, 'Rebuild it by hand from the module list, or tweak this one.'));
+    h('div', { class: 'rebuild' }, 'Rebuild it by hand from the module list, or tweak this one. ',
+      h('button', { class: 'btn ghost sm', id: 'lesson-link', title: 'Copies a link that opens this lesson for anyone', onclick: async () => {
+        try { await navigator.clipboard.writeText(location.origin + location.pathname + lessonHash(lesson)); toast('Link to this lesson copied.', [], 4000); }
+        catch { toast('Could not copy to the clipboard.', [], 5000); }
+      } }, 'Copy link to this lesson')));
 }
 function loadLesson(l) {
   store.replace(l.graph(), 'lesson ' + l.id);
@@ -1989,7 +1993,7 @@ document.querySelector('.brand')?.addEventListener('click', () => showIntro());
 document.querySelector('.brand')?.setAttribute('title', 'About this site');
 let introSeen = false;
 try { introSeen = localStorage.getItem('pb.introSeen') === '1'; } catch { /* private mode */ }
-if (!introSeen) showIntro();
+if (!introSeen && !location.hash.startsWith('#lesson=')) showIntro();   // a link to a lesson goes straight to it
 
 // ---------- the library: boards that ship inside the app (nothing is fetched); each is checked like a shared link and opens as a copy ----------
 let library = null;
@@ -2043,6 +2047,22 @@ async function openSharedLink() {
   showModal('Open a shared board?', body);
 }
 openSharedLink();
+// ---------- a link to a lesson (#lesson=<id>): open it, asking first when there is a board of the person's own on the screen ----------
+function openLessonLink(atStart) {
+  if (!location.hash.startsWith('#lesson=')) return;
+  const l = lessonFromHash(location.hash);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+  if (!l) return toast('That lesson link does not match a lesson here. Open Learn to see the lessons.', [], 8000);
+  if (atStart && firstLesson) return loadLesson(l);   // nothing of the person's own is open yet
+  if (!store.graph.nodes.length) return loadLesson(l);
+  showModal('Open this lesson?', h('div', {},
+    h('p', { class: 'imp-hint' }, `${l.title}. Opening it replaces what is on the board now (you can undo).`),
+    h('div', { class: 'modal-btns' },
+      h('button', { class: 'btn', id: 'lesson-open', onclick: () => { closeModal(); loadLesson(l); } }, 'Open it'),
+      h('button', { class: 'btn ghost', id: 'lesson-cancel', onclick: closeModal }, 'Not now'))));
+}
+openLessonLink(true);
+window.addEventListener('hashchange', () => openLessonLink(false));   // a link pasted into a tab that is already open
 window.addEventListener('resize', () => board.drawCables());
 // the lesson text sits in the code column: under the code on a wide screen, at the top of the code sheet on a phone (so it is gone when the sheet is closed)
 function placeLearn() {
