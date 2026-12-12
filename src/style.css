@@ -1404,3 +1404,10 @@ html, body { overscroll-behavior: none; }
 .td-grip::after { top: 5px; width: 72px; margin-left: -36px; height: 4px; background: #6b7c8c; }
 .td-len { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; }
 .td-barslabel { font: 600 12px var(--mono); min-width: 54px; text-align: center; }
+
+/* auditioning: solo on a module, and the Song / Loop switch in the play bar */
+.n-solo { font: 700 10px var(--mono); min-width: 18px; }
+.n-solo.on { background: #8a6d1f; border-color: #c9a22f; color: #fff; }
+.node.soloed { box-shadow: 0 0 0 2px #c9a22f; }
+.song-btn.on, .solo-clear { background: #8a6d1f; border-color: #c9a22f; color: #fff; }
+.song-btn[hidden], .solo-clear[hidden] { display: none; }

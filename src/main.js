@@ -30,6 +30,7 @@ import { loopToPattern, resultToTracks } from './onsets.js';
 import { CONVERTERS } from './convert.js';
 import { openRecorder } from './recordui.js';
 import { createTakeDock } from './takedock.js';
+import { auditionGraph, arranges, sectionOf } from './audition.js';
 import { mergeGraph } from './recorder.js';
 import { approvePacks, approvedPacks } from './packs.js';
 import { chatPack } from './aidocs.js';
@@ -239,9 +240,11 @@ iconify(newBtn, 'newfile', 'New empty patch'); iconify(undoBtn, 'undo', 'Undo (C
 iconify(learnBtn, 'book', 'Learning path'); iconify(savesBtn, 'folder', 'Saves and history'); iconify(exportBtn, 'download', 'Export'); iconify(importBtn, 'upload', 'Import a patch'); iconify(aiBtn, 'sparkle', 'AI helper');
 iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', 'Show or hide the Strudel code (Ctrl/⌘ \\)'); iconify(settingsBtn, 'sliders', 'Display settings');
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
+const songBtn = h('button', { class: 'btn sm song-btn', id: 'song-loop', type: 'button', hidden: true, 'aria-pressed': 'false' }, 'Song');
+const soloClear = h('button', { class: 'btn sm solo-clear', id: 'solo-clear', type: 'button', hidden: true, title: 'Hear everything again' }, 'Solo ✕');
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Patchboard')),
-  h('div', { class: 'transport' }, playBtn, recBtn, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
+  h('div', { class: 'transport' }, playBtn, recBtn, songBtn, soloClear, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
   h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
@@ -890,6 +893,9 @@ const hooks = {
   toggleMute(id) {
     store.update((g) => { const n = nodeById(g, id); n.muted = !n.muted; if (!n.muted) delete n.muted; }, { label: 'mute' });
   },
+  // listening without changing the board (src/audition.js): solo some sound makers, or loop one section of an Arrange. Not saved, not sent to a room.
+  isSolo: (id) => audition.solo.has(id),
+  toggleSolo(id) { if (audition.solo.has(id)) audition.solo.delete(id); else audition.solo.add(id); auditionChanged(); },
   collapse(id) {
     store.update((g) => { const n = nodeById(g, id); n.collapsed = !n.collapsed; });
   },
@@ -970,6 +976,35 @@ function codeTyped(text, { full = false } = {}) {
   setSync(checkSync(store.graph, text, { sounds }));
   saveText();
 }
+const audition = { solo: new Set(), loop: false, section: 1 };
+let evaluatedRun = '';   // the code the player last ran (what is heard, which an audition can change)
+function loopSpec() {
+  if (!audition.loop) return null;
+  const a = arranges(store.graph)[0]; if (!a) return null;
+  return { arrange: a.id, section: Math.min(Math.max(1, audition.section), a.params.n || 1) };
+}
+// what the player runs: the board, or the board with the audition applied
+function heard() {
+  const g = auditionGraph(store.graph, { solo: audition.solo, loop: loopSpec() });
+  const r = g === store.graph ? current : compile(g);
+  return r.run ?? r.code;
+}
+function auditionChanged(refresh = true) {
+  audition.solo = new Set([...audition.solo].filter((id) => nodeById(store.graph, id)));
+  const a = arranges(store.graph)[0], looping = !!loopSpec();
+  songBtn.hidden = !a; songBtn.textContent = looping ? `Loop · section ${loopSpec().section}` : 'Song'; songBtn.classList.toggle('on', looping); songBtn.setAttribute('aria-pressed', String(looping));
+  songBtn.title = looping ? 'Playing one section over and over. Click to play the whole song again.' : 'Playing the whole song. Click to loop one section (the one the selected module is in, or the first).';
+  soloClear.hidden = !audition.solo.size; soloClear.textContent = `Solo (${audition.solo.size}) ✕`;
+  if (refresh) board.sync?.();
+  if (engine.playing && heard() !== evaluatedRun) { clearTimeout(evalTimer); evalTimer = setTimeout(runEval, 60); }
+}
+songBtn.addEventListener('click', () => {
+  const a = arranges(store.graph)[0]; if (!a) return;
+  if (audition.loop) audition.loop = false;
+  else { audition.loop = true; const sel = board.selected, k = sel ? sectionOf(store.graph, a.id, sel) : null; audition.section = k || audition.section || 1; }
+  auditionChanged();
+});
+soloClear.addEventListener('click', () => { audition.solo.clear(); auditionChanged(); });
 function afterChange(meta = {}) {
   const prev = current.code;
   current = compile(store.graph);
@@ -991,10 +1026,11 @@ function afterChange(meta = {}) {
     clearTimeout(evalTimer);
     evalTimer = setTimeout(runEval, 140);
   }
+  auditionChanged(false);
 }
 async function runEval() {
-  evaluated = current;
-  await engine.evaluate(current.run ?? current.code);
+  evaluated = current; evaluatedRun = heard();
+  await engine.evaluate(evaluatedRun);
 }
 function renderIssues() {
   issuesEl.replaceChildren(...current.issues.map((i) => h('div', { class: 'issue', onmouseenter: () => hooks.hover({ node: i.node }), onmouseleave: () => hooks.hover(null) }, '• ' + i.msg)), ...(current.issues.some((i) => isTooDense(i.msg)) && getAI().key ? [lightenButton(current.issues)] : []));
@@ -1129,7 +1165,7 @@ engine.onStatus((s) => {
   setPlayUI(engine.playing);
 });
 async function startPlayback() {
-  evaluated = current; const code = current.run ?? current.code;   // what the app runs (a Source's hashed name), not the portable text shown in the panel
+  evaluated = current; const code = heard(); evaluatedRun = code;   // what the app runs (a Source's hashed name), not the portable text shown in the panel
   try { await engine.start(code, { prepare: () => downloadPiece(code) }); } catch (e) { dl = null; toast('Could not start audio: ' + e.message, [], 8000); }
   setPlayUI(engine.playing);
 }

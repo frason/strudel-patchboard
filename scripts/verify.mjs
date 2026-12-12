@@ -3603,4 +3603,64 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Take editor: the length of a take is counted in whole bars, with its saved length', E.takeBars(base, 4, 0) === 1 && E.takeBars(base, 4, 9) === 3 && E.takeBars([], 4, 0) === 1);
 }
 
+// ---------- Macros M1: a song's own simple helpers are written out (D96) ----------
+{
+  const { expandMacros } = await import('../src/macros.js');
+  const { importStrudel: impM } = await import('../src/importer.js');
+  const evs = async (code, n = 4) => (await evaluate(code, false)).queryArc(0, n).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.valueOf().toFixed(5)} ${h.whole.end.valueOf().toFixed(5)} ` + JSON.stringify(Object.fromEntries(Object.entries(h.value).sort()))).sort();
+  const song = `setcpm(100/4)
+register('withAsdr', (a, d, s, r, pat) => pat.attack(a).decay(d).sustain(s).release(r))
+register('wide', (pat) => pat.room(0.6).delay(0.3))
+let chordSynth = (notes, wave) => n(notes).scale("C:minor").s(wave).lpf(1200)
+let bass = (pitches, g) => note(pitches).s("sawtooth").gain(g * 0.5).lpf(400)
+$: chordSynth("<0 2 4 7> 4", "sawtooth").withAsdr(0.01, 0.2, 0.5, 0.3).wide()
+$: s("bd sd, hh*4").wide()
+$: bass("c2 [c2 g2]", 1.2).slow(2)
+`;
+  const m = expandMacros(song);
+  check('Macros: a song with register() and let helpers has them written out where used, with no definition left', m.changed && !/register\(|=>/.test(m.code) && m.expanded === 5);
+  check('Macros: every line keeps its line number (the definitions become blank lines)', m.code.split('\n').length === song.split('\n').length && m.code.split('\n')[5].startsWith('$: (n("<0 2 4 7> 4")'));
+  const im = impM(song);
+  check('Macros: the song with helpers imports with nothing skipped, and the notes say the helpers were written out', !im.error && im.report.skipped.length === 0 && im.report.notes.some((x) => /helper the song defines/.test(x)));
+  const back = im.error ? '' : compile(im.graph).code;
+  const same = JSON.stringify(await evs(song)) === JSON.stringify(await evs(back));
+  check('Macros: the imported song plays the same events as the song with its own helpers over 4 cycles (real Strudel engine)', same && (await evs(back)).length > 10);
+  const no = (c) => expandMacros(c).why;
+  check('Macros: a default argument, ??, a condition, an object, a lookup and a block body are refused with a reason, and the song stays as written',
+    /default argument/.test(no('register("a", (x = 1, pat) => pat.fast(x))\n$: s("bd").a()').get('a')) && /"\?\?"|\?\?/.test(no('let f = (a) => s(a ?? "bd")\n$: f("x")').get('f')) && /condition/.test(no('let f = (a) => (a ? s("bd") : s("sd"))\n$: f(1)').get('f'))
+    && /object/.test(no('let f = (a) => s("bd").gain({x: a}.x)\n$: f(1)').get('f')) && /lookup/.test(no('let o = [1,2]\nlet f = (a) => s("bd").gain(o[a])\n$: f(1)').get('f')) && /block/.test(no('let f = (a) => { return s(a) }\n$: f("bd")').get('f')) && !expandMacros('let f = (a) => { return s(a) }\n$: f("bd")').changed);
+  check('Macros: a helper that calls itself, one that is not a chain on its pattern, one that uses the pattern twice, and a name defined twice are left alone', /itself/.test(no('register("x", (pat) => pat.x())\n$: s("bd").x()').get('x')) && /chain of calls/.test(no('register("x", (pat) => stack(pat, pat.fast(2)))\n$: s("bd").x()').get('x')) && /more than once/.test(no('register("y", (pat) => pat.fast(2).add(pat))\n$: s("bd").y()').get('y')) && /defined more than once/.test(no('register("z", (pat) => pat.fast(2))\nregister("z", (pat) => pat.fast(3))\n$: s("bd").z()').get('z')));
+  const nest = expandMacros('register("up", (pat) => pat.add(note(12)))\nregister("hi", (pat) => pat.up().lpf(2000))\n$: note("c3 e3").hi()\n');
+  check('Macros: a helper that uses another helper is written out through both', /pat|=>/.test(nest.code) === false && nest.code.includes('.add(note(12)).lpf(2000)'));
+  check('Macros: a call with the wrong number of arguments is not written out, and its definition stays so nothing is lost', (() => { const r = expandMacros('let f = (a, b) => s(a).gain(b)\n$: f("bd")\n$: f("sd", 1)\n'); return r.code.includes('let f') && r.code.includes('f("bd")') && r.code.includes('(s("sd").gain(1))'); })());
+  check('Macros: code that is not valid, or has no helpers, comes back untouched', !expandMacros('$: s("bd"').changed && expandMacros('$: s("bd")').code === '$: s("bd")' && !expandMacros('register(').changed);
+  const growth = 'let f = (a) => stack(' + Array.from({ length: 40 }, () => 's(a)').join(',') + ')\n' + Array.from({ length: 400 }, () => '$: f("bd")').join('\n');
+  check('Macros: a song that would grow past the limits is left as written', !expandMacros(growth).changed);
+}
+
+// ---------- Auditioning: solo a sound maker, loop one section of an Arrange (T1, D97) ----------
+{
+  const { auditionGraph, sectionOf, SOLOABLE } = await import('../src/audition.js');
+  const { emptyGraph: eg, makeNode: mn } = await import('../src/graph.js');
+  const mk = () => { const g = eg(), A = mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2, cells: [{ n: 'c3', len: 1, vel: 1 }, { n: 'e3', len: 1, vel: 1 }] }), B = mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2, cells: [{ n: 'g3', len: 1, vel: 1 }, { n: 'b3', len: 1, vel: 1 }] }), sa = mn('synth', 0, 0), sb = mn('synth', 0, 0), st = mn('stack', 0, 0), o = mn('output', 0, 0);
+    g.nodes.push(A, B, sa, sb, st, o); const w = (a, b, port) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
+    w(A, sa, 'in'); w(B, sb, 'in'); w(sa, st, 'in1'); w(sb, st, 'in2'); w(st, o, 'in'); return { g, A, B, sa, sb, st, o }; };
+  const notes = async (g) => (await evaluate(compile(g).run, false)).queryArc(0, 1).filter((h) => h.hasOnset()).map((h) => h.value.note).sort().join();
+  const { g, A, B, sa, sb } = mk();
+  check('Audition: nothing to audition gives back the same patch (not a copy)', auditionGraph(g, {}) === g && auditionGraph(g, { solo: new Set() }) === g && auditionGraph(g, { solo: new Set(['nope']) }) === g);
+  check('Audition: solo of a sound maker mutes the other voices and keeps the sequencer that feeds it', await notes(auditionGraph(g, { solo: new Set([sa.id]) })) === 'c3,e3' && await notes(auditionGraph(g, { solo: new Set([sb.id]) })) === 'b3,g3' && await notes(g) === 'b3,c3,e3,g3');
+  check('Audition: two solos play together, and soloing a sequencer keeps only it and what it feeds', await notes(auditionGraph(g, { solo: new Set([sa.id, sb.id]) })) === 'b3,c3,e3,g3' && SOLOABLE(A) && !SOLOABLE(g.nodes.find((n) => n.type === 'output')));
+  check('Audition: the patch itself is never changed', (() => { const before = JSON.stringify(g); auditionGraph(g, { solo: new Set([sa.id]) }); return JSON.stringify(g) === before; })());
+  // an Arrange of two sections: loop plays one of them
+  const g2 = eg(), a1 = mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2, cells: [{ n: 'c3', len: 1, vel: 1 }, { n: 'e3', len: 1, vel: 1 }] }), a2 = mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2, cells: [{ n: 'g3', len: 1, vel: 1 }, { n: 'b3', len: 1, vel: 1 }] }), ar = mn('arrange', 0, 0, { n: 2, lens: [1, 1] }), sy = mn('synth', 0, 0), o2 = mn('output', 0, 0);
+  g2.nodes.push(a1, a2, ar, sy, o2); const w2 = (a, b, port) => g2.wires.push({ id: 'w' + g2.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
+  w2(a1, ar, 'in1'); w2(a2, ar, 'in2'); w2(ar, sy, 'in'); w2(sy, o2, 'in');
+  const at = async (g, n) => (await evaluate(compile(g).run, false)).queryArc(n, n + 1).filter((h) => h.hasOnset()).map((h) => h.value.note).sort().join();
+  check('Audition: an Arrange plays section 1 then section 2 (cycle 0, cycle 1)', await at(g2, 0) === 'c3,e3' && await at(g2, 1) === 'b3,g3');
+  const l2 = auditionGraph(g2, { loop: { arrange: ar.id, section: 2 } });
+  check('Audition: looping section 2 plays it on every cycle, and the Arrange is taken out of the played patch only', await at(l2, 0) === 'b3,g3' && await at(l2, 1) === 'b3,g3' && await at(l2, 5) === 'b3,g3' && !l2.nodes.some((n) => n.type === 'arrange') && g2.nodes.some((n) => n.type === 'arrange'));
+  check('Audition: which section a module belongs to is found through its cables', sectionOf(g2, ar.id, a1.id) === 1 && sectionOf(g2, ar.id, a2.id) === 2 && sectionOf(g2, ar.id, o2.id) === null);
+  check('Audition: a loop of a section with nothing plugged in leaves the patch as it is', auditionGraph(g2, { loop: { arrange: ar.id, section: 3 } }).nodes.length === g2.nodes.length);
+}
+
 process.exit(failures ? 1 : 0);

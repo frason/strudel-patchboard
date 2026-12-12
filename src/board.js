@@ -1253,6 +1253,7 @@ export function createBoard(root, store, hooks) {
     el.append(rz);
     const mk = MUTE_KIND[node.type];
     const muteBtn = mk ? h('button', { class: 'n-btn n-mute' + (node.muted ? ' on' : ''), title: node.muted ? (mk === 'bypass' ? 'Bypassed: click to switch it on' : 'Muted: click to unmute') : (mk === 'bypass' ? 'Bypass this effect' : 'Mute this module'), onclick: (e) => { e.stopPropagation(); hooks.toggleMute(node.id); } }, mk === 'bypass' ? powerSvg() : speakerSvg(!!node.muted)) : null;
+    const soloBtn = mk === 'silence' ? h('button', { class: 'n-btn n-solo' + (soundHooks.isSolo?.(node.id) ? ' on' : ''), title: 'Solo: hear only this sound maker and what feeds it (not saved, not sent to a room)', 'aria-label': 'Solo', 'aria-pressed': String(!!soundHooks.isSolo?.(node.id)), onclick: (e) => { e.stopPropagation(); soundHooks.toggleSolo(node.id); } }, 'S') : null;
     const menuBtn = h('button', { class: 'n-btn', title: 'More', onclick: (e) => { e.stopPropagation(); openNodeMenu(menuBtn, node.id); } }, '⋯');
     const makeJack = (p) => {
       const out = p === 'out';
@@ -1271,7 +1272,7 @@ export function createBoard(root, store, hooks) {
     const ins = portsOf(node).filter((p) => p.dir === 'in' && !p.param);
     const mixerOpen = node.type === 'mixer' && !isCol(node);   // an open Mixer has its input jacks in its strips, so it has no rail of its own
     const inHeader = ins.length <= 1 || mixerOpen; // one input and one output sit in the title bar; modules with several inputs keep a rail
-    const headKids = [h('span', { class: 'n-title' }, def.title), muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
+    const headKids = [h('span', { class: 'n-title' }, def.title), soloBtn, muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
     if (inHeader) {
       if (ins[0] && !mixerOpen) { const j = makeJack(ins[0]); j.classList.add('hj-l'); const q = makeQ(ins[0]); q.classList.add('hq'); headKids.unshift(j, q); }
       if (def.out) { const j = makeJack('out'); j.classList.add('hj-r'); headKids.push(j); }
@@ -2222,6 +2223,9 @@ export function createBoard(root, store, hooks) {
     v.el.style.minWidth = node.w ? node.w + 'px' : '';   // the saved width is a minimum: more steps still widen the module
     const mb = v.el.querySelector('.n-mute');
     if (mb) mb.classList.toggle('on', !!node.muted);
+    const sb = v.el.querySelector('.n-solo');
+    if (sb) { const on = !!soundHooks.isSolo?.(node.id); sb.classList.toggle('on', on); sb.setAttribute('aria-pressed', String(on)); }
+    v.el.classList.toggle('soloed', !!soundHooks.isSolo?.(node.id));
     const g = store.graph;
     for (const [key, k] of Object.entries(v.ctl.knobs)) {
       const spec = k.spec;

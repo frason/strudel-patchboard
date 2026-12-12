@@ -3,6 +3,7 @@
 import { validPack } from './packs.js';
 import { parseSampleSpec } from './samplesource.js';
 import { parse } from 'acorn';
+import { expandMacros } from './macros.js';
 import { makeNode, normalize, validateShape, wiresInto, singleNoteSource } from './graph.js';
 import { parseMini, Unsupported } from './mini.js';
 import { fmt, MODULES, SUB_MAX, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES } from './modules.js';
@@ -212,6 +213,8 @@ export function importStrudel(code, { sounds = null } = {}) {
   const report = { done: [], skipped: [], notes: [], packs: [] };
   if (typeof code !== 'string') return { error: 'There is no code to read.' };
   if (code.length > 300_000) return { error: `This code is too large to read (${Math.round(code.length / 1000)} KB; the limit is 300 KB).` };
+  const mac = expandMacros(code);   // helpers the song defines (register(...), let f = (a) => ...) are written out where they are used, before anything is read
+  if (mac.changed) { code = mac.code; report.notes.push(...mac.notes); }
   const lines = code.split('\n');
   const lineText = (n) => (lines[n.loc.start.line - 1] || '').trim().slice(0, 110);
   let ast; const comments = [];
@@ -1214,7 +1217,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         const nm = str(expr.arguments[0]);
         const body = expr.arguments[1] ? code.slice(expr.arguments[1].start, expr.arguments[1].end).replace(/\s+/g, '') : '';
         if (nm === 'acidenv' && body.includes('lpf(100)') && body.includes('lpenv(x*9)')) { acidDefined = true; continue; }
-        skip(st, `a custom function "${nm}" cannot be turned into modules`); continue;
+        skip(st, `a custom function "${nm}" cannot be turned into modules` + (mac.why.has(nm) ? ` (${mac.why.get(nm)})` : '')); continue;
       }
       if (cn === 'hush' || cn === 'setGainCurve' || cn === 'initHydra' || cn === 'setcpm') { if (cn !== 'hush') skip(st, `${cn}() is not something modules can express`); continue; }
       if (cn === 'all') {
@@ -1243,7 +1246,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       for (const d of st.declarations) {
         if (d.id.type === 'Identifier' && d.init && d.init.type === 'CallExpression') vars.set(d.id.name, d.init);
         else if (d.id.type === 'Identifier' && d.init && (num(d.init) !== null || str(d.init) !== null)) CONSTS.set(d.id.name, d.init);   // a plain number or text: where it is used, the value is used
-        else skip(st, 'a variable that is not a pattern');
+        else skip(st, 'a variable that is not a pattern' + (d.id.type === 'Identifier' && mac.why.has(d.id.name) ? ` (the helper cannot be written out: ${mac.why.get(d.id.name)})` : ''));
       }
       continue;
     } else if (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') {
