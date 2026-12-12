@@ -78,4 +78,13 @@ export function remove(events, sel) {
 }
 // where a Take ends, in whole bars, with its saved length counted
 export const takeBars = (events, beatsPerBar, len = 0) => Math.max(1, Math.ceil(Math.max(Number(len) || 0, ...events.map((e) => e.t + e.d), 0) / (beatsPerBar || 4) - 1e-9));
+// Cut the take short at a beat: notes that start at or after it are removed, a note that runs across it is shortened to end there. Returns { events, removed, cut }.
+export function trimTo(events, end) {
+  let removed = 0, cut = 0; const out = [];
+  for (const e of events) {
+    if (e.t >= end - 1e-6) { removed++; continue; }
+    if (e.t + e.d > end + 1e-6) { cut++; out.push({ ...e, d: r3(Math.max(0.05, end - e.t)) }); } else out.push({ ...e });
+  }
+  return { events: out, removed, cut };
+}
 export const snapBeat = (beat, grid) => Math.round(beat * grid) / grid;

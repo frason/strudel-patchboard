@@ -3597,6 +3597,9 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Take editor: a box picks the notes it touches, and a click picks the note under the point (the last drawn wins)', [...E.inBox(base, 0, 1, 59, 65)].join() === '0,1' && E.noteAt(base, 2, 67) === 2 && E.noteAt(base, 2, 66) === -1 && E.noteAt([{ t: 0, d: 2, n: 60 }, { t: 1, d: 1, n: 60 }], 1.5, 60) === 1);
   check('Take editor: nudge never moves a note before the start of the take', E.nudge(base, new Set([0]), -5, 0)[0].t === 0 && E.nudge(base, new Set(), 0.5, 2)[3].n === 74);
   check('Take editor: loudness stays between 0 and 1', E.setVelocity(base, new Set([0]), 2)[0].v === 1 && E.scaleVelocity(base, new Set(), 2).every((e) => e.v <= 1) && E.scaleVelocity(base, new Set(), 0.5)[2].v === 0.45);
+  const tr = E.trimTo(base, 2.5);
+  check('Take editor: cutting the take short removes notes that start after the end and shortens one that runs across it', tr.events.length === 3 && tr.removed === 1 && tr.cut === 1 && tr.events[2].t === 1.97 && Math.abs(tr.events[2].d - 0.53) < 1e-9 && E.trimTo(base, 99).removed === 0);
+  { const { takeToPattern } = await import('../src/takecode.js'); const a = takeToPattern({ bpm: 120, beatsPerBar: 4, events: base }, { grid: 4 }), b = takeToPattern({ bpm: 120, beatsPerBar: 4, events: base, length: 16 }, { grid: 4 }); check('Take editor: a longer saved length adds empty bars at the end of the pattern (1 bar becomes 4)', a.bars === 1 && b.bars === 4); }
   check('Take editor: the length of a take is counted in whole bars, with its saved length', E.takeBars(base, 4, 0) === 1 && E.takeBars(base, 4, 9) === 3 && E.takeBars([], 4, 0) === 1);
 }
 

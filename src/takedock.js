@@ -62,7 +62,20 @@ export function createTakeDock(opts) {
   oldSel.addEventListener('change', () => { const i = Number(oldSel.value); oldSel.value = ''; if (Number.isInteger(i) && id) opts.restore(id, i); });
   const bpmIn = num_('Tempo of the take in beats per minute', 20, 300, 1, (v) => id && opts.setParams(id, { bpm: v }), 56);
   const beatsIn = num_('Beats in a bar', 1, 12, 1, (v) => id && opts.setParams(id, { beats: Math.round(v) }), 44);
-  const barsIn = num_('Length of the take in bars (0 follows the last note)', 0, 512, 1, (v) => { if (id) opts.setParams(id, { len: v * bpb() }); }, 52);
+  // the length of the take in whole bars. Shorter than the last note cuts the notes that are past the end (Undo brings them back); 0 follows the last note.
+  function applyLength(bars) {
+    if (!id) return;
+    bars = Math.round(clamp(bars, 0, 512));
+    if (bars === 0) return opts.setLength(id, 0);
+    const end = bars * bpb(), r = E.trimTo(evs(), end);
+    opts.setLength(id, end, r.removed || r.cut ? r.events : null);
+    if (r.removed || r.cut) say(`cut at bar ${bars + 1}: ${r.removed} note${r.removed === 1 ? '' : 's'} removed, ${r.cut} shortened (Undo brings them back)`);
+  }
+  const barsIn = num_('Length of the take in bars (0 follows the last note)', 0, 512, 1, (v) => applyLength(v), 52);
+  const curBars = () => E.takeBars(evs(), bpb(), P().len);
+  const barsLabel = h('span', { class: 'td-barslabel', 'aria-live': 'polite' }, '');
+  const lenGrp = h('span', { class: 'td-grp td-len', title: 'How long the take is, in bars. You can also drag the end line on the roll.' },
+    btn('−', 'One bar shorter', () => applyLength(curBars() - 1)), barsLabel, btn('+', 'One bar longer', () => applyLength(curBars() + 1)));
   const snapSel = sel_('Snap to', TAKE_GRIDS, (v) => id && opts.setParams(id, { grid: Number(v) }), 'How finely notes snap to the beat, in the editor and in the code');
   const qStrength = stop(h('input', { type: 'range', min: 0, max: 100, step: 5, value: 100, class: 'td-range', 'aria-label': 'Quantize strength', title: 'How far each note moves toward the grid: 100% puts it exactly on a step' }));
   const qVal = h('span', { class: 'td-val' }, '100%');
@@ -82,7 +95,7 @@ export function createTakeDock(opts) {
   // the main row is what is used all the time and stays on one line; "More" opens the rest under it
   const cell = (title, ...kids) => h('div', { class: 'td-cell' }, h('div', { class: 'td-cap' }, title), h('div', { class: 'td-ctl' }, ...kids));
   const more = h('div', { class: 'td-more', id: 'td-more', hidden: true },
-    cell('Tempo', h('label', {}, bpmIn, ' BPM'), h('label', {}, beatsIn, ' beats'), h('label', {}, barsIn, ' bars')),
+    cell('Tempo and length', h('label', {}, bpmIn, ' BPM'), h('label', {}, beatsIn, ' beats'), h('label', {}, barsIn, ' bars (0 = follow the notes)')),
     cell('Quantize (to the snap)', h('label', {}, 'strength ', qStrength, ' ', qVal), check('lengths too', false, (v) => { qLen = v; }, 'Also snap how long each note lasts')),
     cell('Move or stretch', btn('−12', 'Down an octave', () => move(0, -12)), btn('−1', 'Down a half step', () => move(0, -1)), btn('+1', 'Up a half step', () => move(0, 1)), btn('+12', 'Up an octave', () => move(0, 12)),
       btn('×½', 'Twice as fast', () => change(E.stretch(evs(), sel, 0.5), 'stretched')), btn('×2', 'Twice as slow', () => change(E.stretch(evs(), sel, 2), 'stretched')), btn('Reverse', 'Play the selected notes backwards', () => change(E.reverse(evs(), sel), 'reversed'))),
@@ -96,6 +109,7 @@ export function createTakeDock(opts) {
   const row1 = h('div', { class: 'td-row td-main' }, nameIn,
     grp('tool', toolDraw, toolSel), h('span', { class: 'td-pair' }, undoB, redoB),
     grp('snap', snapSel), h('span', { class: 'td-pair' }, btn('Quantize', 'Move the selected notes (or all of them) toward the grid. Options are under More. Undo puts them back.', doQuantize, 'td-go'), btn('Legato', 'Each selected note lasts until the next one starts', () => change(E.legato(evs(), sel), 'legato')), btn('Delete', 'Remove the selected notes (Delete)', () => del())),
+    lenGrp,
     grp('zoom', zl('↔', zoomX), zl('↕', zoomY), btn('Fit', 'Show the whole take', () => fit())),
     h('span', { class: 'sp' }), status, btn('● Re-record', 'Play this take again. The one you replace is kept under Earlier takes (under More).', () => id && opts.rerecord(id), 'td-rec'), moreBtn, closeBtn);
   bar.append(row1, more);
@@ -117,7 +131,7 @@ export function createTakeDock(opts) {
     const ev = evs(), g = geom();
     if (!ev.length) { x0 = 0; lo = 48; return redraw(); }
     const end = Math.max(...ev.map((e) => e.t + e.d)), a = Math.min(...ev.map((e) => e.n)), b = Math.max(...ev.map((e) => e.n));
-    px = clamp(Math.floor((g.W - KEYW - 12) / Math.max(bpb(), end)), 12, 200); zoomX.value = px; x0 = 0;
+    px = clamp(Math.floor((g.W - KEYW - 26) / Math.max(bpb(), end, curBars() * bpb())), 12, 200);   // the whole take, with its end line in view zoomX.value = px; x0 = 0;
     rh = clamp(Math.floor((g.H - RULER) / (b - a + 3)), MINROW, MAXROW); keep('rh', rh); zoomY.value = rh;   // as many rows as the notes span, when they fit
     lo = clamp(Math.floor((a + b) / 2 - geom().rows / 2), 0, 127); redraw();
   }
@@ -165,8 +179,9 @@ export function createTakeDock(opts) {
       c.strokeStyle = bar ? '#46586a' : '#1e2831'; c.lineWidth = bar ? 1.5 : 1; c.beginPath(); c.moveTo(x, RULER); c.lineTo(x, H); c.stroke(); c.lineWidth = 1;
     }
     // where the take ends
-    const endBeat = E.takeBars(ev, bpb(), P().len) * bpb();
+    const endBeat = (drag?.endBars ? drag.endBars : E.takeBars(ev, bpb(), P().len)) * bpb();
     c.fillStyle = 'rgba(0,0,0,.35)'; if (xOf(endBeat) < W) c.fillRect(Math.max(KEYW, xOf(endBeat)), RULER, W, H);
+    { const ex = xOf(endBeat); if (ex >= KEYW && ex <= W) { c.strokeStyle = '#78d68b'; c.lineWidth = 2; c.beginPath(); c.moveTo(ex, 0); c.lineTo(ex, H); c.stroke(); c.lineWidth = 1; c.fillStyle = '#78d68b'; c.beginPath(); c.moveTo(ex - 9, 1); c.lineTo(ex, 1); c.lineTo(ex, RULER - 3); c.lineTo(ex - 9, RULER - 9); c.closePath(); c.fill(); c.fillStyle = '#0b0f13'; c.font = '700 10px ui-monospace, Menlo, monospace'; c.textAlign = 'right'; c.fillText('end', ex - 11, 15); } }
     // With a Key plugged in the pink notes are what you hear (filled) and the orange ones, drawn as outlines, are what was played: they are the ones you edit
     const mv = key && showKey ? inKey(ev, { root: P().refroot, scale: P().refscale }, key) : null, moved = !!mv && !mv.same;
     if (moved) mv.events.forEach((m, i) => {
@@ -215,6 +230,8 @@ export function createTakeDock(opts) {
     if (drag) return;
     const p = posOf(e), beat = beatOf(p.x), n = noteOf(p.y);
     hover = p.x >= KEYW && p.y >= RULER ? { beat: Math.max(0, beat), n } : null;
+    if (p.x >= KEYW && Math.abs(p.x - xOf(curBars() * bpb())) <= 4) { roll.style.cursor = 'ew-resize'; roll.title = 'Drag to change how long the take is'; redraw(); return; }
+    roll.title = '';
     if (hover) { const i = E.noteAt(evs(), beat, n); roll.style.cursor = i >= 0 ? ((evs()[i].t + evs()[i].d - beat) * px <= 7 ? 'ew-resize' : 'grab') : tool === 'draw' ? 'crosshair' : 'default'; }
     redraw();
   });
@@ -222,6 +239,15 @@ export function createTakeDock(opts) {
   roll.addEventListener('pointerdown', (e) => {
     e.preventDefault(); roll.focus({ preventScroll: true });
     const p = posOf(e), ev = evs().map((x) => ({ ...x })), gr = grid(), step = 1 / gr, snap = (b) => Math.max(0, E.snapBeat(b, gr));
+    const endX = xOf(curBars() * bpb());
+    if (p.x >= KEYW && Math.abs(p.x - endX) <= 7 && (p.y < RULER || E.noteAt(ev, beatOf(p.x), noteOf(p.y)) < 0 || Math.abs(p.x - endX) <= 3)) {   // the end line: drag it to the bar you want
+      try { roll.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      drag = { endBars: curBars() }; redraw();
+      const move = (m) => { const q = posOf(m); drag.endBars = Math.max(1, Math.round(beatOf(q.x) / bpb())); redraw(); say(`ends after bar ${drag.endBars}`); };
+      const up = () => { roll.removeEventListener('pointermove', move); roll.removeEventListener('pointerup', up); roll.removeEventListener('pointercancel', up); const to = drag.endBars; drag = null; if (to !== curBars()) applyLength(to); redraw(); };
+      roll.addEventListener('pointermove', move); roll.addEventListener('pointerup', up); roll.addEventListener('pointercancel', up);
+      return;
+    }
     if (p.x < KEYW && p.y >= RULER) { const n = noteOf(p.y); tone(n); return; }                                         // the piano: hear the note
     if (p.y < RULER) { cursor = Math.max(0, snap(beatOf(p.x))); redraw(); return; }                                    // the ruler: put the cursor there
     const beat = beatOf(p.x), n = noteOf(p.y), i = E.noteAt(ev, beat, n);
@@ -344,6 +370,7 @@ export function createTakeDock(opts) {
     if (document.activeElement !== nameIn) nameIn.value = p.name || 'Take';
     if (document.activeElement !== bpmIn) bpmIn.value = Math.round(p.bpm);
     if (document.activeElement !== beatsIn) beatsIn.value = p.beats;
+    barsLabel.textContent = `${E.takeBars(ev, Number(p.beats) || 4, p.len)} bar${E.takeBars(ev, Number(p.beats) || 4, p.len) === 1 ? '' : 's'}`;
     if (document.activeElement !== barsIn) barsIn.value = Number(p.len) > 0 ? Math.round(Number(p.len) / (Number(p.beats) || 4)) : 0;
     snapSel.value = String(p.grid);
     refRoot.value = String(p.refroot || 'auto'); refScale.value = String(p.refscale || 'auto');

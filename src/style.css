@@ -1402,3 +1402,5 @@ html, body { overscroll-behavior: none; }
 /* the drag handle on the top edge of the Take editor: easier to see and to grab */
 .td-grip { height: 14px; margin-top: -8px; }
 .td-grip::after { top: 5px; width: 72px; margin-left: -36px; height: 4px; background: #6b7c8c; }
+.td-len { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; }
+.td-barslabel { font: 600 12px var(--mono); min-width: 54px; text-align: center; }

@@ -905,6 +905,10 @@ const takeDock = createTakeDock({
   setParams(id, patch) {
     store.update((g) => { const n = nodeById(g, id); if (!n || n.type !== 'take') return; Object.assign(n.params, cleanParams('take', { ...n.params, ...patch })); }, { label: 'change a take' });
   },
+  // the length of the take in beats, with the notes after the new end already cut (one undo step)
+  setLength(id, beats, events) {
+    store.update((g) => { const n = nodeById(g, id); if (!n || n.type !== 'take') return; Object.assign(n.params, cleanParams('take', { ...n.params, len: beats, ...(events ? { events } : {}) })); }, { label: 'change the length of a take' });
+  },
   rerecord: (id) => openRecord(id), restore: (id, i) => hooks.restoreTake(id, i),
   undo: () => doUndo(), redo: () => doRedo(),
   afterResize: () => { requestAnimationFrame(() => board?.drawCables?.()); },
