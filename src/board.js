@@ -1,4 +1,5 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
+import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts } from './compile.js';
 import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
@@ -699,6 +700,8 @@ export function createBoard(root, store, hooks) {
     const btn = (label, title, fn, ic) => h('button', { class: 'btn sm sel-btn', title, 'aria-label': label, onclick: fn }, ic ? icon(ic, 15) : null, label);
     selbar.replaceChildren(h('span', { class: 'sel-count' }, `${selection.size} selected`),
       btn('Group', 'Group the selected modules so they move and fold together (Ctrl/⌘ G)', () => hooks.groupNodes(ids), 'group'),
+      btn('Save as module', 'Save the selected modules as one of My modules, to add again or keep in step (needs two or more)', () => hooks.saveAsModule(ids)),
+      ...(hooks.joinTarget(ids) ? [btn(`Add to “${hooks.joinTarget(ids).name}”`, 'Make the other selected modules part of this module (then Update copies)', () => hooks.addToModule(ids))] : []),
       btn('Duplicate', 'Copy the selected modules and the wires between them (Ctrl/⌘ D)', () => hooks.duplicateNodes(ids), 'duplicate'),
       btn(allCollapsed ? 'Expand' : 'Minimize', allCollapsed ? 'Open all the selected modules' : 'Fold all the selected modules down to their title bars', () => hooks.collapseNodes(ids, !allCollapsed), allCollapsed ? 'expand' : 'collapse'),
       muteable.length ? btn(allMuted ? 'Unmute' : 'Mute', allMuted ? 'Switch the selected modules back on' : 'Mute the selected sounds and bypass the selected effects', () => hooks.muteNodes(ids, !allMuted), allMuted ? 'unmute' : 'mute') : null,
@@ -801,6 +804,12 @@ export function createBoard(root, store, hooks) {
   const flowGroupEls = new Map();
   const groupOfNode = (id) => (store.graph.groups || []).find((gr) => gr.nodes.includes(id));
   const groupMuted = (gr) => { const m = gr.nodes.map((id) => nodeById(store.graph, id)).filter((n) => n && MUTE_KIND[n.type]); return m.length > 0 && m.every((n) => n.muted); };
+  // the button on a group's header: save it as one of My modules, or bring its other copies up to it
+  function paintModBtn(btn, gr) {
+    const n = copiesOf(store.graph, gr.id).length;
+    btn.textContent = n ? `Update ${n} cop${n === 1 ? 'y' : 'ies'}` : gr.macro ? 'Save' : '☆ Save';
+    btn.title = n ? `Make the other ${n === 1 ? 'copy' : n + ' copies'} of this module match this one` : gr.macro ? 'Save this module again, as it is now, to My modules' : 'Save this group to My modules';
+  }
   function flowGroupCard(gr) {
     let e = flowGroupEls.get(gr.id);
     if (e) return e;
@@ -810,14 +819,15 @@ export function createBoard(root, store, hooks) {
     const tog = h('span', { class: 'fg-tog', 'aria-hidden': 'true' });
     const ung = h('button', { class: 'n-btn', type: 'button', title: 'Ungroup (keeps all the modules)', 'aria-label': 'Ungroup', onclick: (ev) => { ev.stopPropagation(); flowGroupOpen.delete(gr.id); hooks.ungroup(gr.id); } }, '×');
     const mute = h('button', { class: 'n-btn n-mute', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.muteGroup(gr.id); } });
-    const head = h('div', { class: 'fg-head', role: 'button', tabindex: 0, 'aria-label': `Group ${gr.name || ''}: tap to open or fold` }, led, name, count, tog, mute, ung);
+    const mod = h('button', { class: 'n-btn g-mod', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.groupModule(gr.id); } });
+    const head = h('div', { class: 'fg-head', role: 'button', tabindex: 0, 'aria-label': `Group ${gr.name || ''}: tap to open or fold` }, led, name, count, tog, mod, mute, ung);
     const toggle = () => { if (flowGroupOpen.has(gr.id)) flowGroupOpen.delete(gr.id); else flowGroupOpen.add(gr.id); sync(); };
     head.addEventListener('click', (ev) => { if (!ev.target.closest('button')) toggle(); });
     head.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); toggle(); } });
     const chips = h('div', { class: 'fg-chips' });
     const el = h('div', { class: 'fgroup', dataset: { gid: gr.id } }, head, chips);
     world.append(el);
-    e = { el, led, name, count, tog, chips, mute };
+    e = { el, led, name, count, tog, chips, mute, mod };
     flowGroupEls.set(gr.id, e);
     return e;
   }
@@ -2506,8 +2516,10 @@ export function createBoard(root, store, hooks) {
         const col = h('button', { class: 'g-btn', title: 'Collapse or expand the group', onclick: (ev) => { ev.stopPropagation(); hooks.toggleGroup(gr.id); } });
         const ung = h('button', { class: 'g-btn', title: 'Ungroup (keeps all modules)', onclick: (ev) => { ev.stopPropagation(); hooks.ungroup(gr.id); } }, '×');
         const mute = h('button', { class: 'g-btn g-mute', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.muteGroup(gr.id); } });
+        const mod = h('button', { class: 'g-btn g-mod', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.groupModule(gr.id); } });
+        mod.addEventListener('pointerdown', (ev) => ev.stopPropagation());
         col.addEventListener('pointerdown', (ev) => ev.stopPropagation()); ung.addEventListener('pointerdown', (ev) => ev.stopPropagation()); mute.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-        const head = h('div', { class: 'g-head' }, name, count, mute, col, ung);
+        const head = h('div', { class: 'g-head' }, name, count, mod, mute, col, ung);
         const el = h('div', { class: 'gframe' }, head);
         head.addEventListener('pointerdown', (ev) => {
           if (ev.target.closest('input, textarea, button')) return;
@@ -2528,7 +2540,7 @@ export function createBoard(root, store, hooks) {
           head.addEventListener('pointermove', move); head.addEventListener('pointerup', up);
         });
         world.prepend(el);
-        e = { el, name, count, col, mute };
+        e = { el, name, count, col, mute, mod };
         groupEls.set(gr.id, e);
       }
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -2540,6 +2552,7 @@ export function createBoard(root, store, hooks) {
       }
       if (document.activeElement !== e.name) e.name.value = gr.name;
       e.count.textContent = mem.length + ' modules';
+      paintModBtn(e.mod, gr);
       e.col.textContent = gr.collapsed ? '▸' : '▾';
       const gm = groupMuted(gr);
       e.mute.replaceChildren(speakerSvg(gm)); e.mute.classList.toggle('on', gm);
@@ -2580,6 +2593,7 @@ export function createBoard(root, store, hooks) {
         e.el.classList.toggle('open', open);
         e.name.textContent = gr.name || 'Group';
         e.count.textContent = mem.length + (mem.length === 1 ? ' module' : ' modules');
+        paintModBtn(e.mod, gr);
         e.tog.textContent = open ? '▾' : '▸';
         { const gm = groupMuted(gr); e.mute.replaceChildren(speakerSvg(gm)); e.mute.classList.toggle('on', gm); e.mute.title = gm ? 'This group is muted: click to switch it back on' : 'Mute this group'; e.el.classList.toggle('muted', gm); }
         const sorted = ord.filter((x) => groupOf.get(x) === gr.id);
@@ -2831,6 +2845,38 @@ export function buildPalette(root, hooks, getGraph) {
   search.addEventListener('input', () => queueMicrotask(markFirst));   // after the list has been filtered
   search.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const m = search.value.trim() && firstMatch(); if (!m) return; e.preventDefault(); e.stopPropagation(); hooks.dropFromPalette(m[0]); });
   root.append(search);
+  // My modules: the sets of modules this person saved (kept in this browser), listed above the built-in ones
+  const mine = h('div', { class: 'pal-sec pal-mine', hidden: true });
+  let mineSig = '';
+  const filterMine = () => { const f = search.value.trim().toLowerCase(); let any = false; for (const el of mine.querySelectorAll('.pal-my')) { el.hidden = !!f && !el.dataset.name.includes(f); if (!el.hidden) any = true; } mine.hidden = !any; };
+  function paintMine() {
+    const list = hooks.myModules?.() || [], sig = JSON.stringify(list);
+    if (sig === mineSig) return;
+    mineSig = sig;
+    mine.replaceChildren(h('div', { class: 'pal-h pal-mine-h' }, 'My modules'), ...list.map((r) => {
+      const add = h('div', { class: 'pal-item', role: 'button', tabindex: 0, title: `${r.count} modules. Click or drag to add a copy.` }, h('span', { class: 'pal-dot' }), h('span', {}, r.name));
+      add.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const x0 = e.clientX, y0 = e.clientY;
+        let ghost = null;
+        const move = (ev) => { if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 5) { ghost = h('div', { class: 'pal-ghost' }, r.name); document.body.append(ghost); } if (ghost) ghost.style.transform = `translate(${ev.clientX + 8}px,${ev.clientY + 8}px)`; };
+        const up = (ev) => {
+          window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+          if (!ghost) return hooks.addModule(r.id);
+          ghost.remove();
+          const b = document.getElementById('board').getBoundingClientRect();
+          if (ev.clientX > b.left && ev.clientX < b.right && ev.clientY > b.top && ev.clientY < b.bottom) hooks.addModule(r.id, ev.clientX, ev.clientY);
+        };
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      });
+      add.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); hooks.addModule(r.id); } });
+      const del = h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${r.name} from My modules`, onclick: () => hooks.removeModule(r.id) }, '×');
+      return h('div', { class: 'pal-my', dataset: { name: r.name.toLowerCase() } }, add, del);
+    }));
+    filterMine();
+  }
+  search.addEventListener('input', filterMine);
+  root.append(mine);
   for (const [cat, title] of CATEGORIES) {
     // a section heading opens and closes its section (remembered); a search opens every section that has a match
     const head = h('button', { type: 'button', class: 'pal-h', 'aria-expanded': shut.has(cat) ? 'false' : 'true' }, title);
@@ -2906,6 +2952,7 @@ export function buildPalette(root, hooks, getGraph) {
   });
   return {
     sync() {
+      paintMine();
       const g = getGraph();
       for (const [type, item] of items) {
         const dis = !!(MODULES[type].single && g.nodes.some((n) => n.type === type));

@@ -3663,4 +3663,40 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Audition: a loop of a section with nothing plugged in leaves the patch as it is', auditionGraph(g2, { loop: { arrange: ar.id, section: 3 } }).nodes.length === g2.nodes.length);
 }
 
+// ---------- My modules M2 (D98): a saved set of modules, its copies, and updating them ----------
+{
+  const M = await import('../src/mymodules.js');
+  const { emptyGraph: eg, makeNode: mn, normalize: norm, validateShape: shape } = await import('../src/graph.js');
+  const g = eg(), mel = mn('melody', 100, 100, { scale: 'off', mode: 'steps', steps: 2, cells: [{ n: 'c3', len: 1, vel: 1 }, { n: 'e3', len: 1, vel: 1 }] }), sy = mn('synth', 400, 120, { wave: 'sawtooth', lpf: 900 }), st = mn('stack', 700, 100), o = mn('output', 900, 100);
+  g.nodes.push(mel, sy, st, o); const w = (gg, a, b, port) => gg.wires.push({ id: 'w' + Math.random().toString(36).slice(2, 8), from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
+  w(g, mel, sy, 'in'); w(g, sy, st, 'in1'); w(g, st, o, 'in');
+  check('My modules: two or more modules can be saved, the Output cannot', M.canSave(g, [mel.id, sy.id]) && !M.canSave(g, [mel.id]) && !M.canSave(g, [sy.id, o.id]));
+  const rec = M.recipeFrom(g, [mel.id, sy.id], { name: 'Lead', own: ['s1.cells'] });
+  check('My modules: the saved design holds the parts, their places and only the cables between them', rec.nodes.length === 2 && rec.wires.length === 1 && rec.nodes[0].x === 0 && rec.nodes[1].x === 300 && rec.wires[0].port === 'in');
+  g.groups = [M.tag([mel.id, sy.id], rec)];
+  const c = M.place(rec, 100, 400); g.nodes.push(...c.nodes); g.wires.push(...c.wires); g.groups.push(c.group); w(g, c.nodes[1], st, 'in2'); norm(g);
+  check('My modules: a placed copy is ordinary modules with its own ids, in a group that remembers the design', g.nodes.length === 6 && g.groups.length === 2 && g.groups[1].macro === rec.id && c.nodes.every((n) => n.id !== mel.id && n.id !== sy.id));
+  const sh = shape(JSON.parse(JSON.stringify(g)));
+  const junk = shape({ ...JSON.parse(JSON.stringify(g)), groups: [{ ...g.groups[0], macro: '<x>' }, { ...g.groups[1], own: ['__proto__', 's1.a'], slots: { nope: 's1', __proto__x: 's2' } }] });
+  check('My modules: saving, sharing and importing keep the copy tags, and junk tags are dropped', sh.groups[1].macro === rec.id && Object.keys(sh.groups[1].slots).length === 2 && sh.groups[1].own[0] === 's1.cells'
+    && !junk.groups[0].macro && Object.keys(junk.groups[1].slots).length === 0 && junk.groups[1].own.join() === 's1.a');
+  // the copy gets its own notes; the design changes the filter and its own notes
+  const cm = g.nodes.find((n) => n.id === c.nodes[0].id), cs = g.nodes.find((n) => n.id === c.nodes[1].id);
+  cm.params.cells = [{ n: 'g3', len: 1, vel: 1 }, { n: 'b3', len: 1, vel: 1 }];
+  sy.params.lpf = 2500; mel.params.cells = [{ n: 'a3', len: 1, vel: 1 }, { n: 'a3', len: 1, vel: 1 }];
+  const r = M.updateCopies(g, g.groups[0].id); norm(g);
+  const cm2 = g.nodes.find((n) => n.id === cm.id), cs2 = g.nodes.find((n) => n.id === cs.id);
+  check('My modules: Update copies changes the other copy but keeps the settings that are its own (the notes) and its cable to the rest', r.copies === 1 && r.settings === 1 && cs2.params.lpf === 2500 && cm2.params.cells[0].n === 'g3' && g.wires.some((x) => x.from.node === cs.id && x.to.node === st.id && x.to.port === 'in2'));
+  const events = async (gg) => (await evaluate(compile(gg).run, false)).queryArc(0, 1).filter((h) => h.hasOnset()).map((h) => h.value.note + ':' + (h.value.cutoff ?? '')).sort().join();
+  const ev = await events(g);
+  check('My modules: both voices play after the update, the copy with its own notes and the new filter', /a3:2500/.test(ev) && /g3:2500/.test(ev) && /b3:2500/.test(ev));
+  const lp = mn('delay', 600, 120); g.nodes.push(lp); g.wires = g.wires.filter((x) => !(x.from.node === sy.id && x.to.node === st.id)); w(g, sy, lp, 'in'); w(g, lp, st, 'in1'); g.groups[0].nodes.push(lp.id); norm(g);
+  M.updateCopies(g, g.groups[0].id); norm(g);
+  const added = g.nodes.filter((n) => g.groups[1].nodes.includes(n.id) && n.type === 'delay');
+  check('My modules: a part added to the design is added to the copy, wired inside it', added.length === 1 && g.wires.some((x) => x.from.node === cs.id && x.to.node === added[0].id));
+  g.groups[0].nodes = g.groups[0].nodes.filter((id) => id !== lp.id); g.nodes = g.nodes.filter((n) => n.id !== lp.id); g.wires = g.wires.filter((x) => x.from.node !== lp.id && x.to.node !== lp.id); norm(g);
+  M.updateCopies(g, g.groups[0].id); norm(g);
+  check('My modules: a part removed from the design is removed from the copy', !g.nodes.some((n) => n.type === 'delay') && g.groups[1].nodes.length === 2);
+}
+
 process.exit(failures ? 1 : 0);

@@ -1411,3 +1411,16 @@ html, body { overscroll-behavior: none; }
 .node.soloed { box-shadow: 0 0 0 2px #c9a22f; }
 .song-btn.on, .solo-clear { background: #8a6d1f; border-color: #c9a22f; color: #fff; }
 .song-btn[hidden], .solo-clear[hidden] { display: none; }
+
+/* My modules (D98): the header button on a group, the dialog, and the list in the module panel */
+.g-mod { white-space: nowrap; }
+.pal-mine[hidden], .pal-my[hidden] { display: none; }
+.pal-my { display: flex; align-items: center; gap: 4px; }
+.pal-my .pal-item { flex: 1; min-width: 0; }
+.pal-my-del { background: none; border: 0; color: inherit; opacity: .55; cursor: pointer; font-size: 15px; padding: 2px 6px; }
+.pal-my-del:hover, .pal-my-del:focus-visible { opacity: 1; }
+.mm-dialog { display: flex; flex-direction: column; gap: 8px; }
+.mm-part summary { cursor: pointer; }
+.mm-own { display: inline-block; min-width: 140px; padding: 2px 8px 2px 0; }
+.mm-actions { display: flex; gap: 8px; }
+.add-item .pal-my-del { justify-self: end; grid-column: -2; }

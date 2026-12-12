@@ -31,6 +31,7 @@ import { CONVERTERS } from './convert.js';
 import { openRecorder } from './recordui.js';
 import { createTakeDock } from './takedock.js';
 import { auditionGraph, arranges, sectionOf } from './audition.js';
+import * as MY from './mymodules.js';
 import { mergeGraph } from './recorder.js';
 import { approvePacks, approvedPacks } from './packs.js';
 import { chatPack } from './aidocs.js';
@@ -45,7 +46,7 @@ import { sliderValues } from './slider.js';
 import { wavBytes, recordingSeconds, recordingName } from './wav.js';
 import { noteName } from './takecode.js';
 import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
-import { cleanParams } from './validate.js';
+import { cleanParams, LIMITS } from './validate.js';
 import { flipSource } from './sourceswitch.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
 import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
@@ -74,6 +75,11 @@ if (import.meta.env.DEV) { window.__engine = engine; window.__lessons = () => LE
 let showNotes = localStorage.getItem('pb.notes') !== '0';
 let evaluated = { code: '', segments: [] };
 let current = compile(store.graph);
+
+// ---------- My modules: the saved list ----------
+function myLibrary() { try { const v = JSON.parse(localStorage.getItem('pb.modules')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
+function saveLibrary(all) { try { localStorage.setItem('pb.modules', JSON.stringify(all)); return true; } catch { return false; } }
+function putModule(recipe) { const all = myLibrary(); all[recipe.id] = recipe; return saveLibrary(all); }
 
 // ---------- layout ----------
 const app = document.getElementById('app');
@@ -544,6 +550,77 @@ const hooks = {
     if (target && hooks.insertOnWire(target, { type }, cx, cy)) return;
     if (cx === undefined) hooks.addNode(type);
     else board.placeFromPalette(type, cx, cy);
+  },
+  // ---------- My modules (src/mymodules.js): saved sets of modules, kept in this browser; a copy on the board is ordinary modules in a group ----------
+  myModules: () => Object.values(myLibrary()).map((r) => ({ id: r.id, name: r.name, count: r.nodes.length })),
+  saveAsModule(ids) {
+    if (!MY.canSave(store.graph, ids)) return toast('Pick two or more modules to save (the Output cannot be part of one).', [], 4000);
+    const nodes = ids.map((i) => nodeById(store.graph, i));
+    const had = (store.graph.groups || []).find((gr) => ids.every((i) => gr.nodes.includes(i)) && gr.nodes.length === ids.length);
+    const name = h('input', { class: 'txt', type: 'text', maxlength: 60, value: had && had.name !== 'Group' ? had.name : 'My module', 'aria-label': 'Module name' });
+    const boxes = [];
+    const parts = nodes.map((n, i) => {
+      const def = MODULES[n.type], label = (k) => def.params.find((p) => p.key === k)?.label || (k === 'cells' || k === 'tracks' || k === 'text' ? 'notes' : k);
+      return h('details', { class: 'mm-part' }, h('summary', {}, def.title), ...Object.keys(n.params).map((k) => { const box = h('input', { type: 'checkbox' }); boxes.push({ box, key: `s${i + 1}.${k}` }); return h('label', { class: 'mm-own' }, box, ' ', label(k)); }));
+    });
+    const save = () => {
+      const own = boxes.filter((b) => b.box.checked).map((b) => b.key);
+      const recipe = MY.recipeFrom(store.graph, ids, { name: name.value.trim() || 'My module', own });
+      if (!putModule(recipe)) return toast('This browser would not save it (storage is full or blocked).', [], 6000);
+      store.update((g) => { g.groups = (g.groups || []).map((gr) => ({ ...gr, nodes: gr.nodes.filter((i) => !ids.includes(i)) })); g.groups.push(MY.tag(ids, recipe)); }, { label: 'save module' });
+      board.select(null); palette.sync(); closeModal(); toast(`Saved “${recipe.name}” to My modules`, [], 4000);
+    };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+    showModal('Save as module', h('div', { class: 'mm-dialog' }, h('label', {}, 'Name ', name),
+      h('p', {}, 'Tick the settings each copy should keep to itself. Everything else follows the module when you update the copies.'), ...parts,
+      h('div', { class: 'mm-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save module'), h('button', { class: 'btn', type: 'button', onclick: closeModal }, 'Cancel'))));
+  },
+  addModule(id, cx, cy) {
+    const recipe = myLibrary()[id];
+    if (!recipe) return;
+    let at = cx === undefined ? board.viewCenter() : board.toWorld(cx, cy);
+    if (cx === undefined) {   // a whole set of modules goes under what is already there (measured from the drawn modules), not on top of it
+      const nodes = store.graph.nodes, low = Math.max(...nodes.map((n) => n.y + (document.querySelector(`.node[data-id="${CSS.escape(n.id)}"]`)?.offsetHeight || 420)));
+      at = nodes.length ? { x: Math.min(...nodes.map((n) => n.x)), y: Math.ceil((low + 72) / 24) * 24 } : { x: Math.round(at.x - 150), y: Math.round(at.y - 80) };
+    }
+    let made, clean;
+    try { made = MY.place(recipe, Math.round(at.x), Math.round(at.y)); clean = validateShape({ v: 1, nodes: made.nodes, wires: made.wires }); } catch { clean = null; }
+    if (!clean || clean.nodes.length !== made.nodes.length) return toast('That saved module could not be read, so nothing was added.', [], 6000);
+    if (clean.nodes.some((n) => MODULES[n.type].single) || store.graph.nodes.length + clean.nodes.length > LIMITS.nodes) return toast('That would put more on the board than a board may hold.', [], 6000);
+    store.update((g) => { g.nodes.push(...clean.nodes); g.wires.push(...clean.wires); (g.groups ||= []).push(made.group); }, { label: 'add module' });
+    board.select(made.group.nodes);
+    board.reveal(made.group.nodes[0]);
+  },
+  removeModule(id) {
+    const all = myLibrary(), old = all[id];
+    if (!old) return;
+    delete all[id]; saveLibrary(all); palette.sync();
+    toast(`Removed “${old.name}” from My modules (copies on boards stay)`, [{ label: 'Undo', fn: () => { putModule(old); palette.sync(); } }], 8000);
+  },
+  groupModule(gid) {
+    const gr = (store.graph.groups || []).find((x) => x.id === gid);
+    if (!gr) return;
+    if (!gr.macro) return hooks.saveAsModule(gr.nodes);
+    let r = null;
+    store.update((g) => { r = MY.updateCopies(g, gid); }, { label: 'update copies' });
+    r ||= { copies: 0 };
+    const recipe = r.recipe || MY.recipeFrom(store.graph, gr.nodes, { id: gr.macro, name: gr.name, own: gr.own, slots: gr.slots });
+    if (!putModule(recipe)) return toast('The board was updated, but this browser would not save the module.', [undoAction], 6000);
+    palette.sync();
+    toast(r.copies ? `Updated ${r.copies} cop${r.copies === 1 ? 'y' : 'ies'}; ${r.settings} setting${r.settings === 1 ? '' : 's'} changed in ${r.copies === 1 ? 'it' : 'them'}` : `Saved “${recipe.name}” to My modules`, r.copies ? [undoAction] : [], 6000);
+  },
+  // a selection that holds part of one saved module plus loose modules can take them into it
+  joinTarget(ids) {
+    const groups = (store.graph.groups || []).filter((gr) => gr.nodes.some((i) => ids.includes(i)));
+    if (groups.length !== 1 || !groups[0].macro) return null;
+    const extra = ids.filter((i) => !groups[0].nodes.includes(i));
+    return extra.length && extra.every((i) => { const n = nodeById(store.graph, i); return n && !MODULES[n.type].single; }) ? groups[0] : null;
+  },
+  addToModule(ids) {
+    const gr = hooks.joinTarget(ids);
+    if (!gr) return;
+    store.update((g) => { const x = g.groups.find((y) => y.id === gr.id); x.nodes.push(...ids.filter((i) => !x.nodes.includes(i))); }, { label: 'add to module' });
+    board.select(null); toast(`Added to “${gr.name}”. Use Update copies to give the other copies the same.`, [undoAction], 6000);
   },
   removeNode(id) {
     const n = nodeById(store.graph, id);
@@ -1336,18 +1413,20 @@ applyPrefs();
 function openAddMenu({ focus = false } = {}) {   // focus: asked for with the keyboard (Cmd+K), so the cursor goes into the box at any window width
   const search = h('input', { class: 'txt add-search', type: 'search', placeholder: 'add a module: filter, chords, drums…', spellcheck: 'false', autocomplete: 'off' });
   const list = h('div', { class: 'add-list' });
-  const catName = Object.fromEntries(CATEGORIES);
+  const catName = { ...Object.fromEntries(CATEGORIES), my: 'My modules' };
+  const mine = () => hooks.myModules().map((r) => ['my:' + r.id, { title: r.name, cat: 'my', blurb: `${r.count} modules you saved` }]);
   let hi = 0, shown = [];
   const render = () => {
     const q = search.value.trim().toLowerCase();
-    shown = Object.entries(MODULES).filter(([t, d]) => !(d.single && store.graph.nodes.some((n) => n.type === t)) && (!q || d.title.toLowerCase().includes(q) || t.includes(q) || (catName[d.cat] || '').toLowerCase().includes(q) || d.blurb.toLowerCase().includes(q)))
+    shown = [...mine(), ...Object.entries(MODULES)].filter(([t, d]) => !(d.single && store.graph.nodes.some((n) => n.type === t)) && (!q || d.title.toLowerCase().includes(q) || t.includes(q) || (catName[d.cat] || '').toLowerCase().includes(q) || d.blurb.toLowerCase().includes(q)))
       .sort(([, a], [, b]) => (a.title.toLowerCase().startsWith(q) ? 0 : 1) - (b.title.toLowerCase().startsWith(q) ? 0 : 1));
     hi = Math.min(hi, Math.max(shown.length - 1, 0));
     list.replaceChildren(...(shown.length ? shown.map(([t, d], i) => h('div', { class: 'add-item' + (i === hi ? ' cur' : ''), onpointerdown: (e) => { if (e.pointerType === 'mouse') { e.preventDefault(); pick(t); } }, onclick: () => pick(t) },
-      h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, d.blurb.split('. ')[0].slice(0, 90)))) : [h('div', { class: 'menu-empty' }, 'No module matches.')]));
+      h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, d.blurb.split('. ')[0].slice(0, 90)),
+      t.startsWith('my:') ? h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${d.title} from My modules`, onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); hooks.removeModule(t.slice(3)); render(); } }, '×') : null)) : [h('div', { class: 'menu-empty' }, 'No module matches.')]));
     list.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   };
-  const pick = (t) => { closePop(); hooks.addNode(t); };
+  const pick = (t) => { closePop(); if (t.startsWith('my:')) hooks.addModule(t.slice(3)); else hooks.addNode(t); };
   search.addEventListener('input', () => { hi = 0; render(); });
   search.addEventListener('keydown', (e) => {
     e.stopPropagation();

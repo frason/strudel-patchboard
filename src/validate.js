@@ -181,13 +181,22 @@ export function cleanGraph(g) {
   if (Array.isArray(g.groups)) {
     out.groups = g.groups.slice(0, LIMITS.groups).filter((gr) => gr && typeof gr === 'object' && Array.isArray(gr.nodes)).map((gr, i) => ({
       id: typeof gr.id === 'string' && ID.test(gr.id) ? gr.id : 'g' + (i + 1),
-      name: cleanText(gr.name, 60) ?? 'Group', nodes: gr.nodes.filter((id) => typeof id === 'string' && ids.has(id)).slice(0, 100), collapsed: gr.collapsed === true,
+      name: cleanText(gr.name, 60) ?? 'Group', nodes: gr.nodes.filter((id) => typeof id === 'string' && ids.has(id)).slice(0, 100), collapsed: gr.collapsed === true, ...macroTags(gr, ids),
     }));
     if (!out.groups.length) delete out.groups;
   }
   Object.defineProperty(out, 'dropped', { value: dropped, enumerable: false });
   Object.defineProperty(out, 'removedFx', { value: removedFx, enumerable: false });
   return out;
+}
+
+// a group that is a copy of a saved module (mymodules.js, D98) says which one, which part each module plays, and which settings are its own
+const SLOT = /^s\d{1,4}$/, OWN = /^s\d{1,4}\.[A-Za-z0-9_]{1,40}$/;
+function macroTags(gr, ids) {
+  if (typeof gr.macro !== 'string' || !ID.test(gr.macro) || !gr.slots || typeof gr.slots !== 'object') return {};
+  const slots = {};
+  for (const id of gr.nodes) if (typeof id === 'string' && ids.has(id) && Object.hasOwn(gr.slots, id) && SLOT.test(String(gr.slots[id]))) slots[id] = gr.slots[id];
+  return { macro: gr.macro, slots, own: (Array.isArray(gr.own) ? gr.own : []).filter((k) => typeof k === 'string' && OWN.test(k)).slice(0, 400) };
 }
 
 // quick size guard for text that is about to be parsed
