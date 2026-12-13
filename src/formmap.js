@@ -62,9 +62,12 @@ export async function buildFormMap(graph, { from = 0, cycles = 32, onProgress = 
   return res;
 }
 
+// where the cycles start and end across the drawing (the parts bar above it uses the same scale): a narrow screen gets narrower labels
+export const mapLeft = (cssW) => (cssW < 500 ? 84 : 130);
+export const MAP_RIGHT = 8;
 // paints the map: lanes by voice, cells by cycle
 export function drawFormMap(canvas, map, cssW) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1), L = 130, R = 8, T = 18, LANE = 22, H = T + Math.max(1, map.voices.length) * LANE + 8, W = cssW;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), L = mapLeft(cssW), R = MAP_RIGHT, T = 18, LANE = 22, H = T + Math.max(1, map.voices.length) * LANE + 8, W = cssW;
   canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   const c = canvas.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#0f1318'; c.fillRect(0, 0, W, H);
   const cw = (W - L - R) / map.cycles, max = Math.max(1, ...map.voices.flatMap((v) => v.counts));
@@ -74,7 +77,7 @@ export function drawFormMap(canvas, map, cssW) {
   for (let i = 0; i < map.cycles; i += step) c.fillText(String(map.from + i + 1), L + i * cw + 1, 8);
   map.voices.forEach((v, r) => {
     const y = T + r * LANE;
-    c.textAlign = 'left'; c.fillStyle = v.muted ? '#566' : '#c9d2db'; c.fillText(v.title.slice(0, 18), 6, y + LANE / 2);
+    c.textAlign = 'left'; c.fillStyle = v.muted ? '#566' : '#c9d2db'; c.fillText(v.title.slice(0, cssW < 500 ? 12 : 18), 6, y + LANE / 2);
     for (let i = 0; i < map.cycles; i++) {
       const n = v.counts[i], x = L + i * cw;
       if (i >= v.readCycles && !v.muted) { c.fillStyle = '#161c22'; c.fillRect(x, y + 2, Math.max(1, cw - 1), LANE - 4); continue; }

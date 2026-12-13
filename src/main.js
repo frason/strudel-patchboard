@@ -40,6 +40,7 @@ import { openGrab } from './grabui.js';
 import { evidenceFor } from './evidence.js';
 import { isTooDense, MAX_EXPANDED } from './guard.js';
 import { buildFormMap, drawFormMap, describeMap, MAP_LENGTHS } from './formmap.js';
+import { createSongBar } from './songbar.js';
 import { makeShareFragment, readShareFragment, describeBoard, checkBoard, SHARE_PREFIX } from './share.js';
 import { loadLibrary } from './library.js';
 import { sliderValues } from './slider.js';
@@ -1700,14 +1701,20 @@ function openFormMap() {
   const canvas = h('canvas', { role: 'img', 'aria-label': 'Song form map' }), status = h('div', { class: 'imp-hint', 'aria-live': 'polite' }, 'Reading…'), words = h('p', { class: 'imp-hint' });
   const go = h('button', { class: 'btn', type: 'button' }, 'Read again'), close = h('button', { class: 'btn ghost', type: 'button', onclick: () => closeModal() }, 'Close');
   let run = 0, alive = true, map = null;
-  const width = () => Math.min(900, window.innerWidth - 80);
+  const wrap = h('div', { class: 'fm-wrap' });
+  const width = () => Math.max(240, wrap.clientWidth || Math.min(900, window.innerWidth - 80));
+  const keep = h('input', { type: 'checkbox', id: 'fm-keep' }), undo = h('button', { class: 'btn ghost', type: 'button', disabled: true }, 'Undo');
+  let changed = 0, timer = 0;
+  const bar = createSongBar({ h, getGraph: () => store.graph, keepTotal: () => keep.checked, commit: (change) => { changed++; undo.disabled = false; store.update(change, { label: 'change a part of the song' }); } });
+  const parts = () => bar.draw(map ? map.cycles : Number(len.value), width());
+  const edits = h('div', { class: 'fm-edits' }, h('p', { class: 'imp-hint' }, 'Drag the edge where a part ends to make it longer or shorter; the parts after it move along.'), h('label', { class: 'fm-keep' }, keep, h('span', {}, 'Keep the song the same length (take the cycles from the next part)')));
   const read = async (auto = false) => {   // auto: started by opening the window or changing the length, not by the button
     const mine = ++run; go.disabled = true; status.textContent = 'Reading…';
     try {
       const m = await buildFormMap(store.graph, { from: 0, cycles: Number(len.value), cancelled: () => !alive || mine !== run, admit: () => alive && mine === run && (!auto || !engine.playing), onProgress: (d, t) => { if (alive && mine === run) status.textContent = `Reading… ${Math.round((d / t) * 100)}%`; } });
       if (!alive || mine !== run) return;
       if (m.declined) { go.disabled = false; go.textContent = 'Read the map'; status.textContent = (map ? `Showing the last read (${map.cycles} cycles). ` : '') + 'Not read: the music started while this waited. Press Read the map when you are ready.'; return; }
-      map = m; drawFormMap(canvas, m, width());
+      map = m; drawFormMap(canvas, m, width()); parts();
       words.textContent = describeMap(m); canvas.setAttribute('aria-label', 'Song form map. ' + describeMap(m));
       status.textContent = m.voices.length ? `${m.voices.length} voice${m.voices.length === 1 ? '' : 's'} over ${m.cycles} cycles. Brighter means more notes start in that cycle; an orange outline means the read was cut and the count is too low.${m.omitted ? ` ${m.omitted} more voice${m.omitted === 1 ? ' is' : 's are'} not shown.` : ''}` : 'Nothing is plugged into the Output yet, so there is no form to show.';
     } catch (e) { if (alive && mine === run) status.textContent = 'Could not read this: ' + String((e && e.message) || e).slice(0, 140); }
@@ -1715,15 +1722,23 @@ function openFormMap() {
   };
   go.addEventListener('click', () => read());
   len.addEventListener('change', () => {   // one handler for both states, decided when the length changes: a read in flight is dropped, and a picture that no longer matches the selector says what it shows
-    run++; go.disabled = false;
+    run++; go.disabled = false; bar.draw(Number(len.value), width());
     if (engine.playing) { go.textContent = 'Read the map'; status.textContent = map ? `Showing the last read (${map.cycles} cycles). Press Read the map to read ${len.value}.` : 'Press Read the map to read this length.'; } else read(true);
   });
   showModal('Song form map', h('div', {},
     h('p', { class: 'imp-hint' }, 'Each lane is a voice (a module plugged into the Output); each cell is a cycle. Intros, breaks and drops show as where the lanes light up. It reads what each voice\'s module outputs, so master volume and effects further along are not applied.'),
-    h('label', { style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, h('span', {}, 'Length'), len), status, canvas, words,
+    h('label', { style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, h('span', {}, 'Length'), len), status, wrap, words,
     engine.playing ? h('p', { class: 'imp-hint' }, 'The music is playing: reading a long map takes a moment on the player\'s thread, so a note may come late. It reads in small pieces to keep that short.') : null,
-    h('div', { class: 'modal-btns' }, go, close)));
-  modalCloseHooks.push(() => { alive = false; });   // after showModal, which runs the hooks of the window it replaces
+    h('div', { class: 'modal-btns' }, go, undo, close)));
+  wrap.append(edits, bar.el, canvas);
+  parts(); edits.hidden = !bar.el.querySelector('.fm-bar');
+  // any change to the board (a drag here, Undo, somebody in the room) redraws the parts at once and reads the map again a moment later, unless the music is playing
+  const off = store.subscribe(() => {
+    parts(); edits.hidden = !bar.el.querySelector('.fm-bar');
+    clearTimeout(timer); timer = setTimeout(() => { if (!alive) return; if (engine.playing) { go.textContent = 'Read again'; status.textContent = 'The board changed. Press Read again to see it in the map.'; } else read(true); }, 250);
+  });
+  undo.addEventListener('click', () => { if (!changed) return; changed--; undo.disabled = !changed; doUndo(); });   // only what was changed in this window
+  modalCloseHooks.push(() => { alive = false; off(); clearTimeout(timer); });   // after showModal, which runs the hooks of the window it replaces
   if (engine.playing) { status.textContent = 'The music is playing. Press Read again when you are ready: reading works on the player\'s thread and a note may come late.'; go.textContent = 'Read the map'; } else read(true);   // while music plays nothing is read until it is asked for
 }
 function openImport() {

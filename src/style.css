@@ -1424,3 +1424,24 @@ html, body { overscroll-behavior: none; }
 .mm-own { display: inline-block; min-width: 140px; padding: 2px 8px 2px 0; }
 .mm-actions { display: flex; gap: 8px; }
 .add-item .pal-my-del { justify-self: end; grid-column: -2; }
+
+/* Song form map: the parts bar (T2), on the same cycle scale as the lanes below it */
+.modal:has(.fm-wrap) { width: min(960px, 100%); }
+.fm-wrap { width: 100%; overflow: hidden; }
+.fm-wrap canvas { display: block; }
+.fm-edits { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.fm-edits .imp-hint { margin: 2px 0; }
+.fm-keep { display: flex; gap: 8px; align-items: center; font-size: 12.5px; cursor: pointer; }
+.fm-bar { position: relative; height: 40px; margin-bottom: 4px; }
+.fm-title { position: absolute; left: 6px; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; font-size: 11px; font-weight: 600; overflow: hidden; }
+.fm-total { font-weight: 400; opacity: .7; }
+.fm-track { position: absolute; top: 0; bottom: 0; overflow: hidden; background: #0f1318; border-radius: 6px; }
+.fm-part { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid hsl(var(--hue) 55% 55%); background: hsl(var(--hue) 45% 28%); color: #fff; border-radius: 5px; display: flex; flex-direction: column; justify-content: center; padding: 0 16px 0 5px; font-size: 11px; line-height: 1.25; overflow: hidden; white-space: nowrap; }
+.fm-part.ghost { opacity: .3; pointer-events: none; }
+.fm-name { overflow: hidden; text-overflow: ellipsis; }
+.fm-len { opacity: .75; }
+.fm-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 12px; max-width: 100%; cursor: ew-resize; background: #fff3; touch-action: none; }
+.fm-grip:hover, .fm-grip.on { background: #fff7; }
+.fm-grip:focus-visible { outline: 2px solid #fff; outline-offset: -2px; background: #fff7; }
+@media (pointer: coarse) { .fm-grip { width: 18px; max-width: 45%; } }
+@media (max-width: 560px) { .fm-part { padding: 0 2px 0 3px; text-overflow: clip; } .fm-name { text-overflow: clip; } }

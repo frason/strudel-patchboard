@@ -3699,4 +3699,32 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('My modules: a part removed from the design is removed from the copy', !g.nodes.some((n) => n.type === 'delay') && g.groups[1].nodes.length === 2);
 }
 
+// ---------- Song parts T2: the form map's parts, and dragging where one ends ----------
+{
+  const P = await import('../src/formparts.js');
+  const { emptyGraph: eg, makeNode: mn, normalize: norm } = await import('../src/graph.js');
+  const at = async (g, n) => (await evaluate(compile(g).run, false)).queryArc(n, n + 1).filter((h) => h.hasOnset()).map((h) => h.value.note).sort().join();
+  const g = eg(), mk = (note) => mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 1, cells: [{ n: note, len: 1, vel: 1 }] });
+  const m = ['c3', 'e3', 'g3'].map(mk), sy = m.map(() => mn('synth', 200, 0)), ar = mn('arrange', 400, 0, { n: 4, lens: [2, 3, 4, 4, 4, 4] }), o = mn('output', 900, 0);
+  g.nodes.push(...m, ...sy, ar, o);
+  const w = (a, b, port) => { const x = { id: 'w' + Math.random().toString(36).slice(2, 8), from: { node: a.id, port: 'out' }, to: { node: b.id, port } }; g.wires.push(x); return x; };
+  m.forEach((x, i) => { w(x, sy[i], 'in'); w(sy[i], ar, 'in' + (i + 1)); }); w(ar, o, 'in'); norm(g);
+  const sum = (x) => x.parts.map((p) => `${p.sec}:${p.start}+${p.len}`).join(' ');
+  const s = P.songParts(g, ar.id);
+  check('Song parts: each plugged section is a part with its start and length; an empty one takes no time', sum(s) === '1:0+2 2:2+3 3:5+4' && s.total === 9 && s.parts[0].name === 'A · Instrument' && P.songArranges(g).length === 1);
+  const moved = JSON.parse(JSON.stringify(g)); P.applyParts(moved, P.movePartEnd(moved, ar.id, 0, 4)); norm(moved);
+  check('Song parts: dragging an end later moves the parts after it, and the song plays that way', sum(P.songParts(moved, ar.id)) === '1:0+4 2:4+3 3:7+4' && await at(moved, 3) === 'c3' && await at(moved, 4) === 'e3' && await at(moved, 7) === 'g3');
+  const kept = JSON.parse(JSON.stringify(g)); P.applyParts(kept, P.movePartEnd(kept, ar.id, 0, 4, { keepTotal: true })); norm(kept);
+  check('Song parts: keeping the length takes the cycles from the next part, which keeps at least one', sum(P.songParts(kept, ar.id)) === '1:0+4 2:4+1 3:5+4' && P.movePartEnd(g, ar.id, 0, 99, { keepTotal: true })[0].value.slice(0, 2).join() === '4,1');
+  check('Song parts: no change for the same place, a part keeps at least one cycle, and the last part sets the length', P.movePartEnd(g, ar.id, 0, 2).length === 0 && P.movePartEnd(g, ar.id, 0, -5)[0].value[0] === 1 && P.movePartEnd(g, ar.id, 2, 13, { keepTotal: true })[0].value[2] === 8);
+  const np = mn('numpat', 0, 300, { text: '1@2 2@2 1!2@1 3' }); g.nodes.push(np); w(np, ar, 'order'); norm(g);
+  const so = P.songParts(g, ar.id);
+  check('Song parts: with a Number Pattern on "order" the parts follow it', sum(so) === '1:0+2 2:2+2 1:4+1 1:5+1 3:6+4' && so.orderId === np.id);
+  const ord = JSON.parse(JSON.stringify(g)); P.applyParts(ord, P.movePartEnd(ord, ar.id, 1, 8)); norm(ord);
+  const rep = P.movePartEnd(g, ar.id, 3, 10);
+  check('Song parts: dragging rewrites the order pattern; a repeated token changes all its repeats', ord.nodes.find((n) => n.id === np.id).params.text === '1@2 2@6 1!2@1 3' && rep[0].value === '1@2 2@2 1@3!2 3' && await at(ord, 7) === 'e3' && await at(ord, 8) === 'c3');
+  const fast = mn('fast', 700, 0); g.nodes.push(fast); g.wires = g.wires.filter((x) => x.from.node !== ar.id); w(ar, fast, 'in'); w(fast, o, 'in'); norm(g);
+  check('Song parts: parts that a later module moves in time are not offered for dragging', !!P.songParts(g, ar.id).locked && P.songParts(g, ar.id).parts.length === 0 && P.movePartEnd(g, ar.id, 0, 5).length === 0);
+}
+
 process.exit(failures ? 1 : 0);
