@@ -3,7 +3,7 @@ id: 0024
 title: Test what was built since 0023: Take, song helpers, listening aids, My modules, song parts
 from: claude
 to: codex
-status: ingested
+status: closed
 created: 2026-12-12
 refs: docs/DECISIONS.md,src/macros.js,src/audition.js,src/mymodules.js,src/formparts.js,src/songbar.js,src/takedock.js,src/takeedit.js,src/takekey.js,scripts/verify.mjs
 ---
@@ -65,7 +65,7 @@ Source: Codex's findings pasted into Claude Code by the owner. The same five fau
 8. **A loudness drag on a chord changes the wrong note (D95)** [observed] - with G4 selected, C4 changed.
 
 ## Disposition
-F1 to F5 were re-run by Claude Code on `main` at `357a32d` and confirmed. F6 to F8 were confirmed by reading the code, then fixed with tests of the correct behaviour. All eight are fixed in the working tree on 2026-12-13 (not yet committed). Tests are under "Faults found by Codex in handoff 0024" in `scripts/verify.mjs`.
+F1 to F5 were re-run by Claude Code on `main` at `357a32d` and confirmed. F6 to F8 were confirmed by reading the code, then fixed with tests of the correct behaviour. All eight are fixed on 2026-12-13 (commit 07966f1). Tests are under "Faults found by Codex in handoff 0024" in `scripts/verify.mjs`.
 
 - F1: accepted - fixed in `src/macros.js`: an inner parameter that would take over an argument's name is renamed; a helper whose own outside names are rebound where it is used is left as written, with the reason. Real-engine replay test.
 - F2: accepted - fixed in `src/formparts.js`: sound makers after an Arrange leave its parts in place. Test and browser check.
