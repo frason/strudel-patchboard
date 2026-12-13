@@ -113,10 +113,14 @@ function analyze(src, why) {
   return { ast, comments, stmts, defs };
 }
 
-// the calls that can be written out now (outermost first: one inside the arguments of another is written out on the next pass)
-function usesIn(src, a) {
+// the calls that can be written out now (outermost first: one inside the arguments of another is written out on the next pass).
+// Both limits are checked while the edits are made, not after: a helper that repeats a long argument would otherwise build hundreds of megabytes of
+// text only to have it thrown away. `room` is how many characters the code may still grow, `uses` how many more uses may be written out.
+function usesIn(src, a, room, uses) {
   const { ast, stmts, defs } = a, edits = [];
+  let grown = 0, over = null;
   const visit = (n) => {
+    if (over) return;
     if (n.type === 'CallExpression') {
       let d = null, obj = null;
       if (n.callee.type === 'MemberExpression' && !n.callee.computed && defs.has(n.callee.property.name) && defs.get(n.callee.property.name).kind === 'register') { d = defs.get(n.callee.property.name); obj = n.callee.object; if (n.arguments.length !== d.params.length - 1) d = null; }
@@ -125,18 +129,24 @@ function usesIn(src, a) {
         const map = new Map(), text = (x) => (simple.has(x.type) ? src.slice(x.start, x.end) : '(' + src.slice(x.start, x.end) + ')');
         (d.kind === 'register' ? d.params.slice(0, -1) : d.params).forEach((p, i) => map.set(p, text(n.arguments[i])));
         if (d.kind === 'register') map.set(d.pat, text(obj));
+        if (edits.length >= uses) { over = 'uses'; return; }
         const body = d.fn.body, hits = refs(body, new Set(d.params), new Set(), []).sort((x, y) => y.start - x.start);
+        const size = hits.reduce((sum, h) => sum + map.get(h.name).length - (h.end - h.start), body.end - body.start);   // before it is built
+        if (size - (n.end - n.start) > room + src.length) { over = 'growth'; return; }
         let t = src.slice(body.start, body.end);
         for (const h of hits) t = t.slice(0, h.start - body.start) + map.get(h.name) + t.slice(h.end - body.start);
         if (!t.includes('`')) t = t.replace(/\s*\n\s*/g, ' ');   // one line, so every later line keeps its number
-        edits.push({ start: n.start, end: n.end, text: d.kind === 'let' ? '(' + t + ')' : t, name: d.name });
+        const out = d.kind === 'let' ? '(' + t + ')' : t;
+        grown += out.length - (n.end - n.start);
+        if (grown > room) { over = 'growth'; return; }
+        edits.push({ start: n.start, end: n.end, text: out, name: d.name });
         return;
       }
     }
     for (const k of kids(n)) visit(k);
   };
   for (const st of ast.body) { if (!stmts.some((d) => d.st === st)) visit(st); }
-  return edits;
+  return { edits, over };
 }
 const apply = (src, edits) => { let out = src; for (const e of [...edits].sort((x, y) => y.start - x.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end); return out; };
 
@@ -148,13 +158,13 @@ export function expandMacros(code) {
   if (!a) return none;
   if (a.tooMany) return { ...none, notes: [`More than ${MAX_DEFS} helpers are defined, so none were written out.`] };
   for (let pass = 0; pass < MAX_PASSES && a && a.defs.size; pass++) {
-    const edits = usesIn(cur, a); if (!edits.length) break;
+    const { edits, over } = usesIn(cur, a, code.length + MAX_GROWTH - cur.length, MAX_USES - total);
+    if (over === 'uses') return { ...none, why, notes: [`The song uses its helpers more than ${MAX_USES} times, so they were not written out.`] };
+    if (over === 'growth') return { ...none, why, notes: ['Writing the helpers out would make the code much longer, so they were left as they are.'] };
+    if (!edits.length) break;
     total += edits.length;
-    if (total > MAX_USES) return { ...none, why, notes: [`The song uses its helpers more than ${MAX_USES} times, so they were not written out.`] };
     for (const e of edits) usesOf.set(e.name, (usesOf.get(e.name) || 0) + 1);
-    const next = apply(cur, edits);
-    if (next.length > code.length + MAX_GROWTH) return { ...none, why, notes: ['Writing the helpers out would make the code much longer, so they were left as they are.'] };
-    cur = next; a = analyze(cur, why);
+    cur = apply(cur, edits); a = analyze(cur, why);
   }
   // the definitions that were written out (or never used) are blanked, line for line; one that is still called somewhere stays, so nothing breaks
   if (a && a.defs.size) {

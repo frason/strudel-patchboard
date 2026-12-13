@@ -1297,7 +1297,7 @@ The speakers. Every sound wired in becomes its own $: line, all playing together
 | X14.1 | Replay songs with helpers in the real engine against what strudel.cc would play: `register` chains, `let` arrows, helpers using helpers to four levels, the same parameter used twice, argument expressions with minus and operators (bracketing), methods after a use. Events equal or a skip line that says why. |
 | X14.2 | Name capture and shadowing: a parameter named like a method, a helper or a top-level variable; inner arrows that reuse a name; a helper named like a Strudel function or like an Object property (`toString`, `constructor`, `__proto__`). |
 | X14.3 | Every refusal reason in `src/macros.js` is reachable and truthful; a refused helper never removes code that still calls it. Line numbers in import messages still point at the right lines, including with template strings and CRLF. |
-| X14.4 | Limits and time: 60 definitions, 300 uses, 80,000 characters of growth. Time and memory to import large inputs. Known: the growth limit is checked only after a pass has built its whole text (see Part D). |
+| X14.4 | Limits and time: 60 definitions, 300 uses, 80,000 characters of growth. Time and memory to import large inputs. The growth limit was once checked only after a pass had built its whole text (see Part D). |
 | X14.5 | Guard: nothing that the guard refuses today is admitted by writing a helper out (computed lookups, `constructor`, strings built into calls, names that shadow a global). Nothing in the song is run. |
 
 ### X15. Listening aids: Solo and Song / Loop (D97)
@@ -1353,7 +1353,7 @@ Confirm each is still reproducible and say so; report siblings as new.
 | 0015 F6 | Stop mutes delay/reverb tails, a silent restart brings them back. |
 | 0015 F7 | Stop does not cancel a pending Start. |
 | 0017 F1 to F9 | Rooms core: board byte cap, per-field overwrite, cable order, undo holes, partial transactions, optimistic view, UTF-16 byte count, capability contradictions, coalescing claim. |
-| X14.4 | Writing out helpers checks its 80,000-character limit only after building a pass: an 83,000-character input with 250 uses of a helper that repeats its argument 3,000 times takes about 36 s and 785 MB in node before it is refused (2026-12-12). |
+| X14.4 | Fixed 2026-12-13, confirm and look for siblings: the 80,000-character limit on written-out helpers was checked only after a pass had built its text (83,000 characters of input took 36 s and 785 MB to be refused). |
 | Not yet checked | Node pulses, step flashes and code highlights on screen with a Source in a playing board; real `release(0)` on a long sample; Safari, Firefox, phone. |
 
 ## Result format

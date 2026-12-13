@@ -3636,6 +3636,13 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Macros: code that is not valid, or has no helpers, comes back untouched', !expandMacros('$: s("bd"').changed && expandMacros('$: s("bd")').code === '$: s("bd")' && !expandMacros('register(').changed);
   const growth = 'let f = (a) => stack(' + Array.from({ length: 40 }, () => 's(a)').join(',') + ')\n' + Array.from({ length: 400 }, () => '$: f("bd")').join('\n');
   check('Macros: a song that would grow past the limits is left as written', !expandMacros(growth).changed);
+  { // the limits are checked while the text is being made: this input took 36 s and 785 MB when they were checked afterwards
+    const huge = `let f = (a) => stack(${Array(3000).fill('a').join(',')})\n` + Array(250).fill(`$: f("${'c '.repeat(150)}")`).join('\n');
+    const t0 = Date.now(), r = expandMacros(huge), ms = Date.now() - t0;
+    check('Macros: a helper that repeats a long argument is refused before its text is built (' + ms + ' ms)', !r.changed && r.code === huge && /much longer/.test(r.notes[0] || '') && ms < 2000);
+    const many = expandMacros('let f = (a) => s(a)\n' + Array(301).fill('$: f("bd")').join('\n')), most = expandMacros('let f = (a) => s(a)\n' + Array(300).fill('$: f("bd")').join('\n'));
+    check('Macros: 300 uses are written out and 301 are refused with the reason', most.changed && most.expanded === 300 && !many.changed && /more than 300/.test(many.notes[0] || ''));
+  }
 }
 
 // ---------- Auditioning: solo a sound maker, loop one section of an Arrange (T1, D97) ----------
