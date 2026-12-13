@@ -216,6 +216,47 @@ const SECTIONS = [
     'Every starter and every curated library board loads and plays (`scripts/ui-pass.mjs`).',
     'AI helper: no key leaves the browser; the pack text is correct; a bad reply cannot execute.',
   ]],
+  ['X13', 'Take: playhead, Key, editor and length (D92, D93, D95)', [
+    'Key on a Take: unplugging gives back exactly the played notes (`events` never change); plug, unplug, swap Keys, undo and redo. Detect on: chromatic notes, one note, two hundred notes, pentatonic to seven-note keys, notes near MIDI 0 and 127.',
+    'Code from a keyed Take imports back as a Take of the moved notes; Grab and Bake of a keyed Take give the moved notes.',
+    'Every editor operation (move, resize, Alt-drag, copy, paste, duplicate, quantize with strength, legato, transpose, stretch, reverse, loudness) on none, one and all notes: no negative start or length, no note outside 0..127, one undo step each.',
+    'Length: the stepper and the end line. Shorter than the last note cuts the notes past the end in one undo step; longer adds silent bars; 0 follows the last note. Compare compiled events over the whole length with the roll.',
+    'Playhead: position through Fast, Slow and Reverse after the Take; hidden when muted, empty, after Cat or Arrange, and with animations off.',
+    'MIDI in: the port is opened before listening (real keyboard in Chrome, if one is at hand; otherwise could not test).',
+  ]],
+  ['X14', 'Song helpers written out on import (D96; importer and guard)', [
+    'Replay songs with helpers in the real engine against what strudel.cc would play: `register` chains, `let` arrows, helpers using helpers to four levels, the same parameter used twice, argument expressions with minus and operators (bracketing), methods after a use. Events equal or a skip line that says why.',
+    'Name capture and shadowing: a parameter named like a method, a helper or a top-level variable; inner arrows that reuse a name; a helper named like a Strudel function or like an Object property (`toString`, `constructor`, `__proto__`).',
+    'Every refusal reason in `src/macros.js` is reachable and truthful; a refused helper never removes code that still calls it. Line numbers in import messages still point at the right lines, including with template strings and CRLF.',
+    'Limits and time: 60 definitions, 300 uses, 80,000 characters of growth. Time and memory to import large inputs. Known: the growth limit is checked only after a pass has built its whole text (see Part D).',
+    'Guard: nothing that the guard refuses today is admitted by writing a helper out (computed lookups, `constructor`, strings built into calls, names that shadow a global). Nothing in the song is run.',
+  ]],
+  ['X15', 'Listening aids: Solo and Song / Loop (D97)', [
+    'Solo on every sound maker: one, two, a solo inside a group, under a Mixer (with its own strip solo and mute), a solo of a muted module, deleting a soloed module, undo after a solo.',
+    'Loop a section: Arrange with a Number Pattern on "order", two Arranges, an empty input, a section number larger than the inputs, the Arrange feeding two modules.',
+    'Never saved or shared: board JSON, code panel, share link, export, rooms messages and Saves are identical with and without a solo or loop.',
+    'Changing Solo or Loop while playing, then Stop and Start; Record (WAV) and Grab while auditioning: say which of the two sounds each one captures and whether that is what a person would expect.',
+  ]],
+  ['X16', 'My modules: saved sets and linked copies (D98)', [
+    'Save, add copies, change a knob, a cable, add and delete a module in one copy, then Update copies: every other copy matches, keeps its "own" settings and its cables to the rest of the board; one undo restores everything.',
+    'Odd states: a copy with a member deleted or ungrouped, members added from another copy, two members claiming one slot, a module in two groups, a copy of a module that is `single`, muted and collapsed copies, duplicate and paste of a copy.',
+    'Limits: Update copies where the result passes 400 modules, 1,500 cables or 100 members in a group. What do save, reload, share and a room do with such a board?',
+    'Hostile or damaged data: `macro`, `slots`, `own` in a board file or share link; `pb.modules` in local storage edited by hand, corrupted or full. Nothing crashes and nothing unclean reaches a board.',
+    'Rooms (local server): two people add and update copies at the same time; a watcher cannot; the boards converge and keep their links.',
+  ]],
+  ['X17', 'Song parts: drag where each part ends (D99)', [
+    'Pointer and arrow keys, with "Keep the song the same length" off and on: parts stay whole cycles, at least 1 and at most 9999; the compiled events move exactly as the bar shows; Undo in the window undoes only changes made there.',
+    'Order patterns: `1 2 1`, `1!3@4 2`, `<...>`, unknown section numbers, an unwired input in the middle, an input that compiles to nothing. Each drag writes text that parses to what was shown.',
+    'Which modules after an Arrange move time: try every module and effect (including every one in the `effect` and `view` categories, which the bar treats as steady) and report any that moves the boundaries while the bar stays.',
+    'Imported long songs (more than six sections, nested Arranges); two Arranges on one Output; the board changing under the open window (undo, rooms, delete the Arrange).',
+    'Phone width and touch, 200% zoom, keyboard only, screen reader names on the drag handles; drag while playing.',
+  ]],
+  ['X18', 'Smaller changes since the rooms review (D94 and after)', [
+    'Lesson links: `#lesson=<id>` on a first visit, over a board of your own, unknown and malformed ids, together with share and room links; the address is cleared by New, a file and an import.',
+    'Switched-off modules stay in the code as comments: names, note text and code-module text with line breaks cannot turn a comment back into live code; import of such code; strudel.cc plays the same as the app.',
+    'Random Notes with a Key shows and locks the key and scale in effect; Instrument envelope switch off writes no envelope and keeps the settings.',
+    'Send feedback: the prefilled GitHub address holds no board content, link, key or name; very long browser strings.',
+  ]],
 ];
 for (const [id, title, items] of SECTIONS) {
   w(`### ${id}. ${title}`);
@@ -243,6 +284,7 @@ for (const [a, b] of [
   ['0015 F6', 'Stop mutes delay/reverb tails, a silent restart brings them back.'],
   ['0015 F7', 'Stop does not cancel a pending Start.'],
   ['0017 F1 to F9', 'Rooms core: board byte cap, per-field overwrite, cable order, undo holes, partial transactions, optimistic view, UTF-16 byte count, capability contradictions, coalescing claim.'],
+  ['X14.4', 'Writing out helpers checks its 80,000-character limit only after building a pass: an 83,000-character input with 250 uses of a helper that repeats its argument 3,000 times takes about 36 s and 785 MB in node before it is refused (2026-12-12).'],
   ['Not yet checked', 'Node pulses, step flashes and code highlights on screen with a Source in a playing board; real `release(0)` on a long sample; Safari, Firefox, phone.'],
 ]) w(`| ${a} | ${esc(b)} |`);
 w();
