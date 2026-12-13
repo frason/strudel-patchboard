@@ -2,6 +2,7 @@
 // the audio analysers) and draw it. They never change the sound or the code, except Scope's .analyze(n) tag.
 import { scopeId, nodeById } from './graph.js';
 import { getPrefs } from './prefs.js';
+import { takeCycles } from './takecode.js';
 
 const accent = () => (getComputedStyle(document.getElementById('app') || document.body).getPropertyValue('--accent') || '#f3c9a0').trim();
 const NOTE_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
@@ -212,15 +213,17 @@ export function createViews({ board, store, engine, getEvaluated }) {
     ctx.stroke();
   }
 
-  const takeBars = new WeakMap();   // events array -> bars it spans, so a frame does not scan the notes again
+  const takeSizes = new WeakMap();   // events array -> how many bars the pattern really has (and the settings that answer came from), so a frame does not snap the notes again
   function playheads(g, now) {
     for (const n of g.nodes) {
       if (n.type === 'take') {   // one bar of the take is one cycle (see takecode.js), so the cycle gives the place in the take
         const ev = Array.isArray(n.params.events) ? n.params.events : [], info = n.muted || !ev.length ? null : timeInfo(g, n.id);
         if (!info) { board.setTakeHead(n.id, null); continue; }
         const beats = n.params.beats || 4;
-        let bars = takeBars.get(ev);
-        if (bars === undefined) { bars = Math.max(1, Math.ceil(Math.max(Number(n.params.len) || 0, ...ev.map((e) => e.t + e.d)) / beats)); takeBars.set(ev, bars); }
+        const key = `${beats} ${n.params.grid} ${n.params.len}`;
+        let size = takeSizes.get(ev);
+        if (size?.key !== key) { size = { key, bars: takeCycles(n.params) }; takeSizes.set(ev, size); }
+        const bars = size.bars;
         const frac = ((((now * info.scale) % bars) + bars) % bars) / bars;
         board.setTakeHead(n.id, (info.rev ? 1 - frac : frac) * bars * beats);
         continue;

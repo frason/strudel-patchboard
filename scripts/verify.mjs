@@ -3226,6 +3226,13 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   const g = LESSONS.find((l) => l.id === 'song').graph(), made = await makeShareFragment(g);
   const back = made.fragment ? await readShareFragment(made.fragment) : { error: 'no fragment' };
   check('Share: a board packs into a link and reads back as the same board (same code), and the link holds only the graph (no settings, keys or saves)', made.fragment && made.fragment.startsWith(SHARE_PREFIX) && back.graph && compile(back.graph).code === compile(g).code && !/key|apiKey|secret/i.test(JSON.stringify({ v: 1, kind: 'patchboard-board', graph: back.graph }).replace(/"keyboard"|"key"\s*:\s*"?\w*/g, '')));
+  {
+    const { emptyGraph: eg, makeNode: mn, normalize: nz } = await import('../src/graph.js');
+    const h = eg(), events = [{ t: 0, d: 1, n: 60, v: 0.8 }], t = mn('take', 0, 0, { events, versions: [{ at: 1, bpm: 120, beats: 4, len: 0, grid: 4, events }] }), o = mn('output', 0, 0, {});
+    h.nodes.push(t, o); h.wires.push({ id: 'w1', from: { node: t.id, port: 'out' }, to: { node: o.id, port: 'in' } }); nz(h);
+    const kept = JSON.stringify(h), r = await readShareFragment((await makeShareFragment(h)).fragment), rt = r.graph.nodes.find((n) => n.type === 'take');
+    check('Share: a link leaves out a Take\'s earlier takes, keeps its notes and code, and does not change the board it was made from', rt.params.versions.length === 0 && rt.params.events.length === 1 && r.code === compile(h).code && JSON.stringify(h) === kept && t.params.versions.length === 1);
+  }
   const { deflateRawSync } = await import('node:zlib');
   const enc = (obj) => SHARE_PREFIX + Buffer.from(deflateRawSync(Buffer.from(JSON.stringify(obj)))).toString('base64url');
   const bombs = [enc({ v: 1, kind: 'patchboard-board', graph: { v: 1, nodes: [], wires: [], pad: 'x'.repeat(4_000_000) } }), SHARE_PREFIX + 'not base64 !!', SHARE_PREFIX + 'AAAA', '#other=abc', enc({ v: 2, kind: 'patchboard-board', graph: {} }), enc({ v: 1, kind: 'patchboard-board', graph: { v: 1, nodes: [{ id: 'x', type: 'nonsense', x: 0, y: 0, params: {} }], wires: [] } })];
@@ -3643,6 +3650,15 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
     const many = expandMacros('let f = (a) => s(a)\n' + Array(301).fill('$: f("bd")').join('\n')), most = expandMacros('let f = (a) => s(a)\n' + Array(300).fill('$: f("bd")').join('\n'));
     check('Macros: 300 uses are written out and 301 are refused with the reason', most.changed && most.expanded === 300 && !many.changed && /more than 300/.test(many.notes[0] || ''));
   }
+}
+
+// ---------- Take playhead: it moves at the speed of the pattern that is written ----------
+{
+  const { takeCycles, takeToPattern } = await import('../src/takecode.js');
+  const events = Array.from({ length: 8 }, (_, i) => ({ t: i, d: i === 7 ? 1.1 : 0.5, n: 60 + i, v: 0.8 }));   // the last note ends at 8.1 beats: past the second bar line
+  const written = (p) => takeToPattern({ bpm: 120, beatsPerBar: p.beats, events: p.events, length: p.len || undefined }, { grid: p.grid }).bars;
+  const cases = [{ beats: 4, grid: 4, len: 0, events }, { beats: 4, grid: 24, len: 0, events }, { beats: 4, grid: 4, len: 16, events }, { beats: 3, grid: 2, len: 0, events }];
+  check('Take playhead: the bar count is the one the code is written with, also when a note runs a little past a bar line', takeCycles(cases[0]) === 2 && cases.every((p) => takeCycles(p) === written(p)));
 }
 
 // ---------- Auditioning: solo a sound maker, loop one section of an Arrange (T1, D97) ----------

@@ -20,8 +20,10 @@ async function pipe(bytes, stream, limit = Infinity) {
 }
 
 // graph -> '#share=...' (or an error text). `plain` is the only thing packed: { v: 1, kind: 'patchboard-board', graph }.
+// A Take's earlier takes are left out: they are the person's history, not the board, and they can be most of a link's length. A patch file keeps them.
+const forLink = (n) => (n.params?.versions?.length ? { ...n, params: { ...n.params, versions: [] } } : n);
 export async function makeShareFragment(graph) {
-  const text = JSON.stringify({ v: 1, kind: 'patchboard-board', graph: { v: graph.v, nodes: graph.nodes, wires: graph.wires, groups: graph.groups || [] } });
+  const text = JSON.stringify({ v: 1, kind: 'patchboard-board', graph: { v: graph.v, nodes: graph.nodes.map(forLink), wires: graph.wires, groups: graph.groups || [] } });
   const bytes = await pipe(new TextEncoder().encode(text), new CompressionStream('deflate-raw'));
   const frag = SHARE_PREFIX + toB64Url(bytes);
   return frag.length > MAX_LINK_CHARS ? { error: `This board is too big for a link (${Math.round(frag.length / 1000)} thousand characters; the limit is ${MAX_LINK_CHARS / 1000} thousand). Use Export, Patch file, and send the file.` } : { fragment: frag };

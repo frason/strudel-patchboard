@@ -44,6 +44,10 @@ export function quantizeTake(take, { grid = 24, overlap } = {}) {
   return { steps, lanes, T, grid, bars: Math.max(1, Math.ceil(total / T)), shortened, dropped };
 }
 
+// how many bars (cycles) a Take module's pattern lasts, counted the way the code is written: after the notes are snapped to its grid. The playhead needs
+// exactly this number; counting the raw notes gives one bar too many when the last note runs a little past a bar line, and the line then moves too slowly.
+export const takeCycles = (p) => quantizeTake({ beatsPerBar: p.beats, events: p.events, length: Number(p.len) > 0 ? Number(p.len) : undefined }, { grid: Number(p.grid) || 4 }).bars;
+
 const tokens = (stepsInSection, from, to) => {
   const out = []; let cur = from;
   for (const st of stepsInSection) {

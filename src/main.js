@@ -2208,6 +2208,7 @@ async function openSharedLink() {
   showModal('Open a shared board?', body);
 }
 openSharedLink();
+window.addEventListener('hashchange', () => openSharedLink());   // a share link pasted into a tab that is already open (it does nothing for other addresses)
 // ---------- a link to a lesson (#lesson=<id>): open it, asking first when there is a board of the person's own on the screen ----------
 function openLessonLink(atStart) {
   const hash = atStart ? startHash : location.hash;
