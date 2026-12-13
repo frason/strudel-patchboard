@@ -17,8 +17,24 @@ export function sectionOf(g, arrangeId, nodeId) {
 }
 export const arranges = (g) => g.nodes.filter((n) => n.type === 'arrange');
 
+// What a soloed module needs in order to be heard: what feeds it, and the sound makers it plays through further on (a soloed sequencer still needs its
+// Instrument), with what else those need on their other inputs, such as the rhythm that sets off an Instrument's notes.
+function heardThrough(g, id) {
+  const keep = upstream(g, id), seen = new Set([id]), todo = [id];
+  while (todo.length) {
+    const x = todo.pop();
+    for (const w of g.wires) {
+      if (w.from.node !== x || w.to.port.startsWith('p:')) continue;
+      const n = nodeById(g, w.to.node); if (!n) continue;
+      if (SOLOABLE(n)) { keep.add(n.id); for (const o of g.wires) if (o.to.node === n.id && o.to.port !== w.to.port) for (const y of upstream(g, o.from.node)) keep.add(y); }
+      if (!seen.has(n.id)) { seen.add(n.id); todo.push(n.id); }
+    }
+  }
+  return keep;
+}
+
 // The patch to play while auditioning.
-//   solo: Set of module ids. Every sound maker that is not one of them, and not feeding one of them, is muted.
+//   solo: Set of module ids. Every sound maker that is not one of them, and not needed to hear one of them, is muted.
 //   loop: { arrange: id, section: n } plays that section forever: the Arrange is taken out and its section joins what the Arrange fed.
 // With nothing to audition the patch itself comes back.
 export function auditionGraph(g, { solo = null, loop = null } = {}) {
@@ -35,7 +51,7 @@ export function auditionGraph(g, { solo = null, loop = null } = {}) {
     }
   }
   if (hasSolo) {
-    const keep = new Set(); for (const id of solo) if (nodeById(out, id)) for (const x of upstream(out, id)) keep.add(x);
+    const keep = new Set(); for (const id of solo) if (nodeById(out, id)) for (const x of heardThrough(out, id)) keep.add(x);
     for (const n of out.nodes) if (SOLOABLE(n) && !keep.has(n.id)) n.muted = true;
   }
   return out;

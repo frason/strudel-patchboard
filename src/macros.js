@@ -64,6 +64,30 @@ function refs(n, names, shadow, out, parent = null) {
   return out;
 }
 
+// the names a piece of code uses that it does not bind itself (not property names)
+function free(n, shadow = new Set(), out = new Set(), parent = null) {
+  if (n.type === 'Identifier') { if (!shadow.has(n.name) && !(parent && parent.type === 'MemberExpression' && parent.property === n && !parent.computed)) out.add(n.name); return out; }
+  const sh = n.type === 'ArrowFunctionExpression' ? new Set([...shadow, ...n.params.map((p) => p.name)]) : shadow;
+  for (const k of kids(n)) if (!(n.type === 'ArrowFunctionExpression' && n.params.includes(k))) free(k, sh, out, n);
+  return out;
+}
+
+// An argument is put inside the body, where an inner arrow function may use the same name for its own parameter and take the argument's name over
+// (`x => x.add(amount)` with amount written as `x`). Those parameters get another name. Returns the text changes on the body.
+function renames(body, taken, all) {
+  const out = [];
+  const walk = (n) => {
+    if (n.type === 'ArrowFunctionExpression') for (const p of n.params) if (taken.has(p.name)) {
+      let k = 1, to = all.has('x') ? p.name + '_1' : 'x'; while (all.has(to)) to = p.name + '_' + (++k);   // x is the name the importer knows these functions by
+      all.add(to);
+      for (const h of [p, ...refs(n.body, new Set([p.name]), new Set(), [])]) out.push({ start: h.start, end: h.end, to });
+    }
+    for (const k of kids(n)) walk(k);
+  };
+  walk(body);
+  return out;
+}
+
 const simple = new Set(['Literal', 'Identifier', 'CallExpression', 'MemberExpression', 'TemplateLiteral', 'ArrayExpression']);
 
 // the helpers a piece of code defines at its top level, and which of them can be written out. Returns { ast, comments, stmts, defs, why }.
@@ -119,22 +143,28 @@ function analyze(src, why) {
 function usesIn(src, a, room, uses) {
   const { ast, stmts, defs } = a, edits = [];
   let grown = 0, over = null;
-  const visit = (n) => {
+  const visit = (n, shadow = new Set()) => {
     if (over) return;
     if (n.type === 'CallExpression') {
       let d = null, obj = null;
       if (n.callee.type === 'MemberExpression' && !n.callee.computed && defs.has(n.callee.property.name) && defs.get(n.callee.property.name).kind === 'register') { d = defs.get(n.callee.property.name); obj = n.callee.object; if (n.arguments.length !== d.params.length - 1) d = null; }
       else if (n.callee.type === 'Identifier' && defs.has(n.callee.name) && defs.get(n.callee.name).kind === 'let') { d = defs.get(n.callee.name); if (n.arguments.length !== d.params.length) d = null; }
+      // the other way round: a name the body uses from outside must not be a parameter of an arrow function around this use
+      const outside = d && free(d.fn.body, new Set(d.params));
+      if (outside && [...outside].some((x) => shadow.has(x))) { a.why.set(d.name, 'a name it uses means something else where it is called'); d = null; }
       if (d && n.arguments.every((x) => x.type !== 'SpreadElement')) {
         const map = new Map(), text = (x) => (simple.has(x.type) ? src.slice(x.start, x.end) : '(' + src.slice(x.start, x.end) + ')');
         (d.kind === 'register' ? d.params.slice(0, -1) : d.params).forEach((p, i) => map.set(p, text(n.arguments[i])));
         if (d.kind === 'register') map.set(d.pat, text(obj));
         if (edits.length >= uses) { over = 'uses'; return; }
-        const body = d.fn.body, hits = refs(body, new Set(d.params), new Set(), []).sort((x, y) => y.start - x.start);
-        const size = hits.reduce((sum, h) => sum + map.get(h.name).length - (h.end - h.start), body.end - body.start);   // before it is built
+        const body = d.fn.body, given = new Set();
+        for (const x of [...n.arguments, ...(obj ? [obj] : [])]) free(x, new Set(), given);
+        const all = new Set([...given, ...free(body), ...d.params]);
+        const hits = [...refs(body, new Set(d.params), new Set(), []).map((h) => ({ start: h.start, end: h.end, to: map.get(h.name) })), ...renames(body, given, all)].sort((x, y) => y.start - x.start);
+        const size = hits.reduce((sum, h) => sum + h.to.length - (h.end - h.start), body.end - body.start);   // before it is built
         if (size - (n.end - n.start) > room + src.length) { over = 'growth'; return; }
         let t = src.slice(body.start, body.end);
-        for (const h of hits) t = t.slice(0, h.start - body.start) + map.get(h.name) + t.slice(h.end - body.start);
+        for (const h of hits) t = t.slice(0, h.start - body.start) + h.to + t.slice(h.end - body.start);
         if (!t.includes('`')) t = t.replace(/\s*\n\s*/g, ' ');   // one line, so every later line keeps its number
         const out = d.kind === 'let' ? '(' + t + ')' : t;
         grown += out.length - (n.end - n.start);
@@ -143,7 +173,8 @@ function usesIn(src, a, room, uses) {
         return;
       }
     }
-    for (const k of kids(n)) visit(k);
+    const sh = n.type === 'ArrowFunctionExpression' ? new Set([...shadow, ...n.params.map((p) => p.name)]) : shadow;
+    for (const k of kids(n)) visit(k, sh);
   };
   for (const st of ast.body) { if (!stmts.some((d) => d.st === st)) visit(st); }
   return { edits, over };
@@ -158,6 +189,7 @@ export function expandMacros(code) {
   if (!a) return none;
   if (a.tooMany) return { ...none, notes: [`More than ${MAX_DEFS} helpers are defined, so none were written out.`] };
   for (let pass = 0; pass < MAX_PASSES && a && a.defs.size; pass++) {
+    a.why = why;
     const { edits, over } = usesIn(cur, a, code.length + MAX_GROWTH - cur.length, MAX_USES - total);
     if (over === 'uses') return { ...none, why, notes: [`The song uses its helpers more than ${MAX_USES} times, so they were not written out.`] };
     if (over === 'growth') return { ...none, why, notes: ['Writing the helpers out would make the code much longer, so they were left as they are.'] };

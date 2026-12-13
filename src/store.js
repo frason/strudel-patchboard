@@ -26,7 +26,8 @@ export const storage = {
 
 export function createStore(initial) {
   let graph = initial;
-  let undo = [], redo = [];
+  let undo = [], redo = [];   // { json, tag }
+  let tag = null;   // a name that belongs to the board on screen and travels with it through undo and redo (the id of the lesson it is)
   let lastKey = null, lastAt = 0;
   let fresh = false;   // true from a replace() until the next change: the automatic tidy after a load can join that one undo step
   const subs = new Set();
@@ -57,6 +58,8 @@ export function createStore(initial) {
     get graph() { return graph; },
     get canUndo() { return undo.length > 0; },
     get canRedo() { return redo.length > 0; },
+    get tag() { return tag; },
+    setTag(t) { tag = t || null; },
     subscribe(f) { subs.add(f); return () => subs.delete(f); },
     onSave(f) { saveSubs.add(f); return () => saveSubs.delete(f); },
     // mutate a draft copy; coalesce lets a knob drag or node drag count as one undo step
@@ -68,7 +71,7 @@ export function createStore(initial) {
       const now = Date.now();
       fresh = false;
       if (!(coalesce && coalesce === lastKey && now - lastAt < 700)) {
-        undo.push(JSON.stringify(graph));
+        undo.push({ json: JSON.stringify(graph), tag });
         if (undo.length > 200) undo.shift();
       }
       lastKey = coalesce; lastAt = now;
@@ -101,7 +104,7 @@ export function createStore(initial) {
     replace(next, label = '') {
       const g = validateShape(clone(next));
       normalize(g);
-      undo.push(JSON.stringify(graph));
+      undo.push({ json: JSON.stringify(graph), tag }); tag = null;
       redo = []; lastKey = null; fresh = true;
       graph = g;
       emit({ label, replaced: true });
@@ -109,15 +112,15 @@ export function createStore(initial) {
     },
     undo() {
       if (!undo.length) return false;
-      redo.push(JSON.stringify(graph));
-      graph = JSON.parse(undo.pop()); lastKey = null; fresh = false;
+      redo.push({ json: JSON.stringify(graph), tag });
+      const back = undo.pop(); graph = JSON.parse(back.json); tag = back.tag; lastKey = null; fresh = false;
       emit({ label: 'undo', replaced: true }); scheduleSave();
       return true;
     },
     redo() {
       if (!redo.length) return false;
-      undo.push(JSON.stringify(graph));
-      graph = JSON.parse(redo.pop()); lastKey = null; fresh = false;
+      undo.push({ json: JSON.stringify(graph), tag });
+      const on = redo.pop(); graph = JSON.parse(on.json); tag = on.tag; lastKey = null; fresh = false;
       emit({ label: 'redo', replaced: true }); scheduleSave();
       return true;
     },

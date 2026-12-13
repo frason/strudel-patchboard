@@ -3,6 +3,7 @@
 import { scopeId, nodeById } from './graph.js';
 import { getPrefs } from './prefs.js';
 import { takeCycles } from './takecode.js';
+import { timeMap } from './playtime.js';
 
 const accent = () => (getComputedStyle(document.getElementById('app') || document.body).getPropertyValue('--accent') || '#f3c9a0').trim();
 const NOTE_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
@@ -23,25 +24,6 @@ function upstream(g, id) {
   };
   walk(id);
   return seen;
-}
-
-// Where in its pattern a sequencer is, estimated from Strudel's own clock and any Fast / Slow / Reverse after it.
-function timeInfo(g, id) {
-  let scale = 1, rev = false, cur = id;
-  const seen = new Set([id]);
-  for (;;) {
-    const w = g.wires.find((x) => x.from.node === cur && !x.to.port.startsWith('p:'));
-    if (!w) return { scale, rev };
-    const nx = nodeById(g, w.to.node);
-    if (!nx || seen.has(nx.id)) return { scale, rev };
-    seen.add(nx.id);
-    if (nx.type === 'fast' || nx.type === 'slow') {
-      if (g.wires.some((x) => x.to.node === nx.id && x.to.port === 'p:n')) return null; // speed driven by a cable: unknown
-      scale *= nx.type === 'fast' ? nx.params.n : 1 / nx.params.n;
-    } else if (nx.type === 'rev') rev = !rev;
-    else if (nx.type === 'cat' || nx.type === 'arrange') return null;
-    cur = nx.id;
-  }
 }
 
 export function createViews({ board, store, engine, getEvaluated }) {
@@ -217,24 +199,22 @@ export function createViews({ board, store, engine, getEvaluated }) {
   function playheads(g, now) {
     for (const n of g.nodes) {
       if (n.type === 'take') {   // one bar of the take is one cycle (see takecode.js), so the cycle gives the place in the take
-        const ev = Array.isArray(n.params.events) ? n.params.events : [], info = n.muted || !ev.length ? null : timeInfo(g, n.id);
+        const ev = Array.isArray(n.params.events) ? n.params.events : [], info = n.muted || !ev.length ? null : timeMap(g, n.id);
         if (!info) { board.setTakeHead(n.id, null); continue; }
         const beats = n.params.beats || 4;
         const key = `${beats} ${n.params.grid} ${n.params.len}`;
         let size = takeSizes.get(ev);
         if (size?.key !== key) { size = { key, bars: takeCycles(n.params) }; takeSizes.set(ev, size); }
         const bars = size.bars;
-        const frac = ((((now * info.scale) % bars) + bars) % bars) / bars;
-        board.setTakeHead(n.id, (info.rev ? 1 - frac : frac) * bars * beats);
+        board.setTakeHead(n.id, (((info.at(now) % bars) + bars) % bars) * beats);
         continue;
       }
       if (!['melody', 'rhythm', 'chords', 'drums'].includes(n.type)) continue;
-      const info = n.muted ? null : timeInfo(g, n.id);
+      const info = n.muted ? null : timeMap(g, n.id);
       if (!info) { board.setPlayhead(n.id, null); continue; }
-      const steps = n.params.steps, t = now * info.scale;
+      const steps = n.params.steps, t = info.at(now);
       const pace = n.params.mode === 'pace' && steps > 8;
       let idx = n.params.mode === 'turns' ? ((Math.floor(t) % steps) + steps) % steps : pace ? Math.floor(t * 8) % steps : Math.floor((t - Math.floor(t)) * steps);
-      if (info.rev && n.params.mode !== 'turns') idx = steps - 1 - idx;
       board.setPlayhead(n.id, idx);
     }
   }

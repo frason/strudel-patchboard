@@ -88,3 +88,15 @@ export function trimTo(events, end) {
   return { events: out, removed, cut };
 }
 export const snapBeat = (beat, grid) => Math.round(beat * grid) / grid;
+
+// Which note a press in the loudness lane means. Notes of a chord share a place, so: the one already being dragged, else a selected one (it is the one
+// drawn highlighted), else the one whose loudness is nearest the pointer. -1 when no note starts within `reach` pixels.
+export function velTarget(events, sel, beat, v, { px, held = -1, reach = 9 }) {
+  const dist = (k) => Math.abs(events[k].t - beat) * px;
+  const near = events.map((_, k) => k).filter((k) => dist(k) < reach);
+  if (!near.length) return -1;
+  const min = Math.min(...near.map(dist)), closest = near.filter((k) => dist(k) <= min + 1);
+  if (closest.includes(held)) return held;
+  const picked = near.filter((k) => sel.has(k)), from = picked.length ? picked : closest;
+  return from.reduce((a, k) => (Math.abs(events[k].v - v) < Math.abs(events[a].v - v) ? k : a), from[0]);
+}

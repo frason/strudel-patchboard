@@ -1362,6 +1362,7 @@ function lessonAddress(id) {
   } catch { /* private mode or a sandbox: the address stays as it is */ }
 }
 function setBanner(lesson) {
+  store.setTag(lesson?.id);
   if (!lesson) { learnEl.hidden = true; lessonAddress(null); return; }
   lessonAddress(lesson.id);
   learnEl.hidden = false;
@@ -2056,7 +2057,10 @@ onPrefs((p, k) => {
   else renderSync();
 });
 
+try { store.setTag(localStorage.getItem('pb.lesson')); } catch { /* ignore */ }   // the board brought back from last time may be a lesson
 if (firstLesson) setBanner(firstLesson);
+// undo and redo can step from one lesson's board to another's, or back to the person's own: the banner and the address follow
+store.subscribe((g, meta) => { if (meta.label === 'undo' || meta.label === 'redo') setBanner(LESSONS.find((l) => l.id === store.tag) || null); });
 requestAnimationFrame(() => (firstLesson ? board.tidy({ merge: true }) : board.fit()));
 // ---------- intro page ----------
 // Shown on a first visit and from the brand name or the Learn menu: what this is, and which button opens the learning path.

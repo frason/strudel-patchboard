@@ -8,7 +8,7 @@ export const PART_MAX = 9999;
 const letter = (sec) => String.fromCharCode(64 + sec);
 // modules after an Arrange that leave its parts where they are in time: anything else (fast, slow, rev, every ...) would put the boundaries somewhere else
 const STEADY = new Set(['stack', 'mixer', 'transpose', 'notefilter', 'degrade', 'clip', 'mask', 'ply', 'arp', 'addnotes', 'output']);
-const steady = (n) => STEADY.has(n.type) || MODULES[n.type]?.cat === 'effect' || MODULES[n.type]?.cat === 'view';
+const steady = (n) => STEADY.has(n.type) || ['source', 'effect', 'view'].includes(MODULES[n.type]?.cat);   // a source after an Arrange only gives its notes a sound
 
 function downstream(g, id) {
   const seen = new Set(), todo = [id];

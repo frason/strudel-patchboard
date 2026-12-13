@@ -131,7 +131,8 @@ export function createTakeDock(opts) {
     const ev = evs(), g = geom();
     if (!ev.length) { x0 = 0; lo = 48; return redraw(); }
     const end = Math.max(...ev.map((e) => e.t + e.d)), a = Math.min(...ev.map((e) => e.n)), b = Math.max(...ev.map((e) => e.n));
-    px = clamp(Math.floor((g.W - KEYW - 26) / Math.max(bpb(), end, curBars() * bpb())), 12, 200);   // the whole take, with its end line in view zoomX.value = px; x0 = 0;
+    px = clamp(Math.floor((g.W - KEYW - 26) / Math.max(bpb(), end, curBars() * bpb())), 12, 200);   // the whole take, with its end line in view
+    zoomX.value = px; x0 = 0;
     rh = clamp(Math.floor((g.H - RULER) / (b - a + 3)), MINROW, MAXROW); keep('rh', rh); zoomY.value = rh;   // as many rows as the notes span, when they fit
     lo = clamp(Math.floor((a + b) / 2 - geom().rows / 2), 0, 127); redraw();
   }
@@ -319,10 +320,11 @@ export function createTakeDock(opts) {
   vel.addEventListener('pointerdown', (e) => {
     e.preventDefault(); const p0 = posOf(e, vel); if (p0.x < KEYW) return;
     try { vel.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-    const at = (q) => { const beat = beatOf(q.x), best = evs().reduce((a, x, k) => { const dx = Math.abs(x.t - beat) * px; return dx < a.dx ? { k, dx } : a; }, { k: -1, dx: 9 }); return best.k; };
+    let held = -1;   // the note this drag last changed, so a chord does not hand the drag from one of its notes to another
     const paintTo = (q) => {
-      const k = at(q); if (k < 0) return;
-      const v = clamp(1 - (q.y - 4) / (vel.clientHeight - 8), 0, 1), out = evs().map((x) => ({ ...x })), targets = sel.has(k) && sel.size > 1 ? sel : new Set([k]);
+      const v = clamp(1 - (q.y - 4) / (vel.clientHeight - 8), 0, 1), k = E.velTarget(evs(), sel, beatOf(q.x), v, { px, held }); if (k < 0) return;
+      held = k;
+      const out = evs().map((x) => ({ ...x })), targets = sel.has(k) && sel.size > 1 ? sel : new Set([k]);
       for (const j of targets) out[j].v = Math.round(v * 100) / 100;
       opts.edit(id, out, 'td:vel'); velIn.value = Math.round(v * 100);
     };

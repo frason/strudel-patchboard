@@ -3652,6 +3652,55 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   }
 }
 
+// ---------- Faults found by Codex in handoff 0024 ----------
+{
+  const { expandMacros } = await import('../src/macros.js'), { importStrudel } = await import('../src/importer.js'), { compile } = await import('../src/compile.js');
+  const { songArranges, songParts, movePartEnd, applyParts } = await import('../src/formparts.js'), { auditionGraph } = await import('../src/audition.js');
+  const { timeMap } = await import('../src/playtime.js'), { velTarget } = await import('../src/takeedit.js'), { createStore } = await import('../src/store.js');
+  const { emptyGraph: eg, makeNode: mn, normalize: nz } = await import('../src/graph.js');
+  const play = async (code, a = 0, b = 1) => (await evaluate(code, false)).queryArc(a, b).filter((h) => h.hasOnset()).map((h) => `${(+h.whole.begin).toFixed(3)} ${h.value.note}`).sort();
+
+  const song = 'const shift = 12\nlet voice = amt => note("c3").superimpose(shift => shift.transpose(amt))\n$: voice(shift).s("sine")\n';
+  const out = expandMacros(song), im = importStrudel(song), mine = await play('const shift = 12; note("c3").superimpose(x => x.transpose(shift)).s("sine")');
+  check('0024 F1: a helper argument named like an inner parameter is not taken over by it, and the imported board plays both notes ' + JSON.stringify([out.code, im.report?.skipped]), mine.length === 2 && !im.error && im.report.skipped.length === 0 && JSON.stringify(await play(compile(im.graph).run)) === JSON.stringify(mine));
+  const caught = expandMacros('const base = 7\nlet up = (p) => note(p).transpose(base)\n$: note("c3").superimpose(base => up("e3"))\n');
+  check('0024 F1: a helper used where one of its outside names means something else is left as written, with the reason', !caught.changed && /means something else/.test(caught.why.get('up') || ''));
+
+  const arr = importStrudel('$: arrange([4,note("c3").s("sine")],[4,note("g3").s("sine")])').graph; nz(arr);
+  const a = songArranges(arr)[0], parts = a && songParts(arr, a.id);
+  if (parts?.parts.length === 2) applyParts(arr, movePartEnd(arr, a.id, 0, 6));
+  check('0024 F2: an imported arrangement with one Instrument after it shows two parts that can be dragged, and the song follows', parts && !parts.locked && parts.parts.map((p) => p.len).join() === '4,4' && JSON.stringify((await play(compile(arr).run, 0, 10)).map((x) => x.split(' ')[1])) === JSON.stringify(['c3', 'c3', 'c3', 'c3', 'c3', 'c3', 'g3', 'g3', 'g3', 'g3']));
+
+  const chain = (...types) => { const g = eg(), ns = types.map(([t, p, muted]) => { const n = mn(t, 0, 0, p || {}); if (muted) n.muted = true; return n; }); g.nodes.push(...ns); ns.slice(1).forEach((n, i) => g.wires.push({ id: 'w' + i, from: { node: ns[i].id, port: 'out' }, to: { node: n.id, port: 'in' } })); nz(g); return { g, ns }; };
+  { const notes = ['c3', 'e3', 'g3'].map((n) => ({ n, len: 1, vel: 1 }));
+    const { g, ns } = chain(['melody', { scale: 'off', mode: 'steps', steps: 2, cells: [notes[0], notes[1]] }], ['synth'], ['output']);
+    const solo = auditionGraph(g, { solo: new Set([ns[0].id]) });
+    check('0024 F4: soloing a sequencer plays it through its Instrument', !solo.nodes.find((n) => n.id === ns[1].id).muted && (await play(compile(solo).run)).length === 2);
+    const other = mn('melody', 0, 0, { scale: 'off', mode: 'steps', steps: 2, cells: [notes[2], notes[2]] }), st = mn('stack', 0, 0); g.nodes.push(other, st);
+    g.wires = [{ id: 'a', from: { node: ns[0].id, port: 'out' }, to: { node: st.id, port: 'in1' } }, { id: 'b', from: { node: other.id, port: 'out' }, to: { node: st.id, port: 'in2' } }, { id: 'c', from: { node: st.id, port: 'out' }, to: { node: ns[1].id, port: 'in' } }, { id: 'd', from: { node: ns[1].id, port: 'out' }, to: { node: ns[2].id, port: 'in' } }]; nz(g);
+    check('0024 F4: and the other voice that shares that Instrument stays silent', (await play(compile(auditionGraph(g, { solo: new Set([ns[0].id]) })).run)).join() === (await play('note("c3 e3").s("sine")')).join()); }
+
+  // the playhead: eight different notes over two bars; at each onset heard from the real engine, the position it gives must be inside that note of the take
+  const events = Array.from({ length: 8 }, (_, i) => ({ t: i, d: 1, n: 60 + i, v: 0.8 })), names = ['c4', 'c#4', 'd4', 'd#4', 'e4', 'f4', 'f#4', 'g4'];
+  const cases = [['rev'], ['rev', 'fast'], ['fast', 'rev'], ['rev', 'slow'], ['slow', 'rev'], ['fast!'], ['slow!'], ['rev!'], ['fast!', 'rev']];
+  const wrong = [];
+  for (const c of cases) {
+    const mods = c.map((t) => [t.replace('!', ''), t.startsWith('rev') ? {} : { n: 2 }, t.endsWith('!')]);
+    const { g, ns } = chain(['take', { events, beats: 4, grid: 4, len: 0 }], ['synth'], ...mods, ['output']);
+    const map = timeMap(g, ns[0].id), haps = (await evaluate(compile(g).run, false)).queryArc(0, 8).filter((h) => h.hasOnset());
+    for (const h of haps) { const beat = ((((map.at(+h.whole.begin + 1e-4)) % 2) + 2) % 2) * 4, want = names.indexOf(h.value.note); if (Math.floor(beat) !== want) { wrong.push(`${c.join('>')} at ${(+h.whole.begin).toFixed(3)}: ${h.value.note} heard, line in beat ${beat.toFixed(2)}`); break; } }
+  }
+  check('0024 F6, F7: the playhead is on the note that is playing through Reverse, Fast and Slow in either order, and ignores bypassed ones ' + wrong.join(' | '), wrong.length === 0);
+
+  const chord = [{ t: 0, d: 1, n: 60, v: 0.8 }, { t: 0, d: 1, n: 67, v: 0.4 }];
+  check('0024 F8: in a chord the loudness drag changes the selected note, else the nearest one, and stays with it', velTarget(chord, new Set([1]), 0, 0.2, { px: 40 }) === 1 && velTarget(chord, new Set([0]), 0, 0.2, { px: 40 }) === 0 && velTarget(chord, new Set(), 0, 0.45, { px: 40 }) === 1 && velTarget(chord, new Set(), 0, 0.9, { px: 40, held: 1 }) === 1 && velTarget(chord, new Set(), 2, 0.5, { px: 40 }) === -1);
+
+  const had = globalThis.localStorage; const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const { g: g1 } = chain(['melody'], ['output']), { g: g2 } = chain(['take'], ['output']);
+  const st = createStore(eg()); st.replace(g1); st.setTag('one'); st.replace(g2); st.setTag('two'); st.undo(); const u = st.tag; st.redo(); const r = st.tag; st.holdSaves(true); globalThis.localStorage = had;
+  check('0024 F5: the lesson a board belongs to comes back with undo and redo', u === 'one' && r === 'two');
+}
+
 // ---------- Take playhead: it moves at the speed of the pattern that is written ----------
 {
   const { takeCycles, takeToPattern } = await import('../src/takecode.js');

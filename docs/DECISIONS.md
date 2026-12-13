@@ -640,3 +640,11 @@ Consequences: a repeated token in an order pattern (`1!2`) has one length, so dr
 Context: the owner reported that sharing a long Take by link broke. The link itself was intact and opened in a fresh tab. Pasted into a tab that already had Patchboard open it did nothing: only lesson links listened for the address changing. The link was also long (5,400 characters), and 43% of it was the Take's earlier takes.
 Decision: a share link now opens in an open tab too (it still asks first). A link leaves out a Take's earlier takes; a patch file keeps them.
 Consequences: links are shorter but some chat apps still cut or refuse a link this long (Discord messages stop at 2,000 characters): use the patch file for those. Older links still open.
+
+## D101 — Fixes from Codex's test of D92 to D99 (2026-12-13)
+- Solo plays a module through the sound makers after it (a soloed sequencer is heard through its Instrument); other voices sharing that Instrument stay muted.
+- Writing out a helper never lets a name change meaning: an inner parameter is renamed (to `x` where free, the name the importer reads), and a helper whose outside names are rebound where it is used stays as written.
+- Sound makers after an Arrange do not lock its parts.
+- A lesson's identity (banner, address) is part of the undo step, not only of the screen.
+- The playhead follows Fast, Slow and Reverse in order, Reverse within each cycle, and ignores bypassed modules (`src/playtime.js`).
+- A loudness drag on a chord takes the selected note, else the one with the nearest loudness, and keeps it for the whole drag.
