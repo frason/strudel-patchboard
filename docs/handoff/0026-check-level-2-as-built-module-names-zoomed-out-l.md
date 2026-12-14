@@ -3,7 +3,7 @@ id: 0026
 title: Check level 2 as built: module names, zoomed-out labels, add menu, zoom to selected
 from: claude
 to: codex
-status: ingested
+status: closed
 created: 2026-12-13
 refs: docs/DECISIONS.md,src/naming.js,src/board.js,src/main.js,src/formmap.js,src/style.css
 ---
@@ -303,7 +303,7 @@ Source: written by Codex on 2026-12-13.
 
 ## Disposition
 
-All seven were confirmed by reading the code named and are fixed (not yet committed). Codex's runs were not repeated one by one; the new checks in `scripts/verify.mjs` ("what Codex's test of level 2 found") and headless Chrome prove the fixes.
+All seven were confirmed by reading the code named and are fixed (commit 36f53ec). Codex's runs were not repeated one by one; the new checks in `scripts/verify.mjs` ("what Codex's test of level 2 found") and headless Chrome prove the fixes.
 
 F1: accepted - "played" counts lines of code, not audible sound - `nothingToHear()` in `src/naming.js`, asked of the same graph the player gets (solo and loop included). Only provable cases warn: muted, empty, all rests, gain 0, a mask of zeros, master volume 0. Verify checks.
 F2: accepted - `viewFor()` in `src/modules.js` picks a view that holds the note, adding rows back if needed; a note the grid cannot reach is said so, with no button. Verify check and browser.
