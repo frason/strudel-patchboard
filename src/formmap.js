@@ -5,8 +5,14 @@
 import { compileTap } from './compile.js';
 import { queryEvents, MAX_RANGE } from './snapshot.js';
 import { onsets, num, midiOfControl } from './events.js';
-import { MODULES } from './modules.js';
+import { voiceName } from './naming.js';
 
+// a long lane name is cut short, but keeps the number that tells two alike lanes apart
+export const shortTitle = (t, max) => {
+  if (t.length <= max) return t;
+  const tail = (/ \d+$/.exec(t) || [''])[0];
+  return t.slice(0, max - tail.length - 1).trimEnd() + '…' + tail;
+};
 export const MAP_LENGTHS = [16, 32, 64, 128];
 const CHUNK = 4, VOICE_BUDGET_MS = 2500, MAX_VOICES = 24;
 
@@ -36,8 +42,11 @@ const breathe = () => new Promise((r) => setTimeout(r, 0));
 export async function buildFormMap(graph, { from = 0, cycles = 32, onProgress = () => {}, cancelled = () => false, admit = null } = {}) {
   cycles = Math.max(1, Math.min(MAX_RANGE, Math.floor(cycles)));
   const vs = voicesOf(graph), res = { voices: [], from, cycles, omitted: vs.omitted || 0 }, total = Math.max(1, vs.length * Math.ceil(cycles / CHUNK)); let done = 0;
+  // lanes are named after what they play; two that play the same are numbered
+  const titles = new Map(), count = new Map();
+  for (const v of vs) { const name = voiceName(graph, v.id), n = (count.get(name) || 0) + 1; count.set(name, n); titles.set(v.id, n > 1 ? `${name} ${n}` : name); }
   for (const v of vs) {
-    const row = { id: v.id, title: MODULES[v.type]?.title || v.type, muted: !!v.muted, counts: new Array(cycles).fill(0), lo: null, hi: null, readCycles: 0, note: '', incomplete: false };
+    const row = { id: v.id, title: titles.get(v.id), muted: !!v.muted, counts: new Array(cycles).fill(0), lo: null, hi: null, readCycles: 0, note: '', incomplete: false };
     res.voices.push(row);
     if (v.muted) { row.note = 'muted'; done += Math.ceil(cycles / CHUNK); onProgress(done, total); continue; }
     const tap = compileTap(graph, v.id); if (tap.error) { row.note = tap.error; done += Math.ceil(cycles / CHUNK); continue; }
@@ -77,7 +86,7 @@ export function drawFormMap(canvas, map, cssW) {
   for (let i = 0; i < map.cycles; i += step) c.fillText(String(map.from + i + 1), L + i * cw + 1, 8);
   map.voices.forEach((v, r) => {
     const y = T + r * LANE;
-    c.textAlign = 'left'; c.fillStyle = v.muted ? '#566' : '#c9d2db'; c.fillText(v.title.slice(0, cssW < 500 ? 12 : 18), 6, y + LANE / 2);
+    c.textAlign = 'left'; c.fillStyle = v.muted ? '#566' : '#c9d2db'; c.fillText(shortTitle(v.title, cssW < 500 ? 12 : 18), 6, y + LANE / 2);
     for (let i = 0; i < map.cycles; i++) {
       const n = v.counts[i], x = L + i * cw;
       if (i >= v.readCycles && !v.muted) { c.fillStyle = '#161c22'; c.fillRect(x, y + 2, Math.max(1, cw - 1), LANE - 4); continue; }

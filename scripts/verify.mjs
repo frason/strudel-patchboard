@@ -3799,4 +3799,32 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Song parts: parts that a later module moves in time are not offered for dragging', !!P.songParts(g, ar.id).locked && P.songParts(g, ar.id).parts.length === 0 && P.movePartEnd(g, ar.id, 0, 5).length === 0);
 }
 
+// ---------- what a module plays: the words beside its name, in the song map and in the module search ----------
+{
+  const N = await import('../src/naming.js');
+  const { MODULES: M } = await import('../src/modules.js');
+  const node = (id, type, params = {}) => ({ id, type, x: 0, y: 0, params });
+  const wire = (from, to, port = 'in') => ({ id: from + to + port, from: { node: from, port: 'out' }, to: { node: to, port } });
+  const g = { v: 1, nodes: [node('s', 'sample', { name: 'bd hh sd:2*2 hh' }), node('m', 'melody', { root: 'C', scale: 'major', cells: [] }), node('a', 'synth', { wave: 'sawtooth' }), node('e', 'euclid', { pulses: 5, steps: 8 }), node('ev', 'every', { fn: 'rev', n: 4 }), node('r', 'reverb'), node('o', 'output')],
+    wires: [wire('m', 'ev'), wire('ev', 'a'), wire('a', 'r'), wire('r', 'o'), wire('s', 'e'), wire('e', 'o')] };
+  const of = (id) => N.summaryOf(g, g.nodes.find((n) => n.id === id));
+  check('Names: sounds, a sequencer and a transform each say what they play', of('s') === 'kick · hat · snare' && of('a') === 'Sawtooth' && of('e') === '5 of 8' && of('ev') === 'reverse every 4' && of('m') === 'for Sawtooth' && of('r') === '', [of('s'), of('a'), of('e'), of('ev'), of('m')].join(' | '));
+  const two = { ...g, nodes: [...g.nodes, node('b', 'synth', { wave: 'square' })], wires: [...g.wires, wire('m', 'b')] };
+  check('Names: a sequencer that feeds two sounds names neither (it says its key)', N.summaryOf(two, two.nodes.find((n) => n.id === 'm')) === 'C major');
+  const wiredG = { ...g, wires: [...g.wires, wire('a', 'e', 'p:pulses')] };
+  check('Names: a setting that a cable drives is not stated', N.summaryOf(wiredG, wiredG.nodes.find((n) => n.id === 'e')) === '');
+  check('Names: a song map lane is named after the sound at the start of its chain', N.voiceName(g, 'r') === 'Sawtooth' && N.voiceName(g, 'e') === 'kick · hat · snare');
+  const degrees = { id: 'c', type: 'chords', x: 0, y: 0, params: { steps: 2, cells: [{ sym: 'C', d: { i: 4 } }, { sym: 'Am', d: { i: 1 } }] } };
+  const keyed = { v: 1, nodes: [node('k', 'key', { root: 'D', scale: 'major' }), degrees], wires: [wire('k', 'c', 'key')] };
+  check('Names: chords under a Key are named from the key, as they play', N.summaryOf(keyed, degrees) === 'A Em' && N.summaryOf({ v: 1, nodes: [degrees], wires: [] }, degrees) === 'C Am', N.summaryOf(keyed, degrees));
+  const split = node('d', 'drums', { tracks: [{ name: 'bd', cells: [{ on: false, x: 'sub2', sub: [{ on: true }] }] }] });
+  check('Names: a drum hit inside a split step counts', N.summaryOf({ v: 1, nodes: [split], wires: [] }, split) === 'kick', N.summaryOf({ v: 1, nodes: [split], wires: [] }, split));
+  const swapped = (mid) => N.voiceName({ v: 1, nodes: [node('a', 'synth', { wave: 'sawtooth' }), mid], wires: [wire('a', mid.id)] }, mid.id);
+  check('Names: a lane does not claim the Instrument sound when code or Harmonics can swap it', swapped(node('c', 'code', { code: '.s("square")' })) === 'Strudel Code' && swapped(node('h', 'harmonics', { base: 'user' })) === 'Harmonics' && swapped(node('h', 'harmonics', { base: 'keep' })) === 'Sawtooth');
+  const { shortTitle } = await import('../src/formmap.js');
+  check('Names: a cut lane name keeps its number', shortTitle('Electric guitar muted 2', 12) === 'Electric… 2' && shortTitle('Sawtooth', 12) === 'Sawtooth', shortTitle('Electric guitar muted 2', 12));
+  check('Names: every module type gets a summary or none, without an error, on its default settings', Object.entries(M).every(([type, d]) => { const n = node('x', type, Object.fromEntries((d.params || []).map((p) => [p.key, p.def]))); try { return typeof N.summaryOf({ v: 1, nodes: [n], wires: [] }, n) === 'string'; } catch { return false; } }));
+  check('Module search: a title match ranks above a description match, and nonsense matches nothing', N.moduleRank('echo', M.echo, 'echo') === 0 && N.moduleRank('off', M.off, 'echo') === 2 && N.moduleRank('notetext', M.notetext, 'out') === null && N.moduleRank('output', M.output, 'out') === 0 && N.moduleRank('echo', M.echo, 'zzzz') === null && N.STARTERS.every((t) => M[t]) && N.CODE_TYPES.every((t) => M[t]));
+}
+
 process.exit(failures ? 1 : 0);

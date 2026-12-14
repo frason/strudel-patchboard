@@ -648,3 +648,21 @@ Consequences: links are shorter but some chat apps still cut or refuse a link th
 - A lesson's identity (banner, address) is part of the undo step, not only of the screen.
 - The playhead follows Fast, Slow and Reverse in order, Reverse within each cycle, and ignores bypassed modules (`src/playtime.js`).
 - A loudness drag on a chord takes the selected note, else the one with the nearest loudness, and keeps it for the whole drag.
+
+## D102 (2026-12-13): readable text and 24 px click areas (UX level 1)
+Context: the UX pass (`docs/ux/`). The owner wants small refinements, not a redesign, and asked about desktop hit sizes. Many controls were 11 to 20 px and much grey text was 9 to 10 px.
+Decision: text in the interface is at least 11 px with a readable grey. Controls get a 24 x 24 px click area (WCAG 2.2 SC 2.5.8) as a first pass; jacks and dial arrows keep their drawn size and get an invisible area on a fine pointer. Dialog buttons are 32 px. A code explanation is written once; a later line that repeats one gets a `?` button that writes it out (click, tap or keyboard). The add menu is no longer clipped.
+Not chosen: a component library (a rewrite, or a new look); 28 px module controls (it would grow every module); 24 px step-grid squares (it would widen every sequencer).
+Consequences: step-grid squares and bar lengths stay 20 px (rhythm cells 14 px high) and map drag handles stay narrow. Click areas are inside the board's zoom, so they shrink when zoomed out. The set of shared components is still to be done, with levels 2 and 3.
+
+## D103 (2026-12-13): modules say what they play (UX level 2)
+Context: boards of "Source, Source, Melody Sequencer, Melody Sequencer" could not be told apart, and zoomed out nothing could be read (`docs/ux/`, handoff 0025).
+Decision: `src/naming.js` works out a few words from the settings and cables ("kick · hat · snare", "for Sawtooth", "5 of 8", "reverse every 4"). The header keeps the module type and adds those words without making the module wider; connect lists, Flow chips and song map lanes use them. Below 60% zoom each module shows them over its top at a fixed size on screen. A sound is named only when there is just one, and a value driven by a cable is not stated. With nothing typed the add menu starts with common modules and ends with the two code ones; the module list and add menu share one search. A "selected" button beside the zoom controls zooms to the selection.
+Not chosen: names typed by the person (they would have to be saved, shared and undone; extra work); new knob labels or lesson wording (waiting on the owner).
+Consequences: nothing is stored, so old boards need no change. Two modules with the same settings still read alike, except in the song map, where they are numbered. The minimap and code comments do not use the names.
+Checked after building (2026-12-13): chords under a Key are named from the key; a drum hit inside a split step counts; a song map lane does not claim the Instrument's sound when code or Harmonics can swap it, and keeps its number when cut short; a collapsed module's zoomed-out label is one line that stands out from the bar; the label takes the press (select and drag) so hidden controls cannot; "selected" is greyed, not removed; search reads descriptions only from four letters.
+
+## D104 (2026-12-13): say why nothing sounds, and show notes outside the view
+Context: the Chrome test (`docs/ux/CHROME-TEST.md`, problems 1 and 2): Play read "playing" with no Output, and a sequencer scrolled to another octave looked cleared while its notes still played.
+Decision: while playing with nothing to hear, the status reads "no Output", "not wired" or "silent" and opens the full sentence on a click. The Melody Sequencer says how many notes are above or below its view, with a "show" button; its side strip is labelled "view". A click on a ▲ or ▼ square now places a note like any other square.
+Not chosen: adding an Output automatically (changes what the board does on its own); an "octave" setting beside key and scale (a new musical control, not asked for).

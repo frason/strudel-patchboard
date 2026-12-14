@@ -18,18 +18,39 @@ import { editableNumbers } from './codenums.js';
 export { editableNumbers };
 
 class NoteWidget extends WidgetType {
-  constructor(text, node, key) { super(); this.text = text; this.node = node; this.key = key; }
-  eq(o) { return o.text === this.text && o.node === this.node; }
-  toDOM() {
+  constructor(text, node, key, full = '') { super(); this.text = text; this.node = node; this.key = key; this.full = full; }
+  eq(o) { return o.text === this.text && o.node === this.node && o.full === this.full; }
+  toDOM(view) {
     const el = document.createElement('span');
     el.className = 'cm-note';
     el.textContent = this.text;
     el.dataset.node = this.node || '';
     el.dataset.key = this.key || '';
+    if (this.full) {   // part of this line was explained further up: a "?" button writes it all out again, by click, tap or keyboard
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'cm-again';
+      more.textContent = '?';
+      more.title = this.full;
+      more.setAttribute('aria-label', 'Explain this line');
+      more.setAttribute('aria-expanded', 'false');
+      more.addEventListener('click', () => {
+        const open = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(open));
+        text.textContent = open ? this.full : this.text;
+        view.requestMeasure();
+      });
+      const text = document.createElement('span');
+      text.textContent = this.text;
+      el.replaceChildren(text, more);
+    }
     return el;
   }
-  ignoreEvent() { return false; }
+  ignoreEvent(e) { return !!e.target.closest?.('.cm-again'); }
 }
+
+// two explanations that differ only in the names and numbers they quote are the same explanation
+const noteKind = (text) => String(text).replace(/"[^"]*"/g, '"…"').replace(/\d+(\.\d+)?/g, '#');
 
 const highlight = HighlightStyle.define([
   { tag: t.string, color: 'var(--c-str)' },
@@ -67,10 +88,13 @@ const field = StateField.define({
     for (const c of model.choices || []) if (c.to <= docLen && c.from < c.to) r.push(Decoration.mark({ class: 'cm-choice', attributes: { title: 'Click to choose something else' } }).range(c.from, c.to));
     for (const e of model.editable || []) if (e.to <= docLen && e.from < e.to) r.push(Decoration.mark({ class: 'cm-editnum', attributes: { title: 'Click to edit this number. Enter applies it, Esc cancels, up and down arrows nudge it.' } }).range(e.from, e.to));
     if (model.showNotes) {
+      const said = new Set();   // each explanation is written out once; a later line that only repeats shows a "?" that holds it
       for (const l of model.lines) {
         if (!l.notes.length || l.to > docLen) continue;
-        const text = l.notes.map((n) => n.text).join('  ·  ');
-        r.push(Decoration.widget({ widget: new NoteWidget(text, l.notes[0].node, l.notes[0].key), side: 1 }).range(l.to));
+        const fresh = l.notes.filter((n) => { const k = noteKind(n.text); if (said.has(k)) return false; said.add(k); return true; });
+        const full = fresh.length === l.notes.length ? '' : l.notes.map((n) => n.text).join('\n\n');
+        const first = fresh[0] || l.notes[0];
+        r.push(Decoration.widget({ widget: new NoteWidget(fresh.map((n) => n.text).join('  ·  '), first.node, first.key, full), side: 1 }).range(l.to));
       }
     }
     return { model, playing, deco: Decoration.set(r, true) };

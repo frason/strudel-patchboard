@@ -2,6 +2,7 @@
 import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts } from './compile.js';
 import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
+import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
 import { getPrefs, onPrefs, setPref } from './prefs.js';
@@ -688,9 +689,24 @@ export function createBoard(root, store, hooks) {
     h('span', { class: 'zoom-val' }, '100%'),
     h('button', { title: 'Zoom in', onclick: () => zoomBy(1.2) }, '+'),
     h('button', { title: 'Fit all modules', onclick: () => fit({ overview: true }) }, 'fit'),
+    h('button', { class: 'zoom-sel', disabled: true, title: 'Zoom to the selected modules', onclick: () => zoomToSelection() }, 'selected'),
     h('button', { title: 'Tidy: arrange the modules by signal flow', onclick: () => api.tidy() }, 'tidy'));
   const selbar = h('div', { class: 'selbar' });
+  // fills the view with the selected modules, at 100% at most; one too tall for the window starts at its top
+  function zoomToSelection() {
+    const nodes = store.graph.nodes.filter((n) => selection.has(n.id) && views.get(n.id)?.el.offsetWidth);
+    if (!nodes.length) return;
+    const size = (n) => views.get(n.id).el;
+    const x0 = Math.min(...nodes.map((n) => n.x)), y0 = Math.min(...nodes.map((n) => n.y));
+    const x1 = Math.max(...nodes.map((n) => n.x + size(n).offsetWidth)), y1 = Math.max(...nodes.map((n) => n.y + size(n).offsetHeight));
+    const r = root.getBoundingClientRect();
+    view.z = Math.min(1, Math.max(nodes.length > 1 ? minZoom() : 0.6, Math.min((r.width - 48) / (x1 - x0), (r.height - 120) / (y1 - y0))));
+    view.x = Math.max(12 - x0 * view.z, (r.width - (x1 - x0) * view.z) / 2 - x0 * view.z);
+    view.y = Math.max(60 - y0 * view.z, (r.height - (y1 - y0) * view.z) / 2 - y0 * view.z);
+    applyView();
+  }
   function paintSelbar() {
+    zoomUI.querySelector('.zoom-sel').disabled = !selection.size;   // greyed, not removed, so the buttons beside it stay where they are
     selbar.style.display = selection.size > 1 ? 'flex' : 'none';
     if (selection.size < 2) return;
     const ids = [...selection], nodes = store.graph.nodes.filter((n) => selection.has(n.id));
@@ -780,6 +796,8 @@ export function createBoard(root, store, hooks) {
     root.style.setProperty('--wk', String(Math.min(4, Math.max(1, 1 / view.z))));   // the delete button keeps a usable size when the board is zoomed out
     root.style.backgroundPosition = `${view.x}px ${view.y}px`;
     zoomUI.querySelector('.zoom-val').textContent = Math.round(view.z * 100) + '%';
+    root.style.setProperty('--z', String(view.z));
+    root.classList.toggle('far', view.z < 0.6);
     drawMini();
   };
   const toWorld = (cx, cy) => {
@@ -798,7 +816,8 @@ export function createBoard(root, store, hooks) {
   // a module's name for chips and sheets: its title, plus what makes two of the same kind different (the sound, the wave, the filter type)
   const titleOf = (n) => {
     const p = n.params || {}, d = [p.name, p.wave, p.ftype && p.type, p.type].find((x) => typeof x === 'string' && x && x.length < 22);
-    return MODULES[n.type].title + (d && !['sequencer'].includes(MODULES[n.type].cat) ? ' · ' + d : '');
+    const what = summaryOf(store.graph, n) || (d && MODULES[n.type].cat !== 'sequencer' ? d : '');
+    return MODULES[n.type].title + (what ? ' · ' + what : '');
   };
   const flowGroupOpen = new Set();   // groups opened in the flow view; all start folded into one card
   const flowGroupEls = new Map();
@@ -1282,7 +1301,7 @@ export function createBoard(root, store, hooks) {
     const ins = portsOf(node).filter((p) => p.dir === 'in' && !p.param);
     const mixerOpen = node.type === 'mixer' && !isCol(node);   // an open Mixer has its input jacks in its strips, so it has no rail of its own
     const inHeader = ins.length <= 1 || mixerOpen; // one input and one output sit in the title bar; modules with several inputs keep a rail
-    const headKids = [h('span', { class: 'n-title' }, def.title), soloBtn, muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
+    const headKids = [h('span', { class: 'n-title' }, def.title), h('span', { class: 'n-sub' }), soloBtn, muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
     if (inHeader) {
       if (ins[0] && !mixerOpen) { const j = makeJack(ins[0]); j.classList.add('hj-l'); const q = makeQ(ins[0]); q.classList.add('hq'); headKids.unshift(j, q); }
       if (def.out) { const j = makeJack('out'); j.classList.add('hj-r'); headKids.push(j); }
@@ -1628,7 +1647,6 @@ export function createBoard(root, store, hooks) {
           const c = h('button', { class: 'cell' + (pitched && model.black(idx) ? ' black' : '') + ((B ? B.has(i) : i % 4 === 0) && k === 0 ? ' beat' : ''), dataset: { step: i, row: idx, sub }, title: pitched ? 'click to add a note to this step (several rows = a chord); click again to remove it' : 'click to toggle a hit' });
           c.addEventListener('pointerdown', (e) => e.stopPropagation());
           c.addEventListener('click', () => {
-            if (c.dataset.hid) return hooks.setParam(node.id, 'octave', Number(c.dataset.hid));
             hooks.setCell(node.id, i, pitched ? { row: idx, sub } : { toggle: true, sub });
           });
           slot.append(c);
@@ -1678,7 +1696,7 @@ export function createBoard(root, store, hooks) {
     let mm = null, octLabel = null, main = grid;
     if (pitched) {
       const H = Math.round(rows * (SQ + SEQ_GAP) - SEQ_GAP + Array.from({ length: rows }, (_, i) => i).filter((i) => i > 0 && model.root(i)).length * OCT_GAP);
-      const canvas = h('canvas', { class: 'mm', width: 44, height: H, title: 'minimap of every octave: your notes are the dots, the box is what the grid shows. Drag or click to scroll (snaps to octaves). Mouse wheel over the grid works too.', tabindex: 0 });
+      const canvas = h('canvas', { class: 'mm', width: 44, height: H, title: 'View: which octaves the grid shows. It does not change the sound. Your notes are the dots; drag or click to move the view (mouse wheel over the grid works too).', 'aria-label': 'Which octaves the note grid shows', tabindex: 0 });
       canvas.style.height = H + 'px';
       octLabel = h('div', { class: 'oct-label' });
       const nodeNow = () => store.graph.nodes.find((x) => x.id === node.id);
@@ -1722,14 +1740,16 @@ export function createBoard(root, store, hooks) {
       main = h('div', { class: 'seq-main' }, grid, h('div', { class: 'oct-col' }, canvas, octLabel));
     }
     const ph = dotsRow(L0, steps);
-    wrap.append(h('div', { class: 'row-line ph-line' }, h('span', { class: 'row-label' }), ph.row), repLine, main, extras);
+    // notes outside the octaves on screen are still played, so say how many, with a button that brings them into view
+    const away = pitched ? h('div', { class: 'seq-away', hidden: true }) : null;
+    wrap.append(h('div', { class: 'row-line ph-line' }, h('span', { class: 'row-label' }), ph.row), repLine, main, ...(away ? [away] : []), extras);
     if (pitched) {
       const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made tune: it sets the steps and the notes' }, '♪ templates');
       tb.addEventListener('pointerdown', (e) => e.stopPropagation());
       tb.addEventListener('click', () => openMelodyTemplates(tb, node.id));
       wrap.prepend(tb);
     }
-    ctl.seq = { cells, velBars, lenBtns, xBtns, steps, rows, pitched, mm, octLabel, labels, grid, dots: ph.dots };
+    ctl.seq = { cells, velBars, lenBtns, xBtns, steps, rows, pitched, mm, octLabel, labels, grid, away, dots: ph.dots };
     return wrap;
   }
 
@@ -2222,9 +2242,22 @@ export function createBoard(root, store, hooks) {
     });
   }
 
+  // what the module plays, beside its name and (zoomed out) in large letters over it
+  function paintName(v, node, def) {
+    const what = summaryOf(store.graph, node);
+    if (v.what === what) return;
+    v.what = what;
+    const sub = v.el.querySelector('.n-sub');
+    if (sub) { sub.textContent = what; sub.title = what; sub.hidden = !what; }
+    let far = v.el.querySelector(':scope > .n-far');
+    if (!far) v.el.append(far = h('div', { class: 'n-far', 'aria-hidden': 'true' }, h('b'), h('small')));
+    far.firstChild.textContent = what || def.title;
+    far.lastChild.textContent = what ? def.title : '';
+  }
   function syncNode(v, node) {
     v.ctl.node = node;
     const def = MODULES[node.type];
+    paintName(v, node, def);
     v.el.style.transform = `translate(${node.x}px,${node.y}px)`;
     v.el.classList.toggle('collapsed', isCol(node));
     v.el.classList.toggle('muted', !!node.muted);
@@ -2378,7 +2411,7 @@ export function createBoard(root, store, hooks) {
         const wantH = s.grid.offsetHeight || Math.round(model.rows * (SQ + SEQ_GAP) - SEQ_GAP);   // the side map is as tall as the note grid
         if (s.mm.canvas.height !== wantH) { s.mm.canvas.height = wantH; s.mm.canvas.style.height = wantH + 'px'; }
         drawMinimap(s, node, key, deg);
-        s.octLabel.textContent = deg ? (octave === 3 ? '±0' : (octave > 3 ? '+' : '') + (octave - 3)) : 'C' + octave;
+        s.octLabel.replaceChildren(h('small', {}, 'view'), deg ? (octave === 3 ? '±0' : (octave > 3 ? '+' : '') + (octave - 3)) : 'C' + octave);
         s.labels.forEach((l, idx) => { l.textContent = rowLabel(model, idx); });
       }
       const keyWired = !!key?.wired;
@@ -2428,13 +2461,20 @@ export function createBoard(root, store, hooks) {
         el.classList.toggle('hid', hidden.length > 0);
         if (hidden.length) {
           el.textContent = row === 0 ? '▼' : '▲';
-          el.dataset.hid = String(model.view(hidden[0]));
-          el.title = `also plays ${hidden.join(', ')} (outside this view). Click to scroll the view there.`;
+          el.title = `also plays ${hidden.join(', ')} (outside this view; the line under the grid shows it). Click to add a note here.`;
         } else {
           setBars(el, barsN);
-          if (el.dataset.hid) { delete el.dataset.hid; el.title = 'click to add a note to this step (several rows = a chord); click again to remove it'; }
+          el.title = 'click to add a note to this step (several rows = a chord); click again to remove it';
         }
       });
+      if (s.away) {
+        const all = playedNotes(node, deg).flat(), below = all.filter((p) => model.rank(p) < lo), above = all.filter((p) => model.rank(p) > hi);
+        const say = [above.length && `${above.length} above`, below.length && `${below.length} below`].filter(Boolean).join(', ');
+        const count = above.length + below.length;
+        s.away.hidden = !count;
+        const show = (label, note) => h('button', { type: 'button', class: 'btn sm', onpointerdown: (e) => e.stopPropagation(), onclick: () => hooks.setParam(node.id, 'octave', model.view(note)) }, label);
+        s.away.replaceChildren(...(count ? [h('span', {}, `${say} this view`), ...(above.length ? [show('show ↑', above[0])] : []), ...(below.length ? [show('show ↓', below[0])] : [])] : []));
+      }
       s.velBars.forEach((bar, i) => {
         const c = cellsData[i];
         bar.firstChild.style.height = (c.vel ?? 1) * 100 + '%';
@@ -2465,7 +2505,7 @@ export function createBoard(root, store, hooks) {
       if (!selection.has(id)) selectNode(id);
       return;
     }
-    if (e.pointerType === 'touch' && !additive && !e.target.closest('.n-head')) {   // on a touch screen the body of a module is most of the screen: a finger there pans the board
+    if (e.pointerType === 'touch' && !additive && !e.target.closest('.n-head, .n-far')) {   // on a touch screen the body of a module is most of the screen: a finger there pans the board
       if (!selection.has(id)) selectNode(id);
       startPan(e, true);
       return;
@@ -2473,7 +2513,7 @@ export function createBoard(root, store, hooks) {
     e.preventDefault(); e.stopPropagation();
     if (additive) { if (selection.has(id)) selection.delete(id); else selection.add(id); paintSelection(); return; }
     if (!selection.has(id)) selectNode(id);
-    if (!e.target.closest('.n-head')) return;
+    if (!e.target.closest('.n-head, .n-far')) return;   // zoomed out, the large label stands in for the header
     const ids = [...selection];
     const starts = Object.fromEntries(ids.map((i) => { const n = nodeById(store.graph, i); return [i, { x: n.x, y: n.y }]; }));
     const start = toWorld(e.clientX, e.clientY);
@@ -2840,7 +2880,7 @@ export function buildPalette(root, hooks, getGraph) {
   const search = h('input', { type: 'search', class: 'pal-search', placeholder: 'Search modules', 'aria-label': 'Search the module list' });
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } else search.blur(); } });   // Escape clears the search, then leaves the box
   // the first match is highlighted while searching, and Enter adds it to the board
-  const firstMatch = () => { for (const [type, item] of items) if (!item.hidden && !item.classList.contains('disabled')) return [type, item]; return null; };
+  const firstMatch = () => [...items].filter(([, item]) => !item.hidden && !item.classList.contains('disabled')).sort(([a], [b]) => moduleRank(a, MODULES[a], search.value) - moduleRank(b, MODULES[b], search.value))[0] || null;
   const markFirst = () => { for (const item of items.values()) item.classList.remove('pal-first'); if (search.value.trim()) firstMatch()?.[1].classList.add('pal-first'); };
   search.addEventListener('input', () => queueMicrotask(markFirst));   // after the list has been filtered
   search.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const m = search.value.trim() && firstMatch(); if (!m) return; e.preventDefault(); e.stopPropagation(); hooks.dropFromPalette(m[0]); });
@@ -2936,7 +2976,7 @@ export function buildPalette(root, hooks, getGraph) {
   }
   search.addEventListener('input', () => {
     const f = search.value.trim().toLowerCase();
-    for (const [type, item] of items) item.hidden = !!f && !(MODULES[type].title + ' ' + type).toLowerCase().includes(f);
+    for (const [type, item] of items) item.hidden = moduleRank(type, MODULES[type], f) === null;
     for (const sec of secs) {
       let sub = null, subHas = false, any = false;
       const closeSub = () => { if (sub) sub.hidden = !!f && !subHas; };

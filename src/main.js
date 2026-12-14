@@ -6,6 +6,7 @@ if (import.meta.env.DEV) import('./capture.js');   // developer-only audio captu
 import { createStore, storage } from './store.js';
 import { createRoomUI } from './roomui.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
+import { moduleRank, STARTERS, CODE_TYPES } from './naming.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
 import { sourceManager, ensurePlaceholders, soundPicture } from './sampleengine.js';
@@ -1100,6 +1101,7 @@ function afterChange(meta = {}) {
   palette.sync();
   refreshUndo();
   renderIssues();
+  if (engine.playing) paintStatus();
   if (engine.playing && current.code !== evaluated.code) {
     clearTimeout(evalTimer);
     evalTimer = setTimeout(runEval, 140);
@@ -1221,26 +1223,40 @@ function toggleStatusFull() {
   if (statusFull) { closeStatusFull(); return; }
   if (!/^(status )?(error|warn)/.test(statusEl.className)) return;
   const r = statusEl.getBoundingClientRect();
-  statusFull = h('div', { class: 'status-full', role: 'alert', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - 448))}px;top:${r.bottom + 6}px` }, statusEl.textContent,
-    h('button', { class: 'btn sm', type: 'button', onclick: () => { try { navigator.clipboard.writeText(statusEl.textContent); } catch { /* no clipboard */ } } }, 'Copy'));
+  statusFull = h('div', { class: 'status-full', role: 'alert', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - 448))}px;top:${r.bottom + 6}px` }, statusEl.title ? statusEl.title.replace('\n(click to read it in full)', '') : statusEl.textContent,
+    h('button', { class: 'btn sm', type: 'button', onclick: () => { try { navigator.clipboard.writeText(statusEl.title.replace('\n(click to read it in full)', '') || statusEl.textContent); } catch { /* no clipboard */ } } }, 'Copy'));
   document.body.append(statusFull);
 }
 statusEl.addEventListener('click', toggleStatusFull);
 statusEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleStatusFull(); } });
 document.addEventListener('pointerdown', (e) => { if (statusFull && !statusFull.contains(e.target) && e.target !== statusEl) closeStatusFull(); }, true);
 let lastDenseOffer = '';
-engine.onStatus((s) => {
-  if (s.state === 'playing') syncOutScope();
-  if (s.state !== 'playing') xray.playingChanged();   // paused updates can run again once the music stops
-  statusEl.textContent = { idle: 'ready', loading: s.message, ok: 'ok', ready: 'stopped', playing: 'playing', error: 'error: ' + s.message, warn: s.message }[s.state] || s.state;
+// Playing with nothing that can sound looks the same as playing music, so the status says why instead: [short words for the toolbar, the whole sentence]
+function silentWhy() {
+  if (current.played) return null;
+  const out = store.graph.nodes.find((n) => n.type === 'output');
+  if (!out) return ['no Output', 'Nothing can be heard: add an Output module and wire a sound into it.'];
+  if (!store.graph.wires.some((w) => w.to.node === out.id && w.to.port === 'in')) return ['not wired', 'Nothing can be heard: nothing is wired into Output.'];
+  return ['silent', 'Nothing can be heard: what is wired into Output is muted or has nothing to play.'];
+}
+let engineStatus = { state: 'idle', message: '' };
+function paintStatus() {
+  const why = engineStatus.state === 'playing' && silentWhy();
+  const s = why ? { state: 'warn', message: why[1] } : engineStatus;
+  statusEl.textContent = { idle: 'ready', loading: s.message, ok: 'ok', ready: 'stopped', playing: 'playing', error: 'error: ' + s.message, warn: why ? why[0] : s.message }[s.state] || s.state;
   if (s.state === 'ok' || s.state === 'playing') lastDenseOffer = '';
   if (s.state === 'error' && isTooDense(s.message) && s.message !== lastDenseOffer) { lastDenseOffer = s.message; toast('This board is above Patchboard\'s density estimate (limit ' + MAX_EXPANDED.toLocaleString('en') + ' events per cycle in one chain).', getAI().key ? [{ label: 'Ask the AI to lighten it', fn: () => lightenWithAI([{ msg: s.message }]) }] : [], 12000); }   // said once per message; without an AI key the status line already says what to lower
   statusEl.className = 'status ' + s.state;
   const long = (s.state === 'error' || s.state === 'warn') && s.message;   // the toolbar cuts long messages short: hover shows all of it, a click opens it in a box
-  statusEl.title = long ? statusEl.textContent + '\n(click to read it in full)' : '';
+  statusEl.title = long ? s.message + '\n(click to read it in full)' : '';
   statusEl.tabIndex = long ? 0 : -1; statusEl.setAttribute('role', long ? 'button' : 'status');
   if (!long) closeStatusFull();
   setPlayUI(engine.playing);
+}
+engine.onStatus((s) => {
+  engineStatus = s;
+  if (s.state !== 'playing') xray.playingChanged();   // paused updates can run again once the music stops
+  paintStatus();
 });
 async function startPlayback() {
   evaluated = current; const code = heard(); evaluatedRun = code;   // what the app runs (a Source's hashed name), not the portable text shown in the panel
@@ -1342,8 +1358,9 @@ let openPop = null;
 function showPop(anchor, content) {
   closePop();
   const r = anchor.getBoundingClientRect();
-  const pop = h('div', { class: 'pop', style: `top:${r.bottom + 6}px;left:${Math.min(r.left, window.innerWidth - 340)}px` }, content);
+  const pop = h('div', { class: 'pop', style: `top:${r.bottom + 6}px;left:${r.left}px` }, content);
   popHost.append(pop);
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
   // keep it on screen: if it runs off the bottom, open it above the anchor (or slide it up), and scroll inside it if it is still too tall
   const pr = pop.getBoundingClientRect(), room = window.innerHeight - 16;
   if (pr.height > room) { pop.style.top = '8px'; pop.style.maxHeight = room + 'px'; pop.style.overflowY = 'auto'; }
@@ -1420,8 +1437,10 @@ function openAddMenu({ focus = false } = {}) {   // focus: asked for with the ke
   let hi = 0, shown = [];
   const render = () => {
     const q = search.value.trim().toLowerCase();
-    shown = [...mine(), ...Object.entries(MODULES)].filter(([t, d]) => !(d.single && store.graph.nodes.some((n) => n.type === t)) && (!q || d.title.toLowerCase().includes(q) || t.includes(q) || (catName[d.cat] || '').toLowerCase().includes(q) || d.blurb.toLowerCase().includes(q)))
-      .sort(([, a], [, b]) => (a.title.toLowerCase().startsWith(q) ? 0 : 1) - (b.title.toLowerCase().startsWith(q) ? 0 : 1));
+    // nothing typed: My modules, then the ones most boards start with, and the two that need code last
+    const place = (t, d) => (d.cat === 'my' ? 0 : STARTERS.includes(t) ? 1 + STARTERS.indexOf(t) / 100 : CODE_TYPES.includes(t) ? 3 : 2);
+    shown = [...mine(), ...Object.entries(MODULES)].filter(([t, d]) => !(d.single && store.graph.nodes.some((n) => n.type === t)) && !d.hidden && moduleRank(t, d, q) !== null)
+      .sort(([s, a], [t, b]) => (q ? moduleRank(s, a, q) - moduleRank(t, b, q) : place(s, a) - place(t, b)));
     hi = Math.min(hi, Math.max(shown.length - 1, 0));
     list.replaceChildren(...(shown.length ? shown.map(([t, d], i) => h('div', { class: 'add-item' + (i === hi ? ' cur' : ''), onpointerdown: (e) => { if (e.pointerType === 'mouse') { e.preventDefault(); pick(t); } }, onclick: () => pick(t) },
       h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, d.blurb.split('. ')[0].slice(0, 90)),
