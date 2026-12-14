@@ -3825,6 +3825,19 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Names: a cut lane name keeps its number', shortTitle('Electric guitar muted 2', 12) === 'Electric… 2' && shortTitle('Sawtooth', 12) === 'Sawtooth', shortTitle('Electric guitar muted 2', 12));
   check('Names: every module type gets a summary or none, without an error, on its default settings', Object.entries(M).every(([type, d]) => { const n = node('x', type, Object.fromEntries((d.params || []).map((p) => [p.key, p.def]))); try { return typeof N.summaryOf({ v: 1, nodes: [n], wires: [] }, n) === 'string'; } catch { return false; } }));
   check('Module search: a title match ranks above a description match, and nonsense matches nothing', N.moduleRank('echo', M.echo, 'echo') === 0 && N.moduleRank('off', M.off, 'echo') === 2 && N.moduleRank('notetext', M.notetext, 'out') === null && N.moduleRank('output', M.output, 'out') === 0 && N.moduleRank('echo', M.echo, 'zzzz') === null && N.STARTERS.every((t) => M[t]) && N.CODE_TYPES.every((t) => M[t]));
+  // what Codex's test of level 2 found (handoff 0026)
+  const one = (n) => N.summaryOf({ v: 1, nodes: [n], wires: [] }, n);
+  check('Names: a sample name with a hyphen or a leading number is one sound', one(node('s', 'sample', { name: 'foo-bar' })).toLowerCase().includes('foo-bar') && one(node('s', 'sample', { name: '808bd ~ 808sd*2 hh:3' })).split(' · ').length === 3 && one(node('s', 'sample', { name: 'x'.repeat(200) })).length <= 24, one(node('s', 'sample', { name: '808bd ~ 808sd*2 hh:3' })));
+  const held = node('m', 'melody', { steps: 4, root: 'C', scale: 'off', cells: [{ n: 'c3', len: 2 }, { n: 'e3' }, { n: null, x: 'sub2', sub: [{ n: 'g3' }] }, { n: null }] });
+  check('Names: a melody preview leaves out covered notes and keeps split ones', one(held) === 'c3 g3', one(held));
+  const chain = (...mids) => ({ v: 1, nodes: [...mids, node('o', 'output', { mvol: 1 })], wires: [...mids.slice(1).map((n, i) => wire(mids[i].id, n.id)), wire(mids.at(-1).id, 'o')] });
+  const beat = () => node('s', 'sample', { name: 'bd', gain: 1 });
+  const nothing = (gr) => N.nothingToHear(gr);
+  check('Silence: an empty melody, rests, zero gain, a mask of zeros and a master volume of 0 are all nothing to hear', nothing(chain(node('m', 'melody', { steps: 4, scale: 'off', cells: [] }), node('a', 'synth', { gain: 1 }))) && nothing(chain(node('s', 'sample', { name: '~ ~' }))) && nothing(chain(node('s', 'sample', { name: 'bd', gain: 0 }))) && nothing(chain(beat(), node('k', 'mask', { pat: '0 0' }))) && nothing({ ...chain(beat()), nodes: [beat(), node('o', 'output', { mvol: 0 })] }));
+  check('Silence: a sound that does play is never called silent', !nothing(chain(beat())) && !nothing(chain(held, node('a', 'synth', { gain: 1 }))) && !nothing(chain(beat(), node('k', 'mask', { pat: '1 0' }))) && !nothing(chain(node('r', 'reverb'))));
+  const { viewFor, pitchModel } = await import('../src/modules.js');
+  const holds = (to, pitch) => { const m = pitchModel(null, to.octave, to.nr), r = m.rank(pitch); return r >= m.rank(m.pitchAt(0)) && r <= m.rank(m.pitchAt(m.rows - 1)); };
+  check('Melody view: "show" lands on a view that holds the note, and says when none can', holds(viewFor(null, 3, 7, 'c3'), 'c3') && holds(viewFor(null, 3, null, 'c5'), 'c5') && viewFor(null, 3, null, 'c7') === null, JSON.stringify([viewFor(null, 3, 7, 'c3'), viewFor(null, 3, null, 'c5')]));
 }
 
 process.exit(failures ? 1 : 0);

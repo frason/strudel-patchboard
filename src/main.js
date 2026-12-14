@@ -6,7 +6,7 @@ if (import.meta.env.DEV) import('./capture.js');   // developer-only audio captu
 import { createStore, storage } from './store.js';
 import { createRoomUI } from './roomui.js';
 import { createBoard, buildPalette, h, openSoundPicker } from './board.js';
-import { moduleRank, STARTERS, CODE_TYPES } from './naming.js';
+import { nothingToHear, moduleRank, STARTERS, CODE_TYPES } from './naming.js';
 import { createCodePanel } from './codepanel.js';
 import { createEngine } from './engine.js';
 import { sourceManager, ensurePlaceholders, soundPicture } from './sampleengine.js';
@@ -247,13 +247,26 @@ const iconify = (btn, name, label) => { btn.replaceChildren(icon(name)); btn.tit
 iconify(newBtn, 'newfile', 'New empty patch'); iconify(undoBtn, 'undo', 'Undo (Ctrl/⌘ Z)'); iconify(redoBtn, 'redo', 'Redo (Shift Ctrl/⌘ Z)');
 iconify(learnBtn, 'book', 'Learning path'); iconify(savesBtn, 'folder', 'Saves and history'); iconify(exportBtn, 'download', 'Export'); iconify(importBtn, 'upload', 'Import a patch'); iconify(aiBtn, 'sparkle', 'AI helper');
 iconify(addBtn, 'plus', 'Add a module (Ctrl/⌘ K)'); iconify(codeBtn, 'code', 'Show or hide the Strudel code (Ctrl/⌘ \\)'); iconify(settingsBtn, 'sliders', 'Display settings');
+// The main buttons carry a word. A phone's bar has room for five (Add, Undo, Learn, More, Code), so the others sit behind More there.
+const moreBtn = h('button', { class: 'btn icon-btn phone-only', id: 'more-btn', type: 'button', title: 'More: new patch, redo, saves, export, import, AI, settings', 'aria-label': 'More', 'aria-haspopup': 'menu' });
+moreBtn.append(icon('more'));
+const word = (btn, text, cls) => btn.append(h('span', { class: 'tb-word' + (cls ? ' ' + cls : '') }, text));
+word(addBtn, 'Add'); word(undoBtn, 'Undo', 'phone-word'); word(learnBtn, 'Learn'); word(savesBtn, 'Saves'); word(moreBtn, 'More'); word(codeBtn, 'Code');
+const PHONE_MORE = [[newBtn, 'newfile', 'New empty patch'], [redoBtn, 'redo', 'Redo'], [savesBtn, 'folder', 'Saves and history'], [exportBtn, 'download', 'Export or share'], [importBtn, 'upload', 'Import'], [aiBtn, 'sparkle', 'AI helper'], [settingsBtn, 'sliders', 'Settings']];
+for (const [btn] of PHONE_MORE) btn.classList.add('in-more');
+moreBtn.addEventListener('click', () => {
+  const items = PHONE_MORE.map(([btn, name, label]) => h('button', { class: 'menu-item more-item', type: 'button', disabled: btn.disabled ? 'true' : null, onclick: () => { closePop(); moreBtn.focus({ preventScroll: true }); btn.click(); } }, icon(name, 18), label));
+  showPop(moreBtn, h('div', { class: 'menu' }, items));
+  items.find((b) => !b.disabled)?.focus({ preventScroll: true });
+});
+const tbSep = () => h('span', { class: 'tb-sep', 'aria-hidden': 'true' });
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const songBtn = h('button', { class: 'btn sm song-btn', id: 'song-loop', type: 'button', hidden: true, 'aria-pressed': 'false' }, 'Song');
 const soloClear = h('button', { class: 'btn sm solo-clear', id: 'solo-clear', type: 'button', hidden: true, title: 'Hear everything again' }, 'Solo ✕');
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Patchboard')),
   h('div', { class: 'transport' }, playBtn, recBtn, songBtn, soloClear, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
-  h('div', { class: 'toolbar' }, addBtn, newBtn, undoBtn, redoBtn, learnBtn, savesBtn, exportBtn, importBtn, aiBtn, settingsBtn, codeBtn), fileInput, loopInput);
+  h('div', { class: 'toolbar' }, addBtn, tbSep(), newBtn, undoBtn, redoBtn, tbSep(), learnBtn, savesBtn, exportBtn, importBtn, tbSep(), aiBtn, settingsBtn, moreBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
   h('button', { class: 'pal-burger', id: 'modules-toggle', title: 'Show or hide the module list', onclick: () => setPaletteShown(!paletteShown) }, '☰'),
@@ -1075,6 +1088,7 @@ function auditionChanged(refresh = true) {
   songBtn.title = looping ? 'Playing one section over and over. Click to play the whole song again.' : 'Playing the whole song. Click to loop one section (the one the selected module is in, or the first).';
   soloClear.hidden = !audition.solo.size; soloClear.textContent = `Solo (${audition.solo.size}) ✕`;
   if (refresh) board.sync?.();
+  if (engine.playing) paintStatus();   // a solo or a section loop changes what can be heard
   if (engine.playing && heard() !== evaluatedRun) { clearTimeout(evalTimer); evalTimer = setTimeout(runEval, 60); }
 }
 songBtn.addEventListener('click', () => {
@@ -1233,11 +1247,12 @@ document.addEventListener('pointerdown', (e) => { if (statusFull && !statusFull.
 let lastDenseOffer = '';
 // Playing with nothing that can sound looks the same as playing music, so the status says why instead: [short words for the toolbar, the whole sentence]
 function silentWhy() {
-  if (current.played) return null;
+  const g = auditionGraph(store.graph, { solo: audition.solo, loop: loopSpec() });   // what the player is really given: solo and section loop included
+  if ((g === store.graph ? current : compile(g)).played && !nothingToHear(g)) return null;
   const out = store.graph.nodes.find((n) => n.type === 'output');
   if (!out) return ['no Output', 'Nothing can be heard: add an Output module and wire a sound into it.'];
   if (!store.graph.wires.some((w) => w.to.node === out.id && w.to.port === 'in')) return ['not wired', 'Nothing can be heard: nothing is wired into Output.'];
-  return ['silent', 'Nothing can be heard: what is wired into Output is muted or has nothing to play.'];
+  return ['silent', 'Nothing can be heard: what reaches Output is muted, empty or turned down to zero.'];
 }
 let engineStatus = { state: 'idle', message: '' };
 function paintStatus() {
@@ -1251,6 +1266,7 @@ function paintStatus() {
   statusEl.title = long ? s.message + '\n(click to read it in full)' : '';
   statusEl.tabIndex = long ? 0 : -1; statusEl.setAttribute('role', long ? 'button' : 'status');
   if (!long) closeStatusFull();
+  else if (statusFull && statusFull.firstChild?.textContent !== s.message) { closeStatusFull(); toggleStatusFull(); }
   setPlayUI(engine.playing);
 }
 engine.onStatus((s) => {
@@ -1357,6 +1373,7 @@ function openInStrudel() { window.open('https://strudel.cc/#' + encodeURICompone
 let openPop = null;
 function showPop(anchor, content) {
   closePop();
+  if (!anchor.getClientRects().length && moreBtn.getClientRects().length) anchor = moreBtn;   // on a phone the command's own button is behind More
   const r = anchor.getBoundingClientRect();
   const pop = h('div', { class: 'pop', style: `top:${r.bottom + 6}px;left:${r.left}px` }, content);
   popHost.append(pop);
@@ -1368,6 +1385,13 @@ function showPop(anchor, content) {
   openPop = { pop, anchor };
 }
 function closePop() { openPop?.pop.remove(); openPop = null; }
+// Escape inside a popover closes it, even from a text box that keeps its keys to itself (hence the capture phase), and focus goes back to what opened it
+popHost.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !openPop) return;
+  e.preventDefault(); e.stopPropagation();
+  const back = openPop.anchor;
+  closePop(); back.focus?.({ preventScroll: true });
+}, true);
 document.addEventListener('pointerdown', (e) => { if (openPop && !openPop.pop.contains(e.target) && !openPop.anchor.contains(e.target)) closePop(); });
 
 // the address names the lesson that is open (#lesson=<id>), so it can be copied from the address bar; a board of the person's own, a file or an import clears it. It never replaces another kind of link (a room or a share).
@@ -1616,6 +1640,7 @@ function showModal(title, body) {
   const heading = h('h3', { id: 'modal-title' }, title);
   const dlg = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modal-title', tabindex: '-1' }, heading, body);
   modalEl = h('div', { class: 'modal-back', onpointerdown: (e) => { if (e.target === modalEl) closeModal(); } }, dlg);
+  modalEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModal(); } }, true);   // from a field too: the fields keep other keys to themselves
   modalEl.addEventListener('keydown', (e) => {   // Tab stays inside the window while it is open
     if (e.key !== 'Tab') return;
     const f = [...dlg.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null || x === document.activeElement);
@@ -2089,6 +2114,7 @@ const toolbarWhere = () => {
   const r = document.querySelector('.toolbar')?.getBoundingClientRect();
   return r && r.top > window.innerHeight / 2 ? 'The toolbar, along the bottom of the screen' : 'The toolbar, top right';
 };
+const PHONE_TOUR = [['plus', 'Add', false], ['undo', 'Undo', false], ['book', 'Learn', true], ['more', 'More', false], ['code', 'Code', false]];
 const refreshIntroWhere = () => { const el = document.getElementById('intro-where'); if (el) el.textContent = toolbarWhere(); };
 window.addEventListener('resize', refreshIntroWhere);
 const LEAD = () => ['Learn ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', the live-coding music language, by seeing what the code means. Every module you build shows the code it writes.'];
@@ -2096,8 +2122,8 @@ const STEPS = [['1', 'Build it with modules', 'Add a melody, drums or an instrum
   ['2', 'Read the code it writes', 'Each line of code is lined up with the module that made it, with a plain-English note.'],
   ['3', 'Change it and hear it', 'Edit a number or pick a sound in the code, and the module and the sound change straight away. You can paste in Strudel code too.']];
 const FOOT = () => ['An unofficial tool, not made or endorsed by the Strudel team. Free and open source (AGPL-3.0). Sound plays in your browser and boards stay on this device. (If you turn on the optional AI helper, the board text and your key go to the AI provider you choose.) Found a problem or have an idea? ', h('a', { href: SOURCE_URL + '/issues/new', onclick: (e) => { e.preventDefault(); openFeedback(); } }, 'Send feedback'), '.'];
-let introEl = null, introKey = null;
-function closeIntro() { introEl?.remove(); introEl = null; if (introKey) { document.removeEventListener('keydown', introKey, true); introKey = null; } try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
+let introEl = null, introKey = null, introReturn = null;
+function closeIntro() { const had = !!introEl; introEl?.remove(); introEl = null; if (had && introReturn?.isConnected && introReturn !== document.body) introReturn.focus({ preventScroll: true }); introReturn = null; if (introKey) { document.removeEventListener('keydown', introKey, true); introKey = null; } try { localStorage.setItem('pb.introSeen', '1'); } catch { /* private mode */ } }
 const INTRO_PAGES = 4;
 const ART_BOARD = `<svg viewBox="0 0 520 124" role="img" aria-label="A Melody module cabled to an Instrument and an Output, next to the code they write" xmlns="http://www.w3.org/2000/svg">
 <g font-family="system-ui,sans-serif" font-size="10">
@@ -2118,6 +2144,7 @@ const ART_ROOMS = `<svg viewBox="0 0 520 110" role="img" aria-label="Two people 
 const art = (svg, cls = '') => { const d = h('div', { class: 'intro-art ' + cls, 'aria-hidden': 'false' }); d.innerHTML = svg; return d; };   // fixed pictures drawn here, never user text
 function showIntro(page = 0) {
   closeIntro();
+  introReturn = document.activeElement;
   const step = (n, title, text) => h('li', {}, h('b', {}, n + '  ' + title), h('span', {}, text));
   const lessons = LESSONS.filter((l) => l.id !== 'feature-test').length;
   const go = (n) => { const body = introEl?.querySelector('.intro'); if (!body) return; page = Math.max(0, Math.min(INTRO_PAGES - 1, n)); paint(); };
@@ -2129,8 +2156,13 @@ function showIntro(page = 0) {
     () => [h('p', { class: 'intro-lead' }, 'Everything you need is in one row of buttons.'),
       h('div', { class: 'intro-tools', role: 'group', 'aria-label': 'The toolbar' },
         h('div', { class: 'intro-tools-h', id: 'intro-where' }, toolbarWhere()),
-        h('div', { class: 'intro-icons' }, TOOL_TOUR.map(([name, label]) => h('div', { class: 'intro-ic' }, h('span', { class: 'intro-ic-box' }, icon(name, 20)), h('small', {}, label))))),
-      h('ul', { class: 'intro-list' },
+        h('div', { class: 'intro-icons' }, (isNarrow() ? PHONE_TOUR : TOOL_TOUR).map(([name, label]) => h('div', { class: 'intro-ic' }, h('span', { class: 'intro-ic-box' }, icon(name, 20)), h('small', {}, label))))),
+      isNarrow() ? h('ul', { class: 'intro-list' },
+        h('li', {}, h('b', {}, 'Add and Undo'), ' put in a module and step back.'),
+        h('li', {}, h('b', {}, 'Learn'), ' opens the learning path.'),
+        h('li', {}, h('b', {}, 'More'), ' holds New, Redo, Saves, Export, Import, the AI helper and Settings.'),
+        h('li', {}, h('b', {}, 'Code'), ' shows the Strudel code your board writes.'))
+      : h('ul', { class: 'intro-list' },
         h('li', {}, h('b', {}, 'Add, New, Undo, Redo'), ' put in a module, start a fresh board, and step back or forward.'),
         h('li', {}, h('b', {}, 'Learn and Saves'), ' open the learning path, and your saved boards and history.'),
         h('li', {}, h('b', {}, 'Export and Import'), ' share a board or bring one in, including Strudel code you already have.'),
@@ -2168,7 +2200,10 @@ function showIntro(page = 0) {
         h('button', { class: 'intro-x', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: closeIntro }, '\u00d7')),
       h('div', { class: 'intro-body' }),
       h('div', { class: 'intro-nav' })));
-  introKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeIntro(); } else if (e.key === 'ArrowRight' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page + 1); else if (e.key === 'ArrowLeft' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page - 1); };
+  introKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeIntro(); } else if (e.key === 'Tab') {
+    const f = [...introEl.querySelectorAll(FOCUSABLE)].filter((x) => x.getClientRects().length), at = f.indexOf(document.activeElement);
+    if (f.length && (at < 0 || (e.shiftKey ? at === 0 : at === f.length - 1))) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+  } else if (e.key === 'ArrowRight' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page + 1); else if (e.key === 'ArrowLeft' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) go(page - 1); };
   document.addEventListener('keydown', introKey, true);
   document.body.append(introEl);
   paint();

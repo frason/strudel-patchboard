@@ -666,3 +666,14 @@ Checked after building (2026-12-13): chords under a Key are named from the key; 
 Context: the Chrome test (`docs/ux/CHROME-TEST.md`, problems 1 and 2): Play read "playing" with no Output, and a sequencer scrolled to another octave looked cleared while its notes still played.
 Decision: while playing with nothing to hear, the status reads "no Output", "not wired" or "silent" and opens the full sentence on a click. The Melody Sequencer says how many notes are above or below its view, with a "show" button; its side strip is labelled "view". A click on a ▲ or ▼ square now places a note like any other square.
 Not chosen: adding an Output automatically (changes what the board does on its own); an "octave" setting beside key and scale (a new musical control, not asked for).
+
+## D105. Calmer chrome, and overlays that close and hand focus back (level 3, 2026-12-13)
+
+**Context:** eleven icon-only toolbar buttons with no groups (audit A9); Codex's review added Escape and focus faults in dialogs (handoff 0025). The top bar already ran off screen below about 1100 px.
+
+**Decision:** the toolbar is grouped, with words on Add, Learn, Saves and Code. A phone shows five labelled buttons (Add, Undo, Learn, More, Code); More holds the rest and keeps their disabled state. As the window narrows the bar drops, in order, the waveform, the words, the name, then spacing, and can scroll as a last resort. Escape closes popovers, dialogs and the sound list from inside a field; keyboard closes give focus back; the intro keeps Tab inside; a sound can be starred from the keyboard.
+
+**Not done:** hiding "about this module" until hover (dropped on Codex's advice, so audit A27 stays). The menu keeps the name "Saves" rather than "Files" from the picture, because it holds only saves and history.
+
+**From handoff 0026:** level 2's seven faults are fixed (see its Disposition).
+

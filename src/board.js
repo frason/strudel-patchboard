@@ -1,7 +1,7 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
 import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts } from './compile.js';
-import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
+import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
 import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -300,8 +300,10 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   const closeBtn = h('button', { class: 'btn ip-close', type: 'button', 'aria-label': 'Close the sound list' }, 'Close');   // a keyboard can press Esc; a phone cannot
   const pop = h('div', { class: 'ip-pop wide', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px;top:${top}px;width:${width}px;max-height:calc(100vh - ${top}px - 12px)` }, h('div', { class: 'ip-top' }, search, h('div', { class: 'ip-views', role: 'group', 'aria-label': 'Layout' }, viewBtns), ...(addUrlBtn ? [addUrlBtn] : []), closeBtn), chips, box, foot);
   if (urlPage) { listPage = h('div', { class: 'ip-listpage' }); while (pop.firstChild) listPage.append(pop.firstChild); pop.append(listPage, urlPage); }
-  closeBtn.addEventListener('click', () => close());
-  const close = () => { urlToken++; clearTimeout(timer); pop.remove(); soundPop = null; document.removeEventListener('pointerdown', away, true); };
+  closeBtn.addEventListener('click', (e) => close(e.detail === 0));
+  // byKeys: closed from the keyboard, so focus goes back to what opened the list (after a mouse pick it does not, or Space would press that button instead of playing)
+  const close = (byKeys) => { urlToken++; clearTimeout(timer); pop.remove(); soundPop = null; document.removeEventListener('pointerdown', away, true); if (byKeys === true && anchor.isConnected) anchor.focus?.({ preventScroll: true }); };
+  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.target.classList.contains('ip-url')) { e.preventDefault(); e.stopPropagation(); close(true); } }, true);
   const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
   const choose = (it) => { onPick(it.id); close(); };
   const filtered = () => {
@@ -337,7 +339,7 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
         onpointerenter: () => { clearTimeout(timer); timer = setTimeout(() => soundHooks.preview?.(i), 160); },
         onpointerleave: () => clearTimeout(timer),
       },
-      h('button', { class: 'ip-star' + (isFav(i.id) ? ' on' : ''), title: 'star this sound', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i.id); render(); } }, isFav(i.id) ? '★' : '☆'),
+      h('button', { class: 'ip-star' + (isFav(i.id) ? ' on' : ''), title: 'star this sound', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i.id); render(); }, onclick: (e) => { if (e.detail === 0) { e.stopPropagation(); toggleFav(i.id); render(); } } }, isFav(i.id) ? '★' : '☆'),
       picture(i),
       h('span', { class: 'ip-name' }, title.trim()),
       desc ? h('span', { class: 'ip-desc' }, desc) : null,
@@ -352,11 +354,10 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
     e.stopPropagation();
     const n = Math.min(list.length, CAP), cols = columns();
     const move = (d) => { if (!n) return; hi = Math.min(n - 1, Math.max(0, hi + d)); render(); if (list[hi]) soundHooks.preview?.(list[hi]); };
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowDown') { e.preventDefault(); move(cols); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(cols); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-cols); }
     else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !search.value) { e.preventDefault(); move(e.key === 'ArrowRight' ? 1 : -1); }   // with text in the box the arrows move the caret
-    else if (e.key === 'Enter' && list[hi]) choose(list[hi]);
+    else if (e.key === 'Enter' && list[hi]) { choose(list[hi]); if (anchor.isConnected) anchor.focus?.({ preventScroll: true }); }
   });
   document.body.append(pop);
   document.addEventListener('pointerdown', away, true);
@@ -694,13 +695,17 @@ export function createBoard(root, store, hooks) {
   const selbar = h('div', { class: 'selbar' });
   // fills the view with the selected modules, at 100% at most; one too tall for the window starts at its top
   function zoomToSelection() {
-    const nodes = store.graph.nodes.filter((n) => selection.has(n.id) && views.get(n.id)?.el.offsetWidth);
-    if (!nodes.length) return;
-    const size = (n) => views.get(n.id).el;
-    const x0 = Math.min(...nodes.map((n) => n.x)), y0 = Math.min(...nodes.map((n) => n.y));
-    const x1 = Math.max(...nodes.map((n) => n.x + size(n).offsetWidth)), y1 = Math.max(...nodes.map((n) => n.y + size(n).offsetHeight));
+    const boxes = store.graph.nodes.filter((n) => selection.has(n.id)).map((n) => {
+      const el = views.get(n.id)?.el;
+      if (el?.offsetWidth) return { x: n.x, y: n.y, w: el.offsetWidth, h: el.offsetHeight };
+      const gr = groupOfNode(n.id);
+      return (gr && groupEls.get(gr.id)?.rect) || null;   // hidden in a folded group
+    }).filter(Boolean);
+    if (!boxes.length) return;
+    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
     const r = root.getBoundingClientRect();
-    view.z = Math.min(1, Math.max(nodes.length > 1 ? minZoom() : 0.6, Math.min((r.width - 48) / (x1 - x0), (r.height - 120) / (y1 - y0))));
+    view.z = Math.min(1, Math.max(boxes.length > 1 ? minZoom() : 0.6, Math.min((r.width - 48) / (x1 - x0), (r.height - 120) / (y1 - y0))));
     view.x = Math.max(12 - x0 * view.z, (r.width - (x1 - x0) * view.z) / 2 - x0 * view.z);
     view.y = Math.max(60 - y0 * view.z, (r.height - (y1 - y0) * view.z) / 2 - y0 * view.z);
     applyView();
@@ -2472,7 +2477,11 @@ export function createBoard(root, store, hooks) {
         const say = [above.length && `${above.length} above`, below.length && `${below.length} below`].filter(Boolean).join(', ');
         const count = above.length + below.length;
         s.away.hidden = !count;
-        const show = (label, note) => h('button', { type: 'button', class: 'btn sm', onpointerdown: (e) => e.stopPropagation(), onclick: () => hooks.setParam(node.id, 'octave', model.view(note)) }, label);
+        const show = (label, note) => {
+          const to = viewFor(effectiveKey(store.graph, node), node.params.octave, node.nr, note);
+          if (!to) return h('span', {}, `(${note} is beyond what the grid can show)`);
+          return h('button', { type: 'button', class: 'btn sm', onpointerdown: (e) => e.stopPropagation(), onclick: () => { if ((node.nr || null) !== to.nr) hooks.setNodeRows(node.id, to.nr); if (to.octave !== node.params.octave) hooks.setParam(node.id, 'octave', to.octave); } }, label);
+        };
         s.away.replaceChildren(...(count ? [h('span', {}, `${say} this view`), ...(above.length ? [show('show ↑', above[0])] : []), ...(below.length ? [show('show ↓', below[0])] : [])] : []));
       }
       s.velBars.forEach((bar, i) => {
@@ -2881,14 +2890,32 @@ export function buildPalette(root, hooks, getGraph) {
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } else search.blur(); } });   // Escape clears the search, then leaves the box
   // the first match is highlighted while searching, and Enter adds it to the board
   const firstMatch = () => [...items].filter(([, item]) => !item.hidden && !item.classList.contains('disabled')).sort(([a], [b]) => moduleRank(a, MODULES[a], search.value) - moduleRank(b, MODULES[b], search.value))[0] || null;
-  const markFirst = () => { for (const item of items.values()) item.classList.remove('pal-first'); if (search.value.trim()) firstMatch()?.[1].classList.add('pal-first'); };
+  const mineRank = (el) => moduleRank('my:' + el.dataset.id, { title: el.dataset.name, cat: 'my', blurb: el.dataset.blurb }, search.value);
+  // the saved module Enter would add: the best saved match, when it matches at least as well as the best built-in one
+  const firstMine = () => {
+    const own = [...mine.querySelectorAll('.pal-my')].filter((el) => mineRank(el) !== null).sort((a, b) => mineRank(a) - mineRank(b))[0];
+    const built = firstMatch();
+    return own && (!built || mineRank(own) <= moduleRank(built[0], MODULES[built[0]], search.value)) ? own : null;
+  };
+  const markFirst = () => {
+    for (const el of [...items.values(), ...mine.querySelectorAll('.pal-item')]) el.classList.remove('pal-first');
+    if (!search.value.trim()) return;
+    const own = firstMine();
+    (own ? own.querySelector('.pal-item') : firstMatch()?.[1])?.classList.add('pal-first');
+  };
   search.addEventListener('input', () => queueMicrotask(markFirst));   // after the list has been filtered
-  search.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const m = search.value.trim() && firstMatch(); if (!m) return; e.preventDefault(); e.stopPropagation(); hooks.dropFromPalette(m[0]); });
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !search.value.trim()) return;
+    const own = firstMine(), m = own ? null : firstMatch();
+    if (!own && !m) return;
+    e.preventDefault(); e.stopPropagation();
+    if (own) hooks.addModule(own.dataset.id); else hooks.dropFromPalette(m[0]);
+  });
   root.append(search);
   // My modules: the sets of modules this person saved (kept in this browser), listed above the built-in ones
   const mine = h('div', { class: 'pal-sec pal-mine', hidden: true });
   let mineSig = '';
-  const filterMine = () => { const f = search.value.trim().toLowerCase(); let any = false; for (const el of mine.querySelectorAll('.pal-my')) { el.hidden = !!f && !el.dataset.name.includes(f); if (!el.hidden) any = true; } mine.hidden = !any; };
+  const filterMine = () => { let any = false; for (const el of mine.querySelectorAll('.pal-my')) { el.hidden = !!search.value.trim() && mineRank(el) === null; if (!el.hidden) any = true; } mine.hidden = !any; };
   function paintMine() {
     const list = hooks.myModules?.() || [], sig = JSON.stringify(list);
     if (sig === mineSig) return;
@@ -2911,7 +2938,7 @@ export function buildPalette(root, hooks, getGraph) {
       });
       add.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); hooks.addModule(r.id); } });
       const del = h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${r.name} from My modules`, onclick: () => hooks.removeModule(r.id) }, '×');
-      return h('div', { class: 'pal-my', dataset: { name: r.name.toLowerCase() } }, add, del);
+      return h('div', { class: 'pal-my', dataset: { id: r.id, name: r.name, blurb: `${r.count} modules you saved` } }, add, del);
     }));
     filterMine();
   }

@@ -1,6 +1,6 @@
 // What a module plays, in a few words, so two of the same kind can be told apart. One place for the header, the zoomed-out
 // label, the connect sheet and chips, the song map lanes and the module search. Pure: reads the graph, changes nothing.
-import { MODULES, CATEGORIES, EVERY_FNS, cellNotes, stepHas } from './modules.js';
+import { MODULES, CATEGORIES, EVERY_FNS, MUTE_KIND, stepHas, playedNotes } from './modules.js';
 import { effectiveKey } from './graph.js';
 import { chordSymbol } from './chords.js';
 import { labelOf } from './instruments.js';
@@ -9,12 +9,13 @@ const DRUMS = { bd: 'kick', sd: 'snare', hh: 'hat', oh: 'open hat', cp: 'clap', 
 
 const clip = (s, n = 24) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const list = (names, max = 3) => (names.length > max ? names.slice(0, max).join(' · ') + ` +${names.length - max}` : names.join(' · '));
-const soundWord = (name) => DRUMS[name] || labelOf(name);
+const soundWord = (name) => clip(DRUMS[name] || labelOf(name));
 const wired = (g, n, key) => g.wires.some((w) => w.to.node === n.id && w.to.port === 'p:' + key);
 const byId = (g, id) => g.nodes.find((n) => n.id === id);
 
 // the sound names written in a mini-notation text such as "bd*2 [sd hh:3]", each once
-const soundsIn = (text) => [...new Set((String(text ?? '').match(/[A-Za-z_][A-Za-z0-9_]*/g) || []))];
+// (names are split only where mini-notation splits them, so foo-bar and 808bd each stay one sound; plain numbers and rests are not names)
+const soundsIn = (text) => [...new Set(String(text ?? '').split(/[\s\[\]{}()<>,*/@!?|:%]+/).filter((t) => t && !/^[\d.\-~_]+$/.test(t)))];
 
 // the one Instrument these notes end up in; '' when there is none or more than one sound (then naming it would mislead)
 function instrumentFor(g, id) {
@@ -40,7 +41,7 @@ const keyOf = (g, n) => {
   return root && scale && scale !== 'off' ? `${root} ${scale}` : '';
 };
 
-const notesOf = (n) => (n.params.cells || []).flatMap((c) => cellNotes(c).slice(0, 1)).slice(0, 4).join(' ');
+const notesOf = (n) => (n.params.cells ? clip(playedNotes(n, false).flat().slice(0, 4).join(' ')) : '');
 
 const SUMMARY = {
   sample(g, n) {
@@ -114,6 +115,39 @@ export function voiceName(g, id) {
   if (sound) return sound;
   const own = summaryOf(g, node);
   return (MODULES[node.type]?.title || node.type) + (own ? ` · ${own}` : '');
+}
+
+// ---------- is there provably nothing to hear? ----------
+const onlyRests = (text) => /^[\s~\-_\[\]<>(),]*$/.test(String(text ?? ''));
+function emptySource(g, n) {
+  if (n.type === 'melody') return !!n.params.cells && !playedNotes(n, !!effectiveKey(g, n)).flat().length;
+  if (n.type === 'drums') return !(n.params.tracks || []).some((t) => !t.mute && (t.cells || []).some((c) => stepHas(c, false, false)));
+  if (n.type === 'notetext') return !wired(g, n, 'text') && onlyRests(n.params.text);
+  if (n.type === 'sample') return !wired(g, n, 'name') && onlyRests(n.params.name);
+  return false;
+}
+// true when every way into the Output is muted, empty, turned down to nothing or masked out entirely (or the master volume is 0)
+export function nothingToHear(g) {
+  const out = g.nodes.find((n) => n.type === 'output');
+  if (!out) return true;
+  if (Number(out.params?.mvol) === 0 && !wired(g, out, 'mvol')) return true;
+  const seen = new Map();
+  const audible = (id) => {
+    if (seen.has(id)) return seen.get(id);
+    seen.set(id, false);   // a loop of cables adds no sound of its own
+    const n = byId(g, id);
+    if (!n) return false;
+    const ins = g.wires.filter((w) => w.to.node === id && !w.to.port.startsWith('p:') && w.to.port !== 'key');
+    let yes;
+    if (n.muted && MUTE_KIND[n.type] === 'silence') yes = false;
+    else if (!n.muted && Number(n.params?.gain) === 0 && !wired(g, n, 'gain')) yes = false;
+    else if (!n.muted && n.type === 'mask' && !wired(g, n, 'pat') && /^[\s0~]+$/.test(String(n.params.pat ?? ''))) yes = false;
+    else if (ins.length) yes = ins.map((w) => audible(w.from.node)).some(Boolean);
+    else yes = !emptySource(g, n);
+    seen.set(id, yes);
+    return yes;
+  };
+  return !g.wires.some((w) => w.to.node === out.id && w.to.port === 'in' && audible(w.from.node));
 }
 
 // ---------- one search for the module list and the add menu ----------

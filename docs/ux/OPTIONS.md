@@ -49,9 +49,11 @@ Targets to adopt: WCAG 2.2 AA asks for 24×24 CSS px, or enough space around a s
 
 Components: the stylesheet has at least 15 separate button styles with corner radii from 4px to 12px. A small set of our own (button, icon button, segmented control, field, menu, dialog) with three size tokens, built on the browser's own `<dialog>`, `popover` and `<select>`, fixes that without a new dependency. A ready-made library is not worth it: the React ones mean a rewrite, and web-component kits bring their own look. About 3–5 days, moved over screen by screen while building levels 1–3.
 
-**Level 1 and the click areas are built (D102), not committed.** Still under 24px: step-grid squares and bar lengths (20px, rhythm cells 14px high), the drag handles in the song maps, and everything on a zoomed-out board. The shared components are not started.
+**Level 1 and the click areas are built (D102).** Still under 24px: step-grid squares and bar lengths (20px, rhythm cells 14px high), the drag handles in the song maps, and everything on a zoomed-out board. The shared components are not started.
 
-**Level 2 is built (D103), not committed.** Module headers, chips, song map lanes and a zoomed-out label say what each module plays; common modules lead the add menu; both module searches match the same way; "selected" beside the zoom buttons zooms to the selection. Not built: renaming a module, and the minimap and code comments do not use the names.
+**Level 2 is built (D103).** Module headers, chips, song map lanes and a zoomed-out label say what each module plays; common modules lead the add menu; both module searches match the same way; "selected" beside the zoom buttons zooms to the selection. Not built: renaming a module, and the minimap and code comments do not use the names.
+
+**Level 3 is built (D105).** The two bullets below about the More sheet and toolbar widths are now done.
 
 ## What the pictures skip
 

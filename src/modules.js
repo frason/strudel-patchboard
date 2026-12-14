@@ -1070,6 +1070,18 @@ export function pitchModel(key, octave, nr = null) {
   };
 }
 
+// The octave (and number of rows) that puts a note on screen: the nearest octave with the rows as they are, else with the usual rows; null when the grid cannot reach it.
+export function viewFor(key, octave, nr, pitch) {
+  const near = [1, 2, 3, 4, 5].sort((a, b) => Math.abs(a - octave) - Math.abs(b - octave));
+  for (const rows of [...new Set([nr || null, null])]) {
+    for (const o of near) {
+      const m = pitchModel(key, o, rows), r = m.rank(pitch);
+      if (r >= m.rank(m.pitchAt(0)) && r <= m.rank(m.pitchAt(m.rows - 1))) return { octave: o, nr: rows };
+    }
+  }
+  return null;
+}
+
 // ---- repeats and brackets ----
 // A step may carry x: 'rep2'..'rep4' (the step plays that many times: x*3) or 'sub2'..'sub12' (the step is split
 // into that many equal parts: [x ~ x]). Parts live in cell.sub: objects shaped like the cell itself ({n,d} or {on}). A part may carry len > 1: it is held for that many parts (d3@2 in [d3@2 a1 a2]);
