@@ -1,4 +1,5 @@
 import { wake as wakeAnims } from './anim.js';
+import { changesBetween, playShowMe, stopShowing } from './showme.js';
 import './style.css';
 // A pinch on a trackpad arrives as ctrl + wheel. The board zooms itself; whatever it does not handle must never zoom the whole page (that hides the top bar).
 document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
@@ -19,7 +20,7 @@ import { loadCatalog, onCatalog, soundsFor, sampleItems, SAMPLE_CATS } from './c
 import { INSTRUMENTS, CATEGORIES as INST_CATS } from './instruments.js';
 import { compile, EMPTY_NOTE } from './compile.js';
 import { strudelFile, parseImport, b64 } from './io.js';
-import { importStrudel } from './importer.js';
+import { importStrudel, skippedAsComments } from './importer.js';
 import { numberTarget } from './codenums.js';
 import { applyCodeEdit } from './reconcile.js';
 import { tapBpm } from './tap.js';
@@ -51,7 +52,7 @@ import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
 import { cleanParams, LIMITS } from './validate.js';
 import { flipSource } from './sourceswitch.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
-import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank } from './modules.js';
+import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank, ENV_KEYS, soundEnv } from './modules.js';
 import { effectiveKey, makeNode, nodeById, wiresFrom, duckStrips, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
 
 // Link to this app's source code (the AGPL asks public copies to offer it). Fill in once the repository exists.
@@ -201,12 +202,12 @@ setInterval(() => {
   busyEl.textContent = skipped ? 'notes skipped' : 'overloaded';
   busyEl.title = skipped ? 'A note reached the audio player after its moment had passed, so it was skipped. This happens when the page or the computer is too busy, or when the tab was in the background. Closing other tabs and turning Animations off in Settings usually helps.' : 'The computer could not keep up and the sound broke up a moment ago. Fewer voices will fix it: shorter release times, a smaller reverb room, fewer layers, or turn Animations off in Settings.';
 }, 100);
-const undoBtn = h('button', { class: 'btn', id: 'undo', title: 'Undo (Ctrl/⌘ Z)', onclick: () => doUndo() }, '↶ Undo');
-const redoBtn = h('button', { class: 'btn', id: 'redo', title: 'Redo (Shift Ctrl/⌘ Z)', onclick: () => doRedo() }, '↷ Redo');
+const undoBtn = h('button', { class: 'btn', id: 'undo', title: 'Undo (Ctrl/⌘ Z)', onclick: () => doUndo() }, 'Undo');
+const redoBtn = h('button', { class: 'btn', id: 'redo', title: 'Redo (Shift Ctrl/⌘ Z)', onclick: () => doRedo() }, 'Redo');
 const newBtn = h('button', { class: 'btn', id: 'new-btn', title: 'Start an empty patch (undoable)', onclick: () => { store.replace({ v: 1, nodes: [], wires: [] }, 'new'); setBanner(null); board.fit(); toast('Empty patch', [undoAction], 5000); } }, 'New');
-const learnBtn = h('button', { class: 'btn', id: 'learn-btn' }, 'Learn ▾');
-const savesBtn = h('button', { class: 'btn', id: 'saves-btn' }, 'Saves ▾');
-const exportBtn = h('button', { class: 'btn', id: 'export-btn' }, 'Export ▾');
+const learnBtn = h('button', { class: 'btn', id: 'learn-btn' }, 'Learn');
+const savesBtn = h('button', { class: 'btn', id: 'saves-btn' }, 'Saves');
+const exportBtn = h('button', { class: 'btn', id: 'export-btn' }, 'Export');
 const fileInput = h('input', { type: 'file', accept: '.json,.strudel,.txt,.js,.mid,.midi', style: 'display:none', id: 'import-file' });
 const loopInput = h('input', { type: 'file', accept: 'audio/*,.wav,.mp3,.ogg,.m4a,.flac', style: 'display:none', id: 'import-loop-file' });
 const importBtn = h('button', { class: 'btn', id: 'import-btn', onclick: () => openImport() }, 'Import');
@@ -262,16 +263,20 @@ moreBtn.addEventListener('click', () => {
 const tbSep = () => h('span', { class: 'tb-sep', 'aria-hidden': 'true' });
 const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the board exists (the Room button needs it)
 const songBtn = h('button', { class: 'btn sm song-btn', id: 'song-loop', type: 'button', hidden: true, 'aria-pressed': 'false' }, 'Song');
-const soloClear = h('button', { class: 'btn sm solo-clear', id: 'solo-clear', type: 'button', hidden: true, title: 'Hear everything again' }, 'Solo ✕');
+const soloClear = h('button', { class: 'btn sm solo-clear', id: 'solo-clear', type: 'button', hidden: true, title: 'Hear everything again' }, 'Solo ', icon('close', 11));
 const top = h('header', { class: 'topbar' },
   h('div', { class: 'brand' }, h('b', {}, 'Patchboard')),
   h('div', { class: 'transport' }, playBtn, recBtn, songBtn, soloClear, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
   h('div', { class: 'toolbar' }, addBtn, tbSep(), newBtn, undoBtn, redoBtn, tbSep(), learnBtn, savesBtn, exportBtn, importBtn, tbSep(), aiBtn, settingsBtn, moreBtn, codeBtn), fileInput, loopInput);
 
 const paletteEl = h('aside', { class: 'palette' }, h('div', { class: 'pal-head' },
-  h('button', { class: 'pal-burger', id: 'modules-toggle', title: 'Show or hide the module list', onclick: () => setPaletteShown(!paletteShown) }, '☰'),
   h('span', { class: 'pal-title' }, 'Modules'),
-  h('button', { class: 'pal-collapse', title: 'Collapse the module list', onclick: () => setPaletteShown(false) }, '«')));
+  h('button', { class: 'pal-collapse', id: 'modules-toggle', onclick: () => setPaletteShown(!paletteShown) })));   // one button: it closes the list, and stays in the narrow strip to open it again
+function paintPaletteToggle(shown) {
+  const b = paletteEl.querySelector('#modules-toggle'), label = shown ? 'Hide the module list' : 'Show the module list';
+  b.replaceChildren(icon(shown ? 'hidepanel' : 'showpanel', 16));
+  b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-expanded', String(shown));
+}
 const boardEl = h('main', { class: 'board', id: 'board' });
 const codeClose = h('button', { class: 'btn sm code-close', id: 'code-close', title: 'Close the code (Ctrl/⌘ \\)', 'aria-label': 'Close the code', onclick: () => setCodeShown(false) });
 codeClose.append(icon('close', 14));
@@ -280,9 +285,9 @@ const codeHead = h('div', { class: 'code-head' },
   h('span', { class: 'sp' }),
   h('label', { class: 'toggle', title: 'Show a plain-English note after each line' },
     h('input', { type: 'checkbox', id: 'notes-toggle', checked: showNotes, onchange: (e) => { showNotes = e.target.checked; localStorage.setItem('pb.notes', showNotes ? '1' : '0'); panel.setShowNotes(showNotes); } }), ' explain'),
-  h('button', { class: 'btn sm', id: 'copy', onclick: copyCode }, 'Copy'),
-  h('button', { class: 'btn sm', id: 'snapshot', title: 'Draw the rhythm of this patch over a few bars as a picture you can look at, download or share', onclick: () => openSnapshot() }, 'Snapshot'),
-  h('button', { class: 'btn sm', id: 'open-cc', onclick: openInStrudel }, 'Open in strudel.cc ↗'),
+  h('button', { class: 'btn sm', id: 'copy', onclick: copyCode }, icon('copy', 14, 'lead'), 'Copy'),
+  h('button', { class: 'btn sm', id: 'snapshot', title: 'Draw the rhythm of this patch over a few bars as a picture you can look at, download or share', onclick: () => openSnapshot() }, icon('camera', 14, 'lead'), 'Snapshot'),
+  h('button', { class: 'btn sm', id: 'open-cc', onclick: openInStrudel }, 'Open in strudel.cc', icon('external', 14, 'tail')),
   codeClose);
 const codeHost = h('div', { class: 'code-host', id: 'code-host' });
 const issuesEl = h('div', { class: 'issues', id: 'issues' });
@@ -345,7 +350,7 @@ function setPaletteShown(v) {
   paletteShown = v;
   try { localStorage.setItem('pb.paletteShown', v ? '1' : '0'); } catch { /* private mode */ }
   app.classList.toggle('palette-hidden', !v);
-  document.getElementById('modules-toggle')?.setAttribute('aria-expanded', String(v));
+  paintPaletteToggle(v);
   requestAnimationFrame(() => board?.drawCables());
 }
 function syncBpm() {
@@ -494,6 +499,7 @@ function fitPattern(text, spec) {
 
 const hooks = {
   preview: (item) => engine.preview(item),
+  loadSound: (item) => engine.load(item),
   warm: () => engine.warm(),
   soundsReady: () => engine.isReady(),
   hover: (hv) => { board.setHover(hv); panel.setHover(hv); },
@@ -661,10 +667,10 @@ const hooks = {
       const src = nodeById(g, from.node), dst = nodeById(g, to.node);
       const spec = to.port.startsWith('p:') ? MODULES[dst.type].params.find((s) => s.key === to.port.slice(2)) : null;
       if (fresh && spec && !spec.dyn && Number.isFinite(spec.min) && Number.isFinite(spec.max) && (src.type === 'slider' || src.type === 'wave' || src.type === 'random')) {
-        src.params.min = spec.min; src.params.max = spec.max;
+        [src.params.min, src.params.max] = spec.fresh || [spec.min, spec.max];   // notes start over two octaves, not the whole keyboard
         if (src.type === 'random' && spec.step >= 1 && spec.max - spec.min <= 100) src.params.whole = 'whole';   // a small dial that counts in whole steps (semitones, repeats) gets whole numbers; a wide one (Hz) stays smooth
         if (src.type === 'slider') src.params.step = spec.step || 0;
-        if (src.type === 'slider') src.params.value = Math.min(spec.max, Math.max(spec.min, Number(dst.params[spec.key] ?? spec.def)));
+        if (src.type === 'slider') src.params.value = Math.min(spec.max, Math.max(spec.min, spec.key === 'text' ? 60 : Number(dst.params[spec.key] >= 0 || !spec.autoBelow0 ? dst.params[spec.key] ?? spec.def : spec.def)));   // a text box of notes has no number to start from: middle C
       }
       // A Number Pattern plugged into an Arrange's order starts as the Arrange's own order and lengths: 1@4 2@4 3@4
       if (src.type === 'numpat' && dst.type === 'arrange' && to.port === 'order' && src.params.text === MODULES.numpat.params[0].def) {
@@ -672,7 +678,7 @@ const hooks = {
       }
       // A Number Pattern still on its starting numbers (made for a cutoff) takes the dial's setting; any other pattern is checked against the dial's range.
       if (src.type === 'numpat' && spec && !spec.dyn && Number.isFinite(spec.min) && Number.isFinite(spec.max)) {
-        if (fresh && src.params.text === MODULES.numpat.params[0].def) src.params.text = starterPattern(spec, Number(dst.params[spec.key] ?? spec.def));
+        if (fresh && src.params.text === MODULES.numpat.params[0].def) src.params.text = spec.fresh ? '48 51 55 58' : starterPattern(spec, Number(dst.params[spec.key] ?? spec.def));
         else if (outsideRange(src.params.text, spec).length) warnNum = { src: src.id, spec };
       }
       // An already-used slider or wave keeps its range, which can reach past this knob's: warn, and offer a slider of its own.
@@ -712,6 +718,14 @@ const hooks = {
     store.update((g) => {
       const n = nodeById(g, id);
       if (!n) return; // the module was removed while a control was still being dragged
+      // a scale turns the cable's numbers into scale steps: a Wave still on its note range moves to two octaves of steps, and back
+      if (n.type === 'notetext' && key === 'scale' && (n.params.scale === 'off') !== (value === 'off')) {
+        const w = g.wires.find((x) => x.to.node === n.id && x.to.port === 'p:text'), src = w && nodeById(g, w.from.node);
+        const [was, to] = value === 'off' ? [[0, 14], [48, 72]] : [[48, 72], [0, 14]];
+        if (src && src.type === 'wave' && src.params.min === was[0] && src.params.max === was[1]) [src.params.min, src.params.max] = to;
+      }
+      // an Instrument whose envelope is untouched keeps being untouched when the sound changes: the dials show the new sound's own shape
+      if (n.type === 'synth' && key === 'wave' && ENV_KEYS.every((k) => n.params[k] === soundEnv(n.params.wave)[k])) Object.assign(n.params, soundEnv(value));
       n.params[key] = value;
       if (n.type === 'numpat' && key === 'text') growArrangeFor(g, n);
       if (key === 'steps' && n.params.tracks) n.params.tracks = resizeTracks(n.params.tracks, value);
@@ -878,7 +892,7 @@ const hooks = {
     const r = patternToDrums(n.params.name);
     if (r.error) return toast(r.error, [], 7000);
     const sdef = MODULES.sample.params;
-    const lost = ['speed', 'attack', 'decay', 'release', 'lpf'].filter((k) => n.params[k] !== sdef.find((p) => p.key === k).def).concat(n.params.fit === 'on' ? ['fit'] : []);
+    const lost = ['n', 'cut', 'speed', 'attack', 'decay', 'sustain', 'release', 'lpf'].filter((k) => n.params[k] !== sdef.find((p) => p.key === k).def).concat(n.params.fit === 'on' ? ['fit'] : []);
     store.update((g) => {
       const s = nodeById(g, id);
       s.type = 'drums';
@@ -1041,6 +1055,8 @@ function renderSync() {
     if (s.differs) kids.push(h('div', { class: 'sync-warn' }, 'The text and the board also say different things elsewhere.'), h('div', { class: 'sync-row' }, btn('Make the text match the board', showBoard), btn('Make the board match the text', makeBoardMatch)));
   } else if (s.state === 'differs') {
     kids.push(h('div', { class: 'sync-warn' }, s.message || 'The text and the board say different things.'), h('div', { class: 'sync-row' }, btn('Make the text match the board', showBoard), btn('Make the board match the text', makeBoardMatch)));
+  } else if (panel.diverged && panel.aligned) {
+    kids.push(h('div', { class: 'sync-sub' }, 'The comments under the code are kept here. They do not play. ', btn('Remove them', showBoard)));
   } else if (panel.diverged) {
     kids.push(h('div', { class: 'sync-sub' }, 'Your own spacing and comments are kept. Highlights and notes are off while your text differs from the board\'s code. ', btn('Show the board\'s code', showBoard)));
   }
@@ -1086,7 +1102,7 @@ function auditionChanged(refresh = true) {
   const a = arranges(store.graph)[0], looping = !!loopSpec();
   songBtn.hidden = !a; songBtn.textContent = looping ? `Loop · section ${loopSpec().section}` : 'Song'; songBtn.classList.toggle('on', looping); songBtn.setAttribute('aria-pressed', String(looping));
   songBtn.title = looping ? 'Playing one section over and over. Click to play the whole song again.' : 'Playing the whole song. Click to loop one section (the one the selected module is in, or the first).';
-  soloClear.hidden = !audition.solo.size; soloClear.textContent = `Solo (${audition.solo.size}) ✕`;
+  soloClear.hidden = !audition.solo.size; soloClear.replaceChildren(`Solo (${audition.solo.size}) `, icon('close', 11));
   if (refresh) board.sync?.();
   if (engine.playing) paintStatus();   // a solo or a section loop changes what can be heard
   if (engine.playing && heard() !== evaluatedRun) { clearTimeout(evalTimer); evalTimer = setTimeout(runEval, 60); }
@@ -1101,6 +1117,10 @@ soloClear.addEventListener('click', () => { audition.solo.clear(); auditionChang
 function afterChange(meta = {}) {
   const prev = current.code;
   current = compile(store.graph);
+  if (meta.label === 'undo' && importNote && prev === importNote.code && current.code !== prev && panel.code.endsWith(importNote.note)) {
+    const body = panel.code.slice(0, -importNote.note.length);
+    panel.patch(body.trim() === prev.trim() ? prev : body);
+  }
   if (applying) panel.sync(current, showNotes);
   else if (!panel.diverged || (meta.replaced && meta.label !== 'undo' && meta.label !== 'redo')) { panel.setCompiled(current, showNotes); textBase = current.code; if (syncState.state !== 'ok') setSync({ state: 'ok' }); else renderSync(); saveText(); }   // a whole new patch starts from the board's code
   else {   // a change made on the board, while the text has the person's own layout: carry it into their text as one small edit
@@ -1358,7 +1378,7 @@ async function openSnapshot() {
     catch { toast('Copy was blocked by the browser. Use Download instead.', [], 4000); }
   };
   showModal('Rhythm snapshot', h('div', {},
-    h('div', { class: 'modal-btns snap-row' }, bars, h('button', { class: 'btn', id: 'snap-download', onclick: download }, 'Download PNG'), h('button', { class: 'btn ghost', id: 'snap-copy', onclick: copy }, 'Copy image'), h('button', { class: 'btn ghost', onclick: closeModal }, 'Close')),
+    h('div', { class: 'modal-btns snap-row' }, bars, h('button', { class: 'btn', id: 'snap-download', onclick: download }, icon('download', 16, 'lead'), 'Download PNG'), h('button', { class: 'btn ghost', id: 'snap-copy', onclick: copy }, icon('copy', 16, 'lead'), 'Copy image'), h('button', { class: 'btn ghost', onclick: closeModal }, 'Close')),
     h('div', { class: 'snap-wrap' }, canvas), msg));
   modalEl.firstChild.style.width = 'min(1100px, 100%)';
   draw();
@@ -1407,14 +1427,32 @@ function setBanner(lesson) {
   if (!lesson) { learnEl.hidden = true; lessonAddress(null); return; }
   lessonAddress(lesson.id);
   learnEl.hidden = false;
-  learnEl.replaceChildren(h('b', {}, lesson.title), h('div', {}, h('span', { class: 'learned' }, 'What you just learned: '), lesson.learned),
-    h('div', { class: 'rebuild' }, 'Rebuild it by hand from the module list, or tweak this one. ',
+  learnEl.replaceChildren(...[h('b', {}, lesson.title), h('div', { class: 'goal' }, lesson.goal), h('div', {}, h('span', { class: 'learned' }, 'What you just learned: '), lesson.learned),
+    lesson.try ? h('div', { class: 'trythis' }, h('span', { class: 'learned' }, 'Try this: '), lesson.try + ' ', h('button', { class: 'btn sm', id: 'lesson-show', title: 'Makes the change on the board for you (Undo takes it back)', onclick: () => showMe(lesson) }, 'Show me')) : null,
+    lesson.module ? h('div', { class: 'credit' }, 'Adapted from module ' + lesson.module + ' of ', h('a', { href: 'https://github.com/vakofmaya/BreathOfStrudle', target: '_blank', rel: 'noopener noreferrer' }, 'Breath of Strudel'), ' by vakofmaya, ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener noreferrer' }, 'CC BY 4.0'), '.') : null,
+    h('div', { class: 'rebuild' },
       h('button', { class: 'btn ghost sm', id: 'lesson-link', title: 'Copies a link that opens this lesson for anyone', onclick: async () => {
         try { await navigator.clipboard.writeText(location.origin + location.pathname + lessonHash(lesson)); toast('Link to this lesson copied.', [], 4000); }
         catch { toast('Could not copy to the clipboard.', [], 5000); }
-      } }, 'Copy link to this lesson')));
+      } }, 'Copy link to this lesson'))].filter(Boolean));   // replaceChildren would print a missing part as the word "null"
 }
+// "Show me": make the lesson's suggested change. It is tried on a copy first, so a board that no longer has the module is left alone.
+function showMe(lesson) {
+  if (!lesson.show(clone(store.graph))) return toast('That needs the lesson\'s own board. Open the lesson again from Learn.', [], 5000);
+  const after = clone(store.graph); lesson.show(after);
+  const changes = changesBetween(store.graph, after), apply = () => {
+    const before = clone(store.graph);
+    store.update((g) => { lesson.show(g); }, { label: 'show me' });
+    return changesBetween(before, store.graph);
+  };
+  if (!changes.length) return toast('The board already has that change. Undo, or open the lesson again from Learn.', [], 5000);
+  if (isNarrow()) setCodeShown(false);   // the code sheet would cover the board
+  const loaded = lessonsLoaded;
+  playShowMe({ board, panel, changes, apply, animate: getPrefs().animations !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches, still: () => loaded === lessonsLoaded });
+}
+let lessonsLoaded = 0;
 function loadLesson(l) {
+  lessonsLoaded++; stopShowing();
   store.replace(l.graph(), 'lesson ' + l.id);
   if (isNarrow()) { closePop(); toast(l.title, [{ label: 'Read the notes', fn: () => setCodeShown(true) }], 7000); }   // on a phone the lesson text is in the code sheet
   setBanner(l);
@@ -1446,7 +1484,7 @@ function openSettings() {
     h('pre', { class: 'menu-empty health', id: 'health-text', title: 'Notes can be skipped when the page stalls. If notes go missing, copy this and send it with the problem.' }, healthText()),
     h('button', { class: 'btn sm', id: 'health-copy', onclick: async () => { const t = 'Build ' + BUILD_LABEL + '\n' + healthText(); try { await navigator.clipboard.writeText(t); toast('Audio health copied', [], 1800); } catch { toast('Could not copy', [], 2500); } } }, 'Copy'),
     h('button', { class: 'btn sm', id: 'send-feedback', title: 'Opens a GitHub issue in a new tab with the details above filled in. You read and edit it before you send.', onclick: openFeedback }, 'Send feedback'),
-    h('div', { class: 'menu-empty about' }, 'An unofficial visual editor for ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', not made or endorsed by the Strudel team. Built on Strudel (AGPL-3.0).', SOURCE_URL ? [' ', h('a', { href: SOURCE_URL, target: '_blank', rel: 'noopener' }, 'Source code')] : null)));
+    h('div', { class: 'menu-empty about' }, 'An unofficial visual editor for ', h('a', { href: 'https://strudel.cc', target: '_blank', rel: 'noopener' }, 'Strudel'), ', not made or endorsed by the Strudel team. Built on Strudel (AGPL-3.0).', ' Icons by ', h('a', { href: '/licenses.txt', target: '_blank', rel: 'noopener' }, 'Lucide and others'), '.', SOURCE_URL ? [' ', h('a', { href: SOURCE_URL, target: '_blank', rel: 'noopener' }, 'Source code')] : null)));
 }
 settingsBtn.addEventListener('click', openSettings);
 const applyPrefs = () => { wakeAnims(); syncOutScope(); app.classList.toggle('colourful', !!getPrefs().colourful); app.classList.toggle('desc-shown', getPrefs().descriptions === 'shown'); app.classList.toggle('no-anim', getPrefs().animations === false); app.classList.toggle('jack-help', getPrefs().jackHelp !== false); board.clearPulses?.(); views?.dirty?.(); setTimeout(() => board.drawCables(), 0); };
@@ -1468,7 +1506,7 @@ function openAddMenu({ focus = false } = {}) {   // focus: asked for with the ke
     hi = Math.min(hi, Math.max(shown.length - 1, 0));
     list.replaceChildren(...(shown.length ? shown.map(([t, d], i) => h('div', { class: 'add-item' + (i === hi ? ' cur' : ''), onpointerdown: (e) => { if (e.pointerType === 'mouse') { e.preventDefault(); pick(t); } }, onclick: () => pick(t) },
       h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, d.blurb.split('. ')[0].slice(0, 90)),
-      t.startsWith('my:') ? h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${d.title} from My modules`, onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); hooks.removeModule(t.slice(3)); render(); } }, '×') : null)) : [h('div', { class: 'menu-empty' }, 'No module matches.')]));
+      t.startsWith('my:') ? h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${d.title} from My modules`, onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); hooks.removeModule(t.slice(3)); render(); } }, icon('close', 12)) : null)) : [h('div', { class: 'menu-empty' }, 'No module matches.')]));
     list.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   };
   const pick = (t) => { closePop(); if (t.startsWith('my:')) hooks.addModule(t.slice(3)); else hooks.addNode(t); };
@@ -1488,8 +1526,8 @@ addBtn.addEventListener('click', (e) => openAddMenu({ focus: e.pointerType === '
 
 learnBtn.addEventListener('click', () => {
   showPop(learnBtn, h('div', { class: 'menu' }, h('div', { class: 'menu-h' }, 'Learning path'),
-    h('button', { class: 'menu-item', onclick: () => { closePop(); showIntro(); } }, 'About this site'),
-    h('button', { class: 'menu-item', id: 'open-library', onclick: () => { closePop(); openLibrary(); } }, 'Library of boards…'),
+    h('button', { class: 'menu-item', onclick: () => { closePop(); showIntro(); } }, icon('info', 16), 'About this site'),
+    h('button', { class: 'menu-item', id: 'open-library', onclick: () => { closePop(); openLibrary(); } }, icon('library', 16, 'lead'), 'Library of boards…'),
     LESSONS.flatMap((l, i) => [
       ...(l.section && l.section !== LESSONS[i - 1]?.section ? [h('div', { class: 'menu-h' }, l.section)] : []),
       h('button', { class: 'menu-item', dataset: { lesson: l.id }, onclick: () => loadLesson(l) }, l.title),
@@ -1521,7 +1559,7 @@ savesBtn.addEventListener('click', () => {
     if (!n) return name.focus();
     storage.putSave(n, clone(store.graph));
     toast(`Saved “${n}”`, [], 2500); render(); name.value = '';
-  } }, 'Save');
+  } }, icon('save', 14, 'lead'), 'Save');
   const render = () => {
     list.replaceChildren();
     const saves = storage.saves();
@@ -1530,11 +1568,11 @@ savesBtn.addEventListener('click', () => {
     if (!names.length) list.append(h('div', { class: 'menu-empty' }, 'Nothing saved yet.'));
     for (const n of names) list.append(h('div', { class: 'menu-row' },
       h('span', { class: 'grow' }, n, h('small', {}, ' ' + fmtTime(saves[n].t))),
-      h('button', { class: 'btn sm', onclick: () => loadGraph(saves[n].graph, n) }, 'Load'),
+      h('button', { class: 'btn sm', onclick: () => loadGraph(saves[n].graph, n) }, icon('open', 14, 'lead'), 'Load'),
       h('button', { class: 'btn sm', title: 'Delete', onclick: () => {
         const old = storage.deleteSave(n); render();
         toast(`Deleted “${n}”`, [{ label: 'Undo', fn: () => { storage.restoreSave(n, old); } }]);
-      } }, '×')));
+      } }, icon('trash', 14))));
     const prev = storage.previous();
     if (prev) list.append(h('div', { class: 'menu-h' }, 'Previous session'), h('div', { class: 'menu-row' }, h('span', { class: 'grow' }, 'Where you left off last time'), h('button', { class: 'btn sm', id: 'restore-prev', onclick: () => loadGraph(prev, 'previous session') }, 'Restore')));
     const hist = storage.history();
@@ -1556,8 +1594,8 @@ function download(filename, text, type = 'text/plain') {
 }
 exportBtn.addEventListener('click', () => {
   showPop(exportBtn, h('div', { class: 'menu' },
-    h('button', { class: 'menu-item', id: 'export-json', onclick: () => { download('patch.patchboard.json', JSON.stringify(store.graph, null, 2), 'application/json'); closePop(); } }, 'Patch file (.json) — exact graph'),
-    h('button', { class: 'menu-item', id: 'export-strudel', onclick: () => { download('patch.strudel', strudelFile(store.graph)); closePop(); } }, 'Strudel code (.strudel) — with the patch embedded'),
+    h('button', { class: 'menu-item', id: 'export-json', onclick: () => { download('patch.patchboard.json', JSON.stringify(store.graph, null, 2), 'application/json'); closePop(); } }, icon('filejson', 16), 'Patch file (.json) — exact graph'),
+    h('button', { class: 'menu-item', id: 'export-strudel', onclick: () => { download('patch.strudel', strudelFile(store.graph)); closePop(); } }, icon('filecode', 16), 'Strudel code (.strudel) — with the patch embedded'),
     h('button', { class: 'menu-item', id: 'export-link', title: 'Copies a link that holds this board. Whoever opens it is shown what it is and chooses whether to open it as a copy. Nothing is uploaded: the board is inside the link.', onclick: async () => {
       closePop();
       const r = await makeShareFragment(store.graph);
@@ -1565,16 +1603,25 @@ exportBtn.addEventListener('click', () => {
       const url = location.origin + location.pathname + r.fragment;
       try { await navigator.clipboard.writeText(url); toast('Link copied. The board is inside the link, nothing is uploaded; sample packs and audio files are not included, and a Sample Source asks for permission again.', [], 6000); }
       catch { toast('Could not copy to the clipboard.', [], 5000); }
-    } }, 'Copy a share link — the board is inside the link'),
+    } }, icon('link', 16), 'Copy a share link — the board is inside the link'),
     h('button', { class: 'menu-item', id: 'export-ai', title: 'Copies a short account of how Patchboard works, the list of modules, and this board as Strudel code, ready to paste into an AI chat', onclick: async () => {
       closePop();
       try { await navigator.clipboard.writeText(chatPack(compile(store.graph).code)); toast('Copied. Paste it into an AI chat and ask your question.', [], 5000); }
       catch { toast('Could not copy to the clipboard.', [], 5000); }
-    } }, 'Copy for an AI chat — how Patchboard works + this board')));
+    } }, icon('chat', 16), 'Copy for an AI chat — how Patchboard works + this board')));
 });
 // ---------- import: paste code or choose a file ----------
-function loadImported(graph, label) {
+// what an import left out goes under the code as comments; undoing that import takes them away again
+let importNote = null;
+function loadImported(graph, label, skipped) {
   loadGraph(graph, label);
+  const note = skippedAsComments(skipped);
+  importNote = null;
+  if (note) {
+    const text = current.code.replace(/\n*$/, '\n\n') + note;
+    panel.patch(text); panel.sync(current, showNotes); textBase = current.code; importNote = { code: current.code, note };
+    setSync({ state: 'ok' }); saveText();
+  }
   requestAnimationFrame(() => board.tidy({ merge: true }));
 }
 function reportDialog(r, label, back) {
@@ -1590,7 +1637,7 @@ function reportDialog(r, label, back) {
   const packRow = packs.length ? h('label', { class: 'field rec-field imp-packs' }, packBox, h('span', {}, `Download the sounds this code uses from ${packs.join(', ')} (sample packs on GitHub, fetched by your browser). Without them those sounds are silent. The play button turns into a progress bar until they are here.`)) : null;
   const go = h('button', { class: 'btn', id: 'import-go', onclick: async () => {
     const want = packBox?.checked;
-    closeModal(); loadImported(r.graph, label);
+    closeModal(); loadImported(r.graph, label, rep.skipped);
     if (!want) return;
     approvePacks(packs); engine.warm();
     try { await engine.addPacks(packs); await downloadPiece(compile(store.graph).run); }
@@ -1607,7 +1654,7 @@ function reportDialog(r, label, back) {
     aiBox,
     h('p', { class: 'imp-sum' }, r.empty ? 'Nothing in this code could be turned into modules.' : `Built ${r.graph.nodes.filter((n) => n.type !== 'output').length} modules (plus the Output, ${r.graph.nodes.length} on the board) from ${rep.done.length} pattern${rep.done.length === 1 ? '' : 's'}.`, rep.skipped.length ? ` ${rep.skipped.length} part${rep.skipped.length === 1 ? '' : 's'} could not be shown as modules:` : ' Everything was converted.'),
     list, notes, packRow,
-    h('p', { class: 'imp-hint' }, 'Skipped parts are left out, not guessed. Importing replaces the board (Undo brings it back).'),
+    h('p', { class: 'imp-hint' }, 'Skipped parts are not guessed: they do not play, and are kept under the code as comments. Importing replaces the board (Undo brings it back).'),
     h('div', { class: 'modal-btns' }, r.empty ? null : go, copySkipped, h('button', { class: 'btn ghost', onclick: back }, 'Back')));
   void total;
   showModal('What the import found', body);
@@ -1793,12 +1840,12 @@ function openImport() {
     h('p', { class: 'imp-hint' }, 'Any Strudel code works: from strudel.cc, a .strudel file, or a patch exported from here. A MIDI file (.mid) works too: each part becomes a Take. Parts that modules cannot express are listed, never guessed.'),
     area,
     h('div', { class: 'modal-btns' },
-      h('button', { class: 'btn', id: 'import-paste-go', onclick: () => importText(area.value, 'pasted code', openImport) }, 'Import this code'),
-      h('button', { class: 'btn ghost', id: 'import-choose', onclick: () => fileInput.click() }, 'Choose a file…'),
-      h('button', { class: 'btn ghost', id: 'import-library', title: 'Boards that come with the app, each with a button that runs the read-back check', onclick: () => { closeModal(); openLibrary(); } }, 'Library of boards…'),
-      h('button', { class: 'btn ghost', id: 'import-loop', title: 'Listen to a short drum loop from your computer and write down its kick, snare and hats (approximate; stays in your browser)', onclick: () => loopInput.click() }, 'Audio loop…'),
-      h('button', { class: 'btn ghost', id: 'import-record', title: 'Play a MIDI keyboard (or the computer keyboard) and add what you play to the board', onclick: () => { closeModal(); openRecord(); } }, 'Record notes…'),
-      h('button', { class: 'btn ghost', id: 'import-rebuild', title: 'Read the code this board writes and build the board again from it, the way an import would make it now. Useful for a board made by an older import.', onclick: () => { closeModal(); rebuildFromCode(); } }, 'Rebuild this board'),
+      h('button', { class: 'btn', id: 'import-paste-go', onclick: () => importText(area.value, 'pasted code', openImport) }, icon('upload', 16, 'lead'), 'Import this code'),
+      h('button', { class: 'btn ghost', id: 'import-choose', onclick: () => fileInput.click() }, icon('open', 16, 'lead'), 'Choose a file…'),
+      h('button', { class: 'btn ghost', id: 'import-library', title: 'Boards that come with the app, each with a button that runs the read-back check', onclick: () => { closeModal(); openLibrary(); } }, icon('library', 16, 'lead'), 'Library of boards…'),
+      h('button', { class: 'btn ghost', id: 'import-loop', title: 'Listen to a short drum loop from your computer and write down its kick, snare and hats (approximate; stays in your browser)', onclick: () => loopInput.click() }, icon('loop', 16, 'lead'), 'Audio loop…'),
+      h('button', { class: 'btn ghost', id: 'import-record', title: 'Play a MIDI keyboard (or the computer keyboard) and add what you play to the board', onclick: () => { closeModal(); openRecord(); } }, icon('record', 11, 'lead'), 'Record notes…'),
+      h('button', { class: 'btn ghost', id: 'import-rebuild', title: 'Read the code this board writes and build the board again from it, the way an import would make it now. Useful for a board made by an older import.', onclick: () => { closeModal(); rebuildFromCode(); } }, icon('rebuild', 16, 'lead'), 'Rebuild this board'),
       h('button', { class: 'btn ghost', onclick: closeModal }, 'Cancel')));
   showModal('Import', body);
   setTimeout(() => area.focus(), 0);
@@ -2227,7 +2274,7 @@ function openLibrary() {
       h('div', { class: 'modal-btns' },
         h('button', { class: 'btn ghost', dataset: { check: e.id }, title: 'Reads the board back into modules and plays 8 cycles of both offline to compare them', onclick: async (ev) => {
           const b = ev.currentTarget; b.disabled = true; out.textContent = engine.playing ? 'Checking (the music is playing: this can make a note late)…' : 'Checking…';
-          try { const r = await evidenceFor(e.graph, { sounds: (name, bank) => soundsFor(bank || '').includes(name) }); out.replaceChildren(...r.labels.map((l) => h('div', { class: 'imp-hint' }, (l.ok === true ? '✓ ' : l.ok === false ? '✗ ' : '· ') + l.text))); }
+          try { const r = await evidenceFor(e.graph, { sounds: (name, bank) => soundsFor(bank || '').includes(name) }); out.replaceChildren(...r.labels.map((l) => h('div', { class: 'imp-hint' }, l.ok === true || l.ok === false ? icon(l.ok ? 'check' : 'close', 12) : '· ', ' ' + l.text))); }
           catch (err) { out.textContent = 'The check failed: ' + String((err && err.message) || err).slice(0, 120); }
           b.disabled = false;
         } }, 'Run the checks'),
@@ -2257,7 +2304,7 @@ async function openSharedLink() {
     h('div', { class: 'modal-btns' },
       h('button', { class: 'btn ghost', id: 'share-check', title: 'Reads the board back into modules and plays 8 cycles of both offline to compare them', onclick: async (e) => {
         const b = e.currentTarget; b.disabled = true; evid.textContent = engine.playing ? 'Checking (the music is playing: this can make a note late)…' : 'Checking…';
-        try { const ev = await evidenceFor(r.graph, { sounds: (name, bank) => soundsFor(bank || '').includes(name) }); evid.replaceChildren(...ev.labels.map((l) => h('div', { class: 'imp-hint' }, (l.ok === true ? '✓ ' : l.ok === false ? '✗ ' : '· ') + l.text))); }
+        try { const ev = await evidenceFor(r.graph, { sounds: (name, bank) => soundsFor(bank || '').includes(name) }); evid.replaceChildren(...ev.labels.map((l) => h('div', { class: 'imp-hint' }, l.ok === true || l.ok === false ? icon(l.ok ? 'check' : 'close', 12) : '· ', ' ' + l.text))); }
         catch (err) { evid.textContent = 'The check failed: ' + String((err && err.message) || err).slice(0, 120); }
         b.disabled = false;
       } }, 'Run the checks'),

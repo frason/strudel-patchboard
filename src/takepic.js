@@ -1,3 +1,4 @@
+import { icon } from './icons.js';
 // The Take module's picture: the notes you played on a roll, a Re-record button, and the earlier takes it keeps.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return !t ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
@@ -24,7 +25,7 @@ export function buildTakePic(node, ctl, { store, hooks, h }) {
   const paramsOf = () => (store.graph.nodes.find((x) => x.id === node.id) || node).params;
   const canvas = h('canvas', { class: 'takecanvas', width: 760, height: 150, role: 'img', 'aria-label': 'The notes of this take on a piano roll' });
   const info = h('div', { class: 'takeinfo' });
-  const rec = h('button', { type: 'button', class: 'btn sm', title: 'Play this take again. The one you replace is kept under Earlier takes.' }, '● Re-record');
+  const rec = h('button', { type: 'button', class: 'btn sm', title: 'Play this take again. The one you replace is kept under Earlier takes.' }, icon('record', 11), ' Re-record');
   rec.addEventListener('pointerdown', (e) => e.stopPropagation());
   rec.addEventListener('click', () => hooks.recordTake(node.id));
   const edit = h('button', { type: 'button', class: 'btn sm', title: 'Open the full-width editor at the bottom of the screen: timeline, quantize, velocity, key and more' }, 'Edit ⤢');

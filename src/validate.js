@@ -3,7 +3,7 @@
 // default. The compiler writes these values into code that Strudel evaluates, so nothing that reaches it may be anything but a bounded number,
 // a bounded plain string, or one of the module's own options.
 import { parseSampleSpec } from './samplesource.js';
-import { MODULES, defaultParams } from './modules.js';
+import { ENV_KEYS, MODULES, defaultParams, heardEnv } from './modules.js';
 
 export const LIMITS = { bytes: 1_500_000, nodes: 400, wires: 1500, groups: 100, cells: 64, tracks: 8, subs: 12, text: 400, pattern: 8000, name: 40, id: 64 };
 
@@ -88,6 +88,12 @@ export function cleanParams(type, raw) {
   const def = MODULES[type], dflt = defaultParams(type), src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const out = {};
   for (const spec of def.params) out[spec.key] = cleanParam(spec, Object.prototype.hasOwnProperty.call(src, spec.key) ? src[spec.key] : spec.def, null);
+  // Saved before the dials held what is heard (D114): keep the sound, move the dials. An Instrument played only the stages that had been changed,
+  // and a Delay left on 0.25 s wrote no delaytime at all.
+  if (!Object.prototype.hasOwnProperty.call(src, 'heard')) {
+    if (type === 'synth' && out.env !== 'off') Object.assign(out, heardEnv(Object.fromEntries(def.params.filter((s) => ENV_KEYS.includes(s.key) && out[s.key] !== s.def).map((s) => [s.key, out[s.key]])), out.wave));
+    if (type === 'delay' && out.time === 0.25) out.time = -0.01;
+  }
   if (def.data?.cells) out.cells = cleanCells(src.cells, type === 'chords' ? 'chords' : type === 'melody' ? 'melody' : 'rhythm');
   if (def.data?.tracks) {
     const tr = Array.isArray(src.tracks) ? src.tracks.slice(0, LIMITS.tracks) : [];

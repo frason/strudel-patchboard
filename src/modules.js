@@ -27,6 +27,8 @@ export const SCALES = {
 export const TAKE_GRIDS = [[1, 'quarter notes'], [2, '8ths'], [3, '8th triplets'], [4, '16ths'], [6, '16th triplets'], [8, '32nds'], [12, '16ths and triplets']];
 export const ROOTS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const WAVES = ['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'piano'];
+// the waves Strudel can mix hiss into with .noise(); supersaw, pulse and recorded sounds ignore it
+export const NOISE_WAVES = '(sine|sin|sawtooth|saw|square|sqr|triangle|tri)';
 // ---- FM operator waves ----
 export const FM_WAVE_NAMES = ['sine', 'triangle', 'sawtooth', 'square'];
 export const OWAVE = ['owave', 'owave2', 'owave3', 'owave4'];
@@ -134,7 +136,12 @@ export const MODULES = {
     title: 'Note Pattern', cat: 'sequencer', out: 'notes', data: { noteroll: true },
     blurb: 'A melody written as text, for tunes too long or too detailed for the step grid: note("c4@3 e4 ~ [g3,b3]@2"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. Velocity is how hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes to set it, or type it in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes ("0.8@3 0.5 ~ 0.7@2"). Leave it empty for full volume. Code that spells out a long melody lands here when it does not fit the Melody Sequencer.',
     params: [
-      { key: 'text', label: 'notes', kind: 'text', wrap: true, collapse: true, def: 'c3 e3 g3 c4' },
+      { key: 'text', label: 'notes', kind: 'text', wrap: true, collapse: true, def: 'c3 e3 g3 c4', wire: true, min: 0, max: 127, step: 1, fresh: [48, 72] },   // a number cable here (a Wave) gives the notes instead of the text: 60 is middle C
+      { key: 'segment', label: 'segment', kind: 'knob', min: 0.25, max: 128, step: 0.25, def: 8, call: 'segment', onlyWired: 'text', tip: 'how many notes are read from the cable in each cycle' },
+      // with a scale, the cable's numbers are steps of that scale (0 is its first note, 7 the same note an octave up) instead of note numbers
+      { key: 'scale', label: 'scale', kind: 'select', def: 'off', options: [['off', 'off: note numbers'], ...Object.keys(SCALES)], onlyWired: 'text' },
+      { key: 'root', label: 'key', kind: 'select', def: 'C', options: ROOTS, onlyWired: 'text' },
+      { key: 'octave', label: 'octave', kind: 'select', def: 3, options: [1, 2, 3, 4, 5], num: true, onlyWired: 'text' },
       { key: 'vel', label: 'velocity', kind: 'text', wrap: true, collapse: true, def: '', placeholder: '1 0.5 0.8 ~ 0.6', tip: 'optional: how hard each note is played, 0 to 1, with exactly the same steps as the notes' },
     ],
   },
@@ -144,7 +151,7 @@ export const MODULES = {
     blurb: 'Writes a melody for you: every step is a random note of the scale, new every cycle. Range is how many scale steps up from the root the notes may reach. Turn freeze up to 1 or more to pick one variation and repeat it. Plug in a Key to change the scale for everything at once.',
     params: [
       stepsParam, paceModeParam,
-      { key: 'range', label: 'range', kind: 'knob', min: 2, max: 14, step: 1, def: 7, always: true, tip: 'how many scale steps up from the root the notes can reach' },
+      { key: 'range', label: 'irand', kind: 'knob', min: 2, max: 14, step: 1, def: 7, always: true, tip: 'how many scale steps up from the root the notes can reach' },
       { key: 'octave', label: 'octave', kind: 'select', def: 3, options: [1, 2, 3, 4, 5], num: true },
       freezeParam,
       { key: 'root', label: 'key', kind: 'select', def: 'C', options: ROOTS, fold: true },
@@ -175,11 +182,11 @@ export const MODULES = {
     params: [
       { key: 'steps', label: 'chords', kind: 'select', def: 4, options: [1, 2, 3, 4, 5, 6, 7, 8], num: true, fold: true },
       { key: 'mode', label: 'play', kind: 'select', def: 'turns', options: [['steps', 'all chords in a cycle'], ['turns', 'one chord per cycle <>']], fold: true },
-      { key: 'register', label: 'register', kind: 'select', def: '', options: [['', 'default'], ['above:c3', 'low'], ['above:c4', 'middle'], ['above:c5', 'high']], fold: true },
-      { key: 'voice', label: 'voicing mode', kind: 'text', def: '', fold: true, tip: 'how chords are placed around a note: above:c3, below:c5, duck:c4 or root:g2 (root also puts one note, G2 here, low down; the rest of the chord stays where it is). Replaces the register when set.' },
-      { key: 'anchor', label: 'anchor note', kind: 'text', def: '', fold: true, tip: 'the note chords are placed around, such as c5; leave empty for the default' },
+      { key: 'register', label: 'mode', kind: 'select', def: '', options: [['', 'default'], ['above:c3', 'low'], ['above:c4', 'middle'], ['above:c5', 'high']], fold: true },
+      { key: 'voice', label: 'mode (typed)', kind: 'text', def: '', fold: true, tip: 'how chords are placed around a note: above:c3, below:c5, duck:c4 or root:g2 (root also puts one note, G2 here, low down; the rest of the chord stays where it is). Replaces the register when set.' },
+      { key: 'anchor', label: 'anchor', kind: 'text', def: '', fold: true, tip: 'the note chords are placed around, such as c5; leave empty for the default' },
       { key: 'offset', label: 'offset', kind: 'knob', min: -3, max: 3, step: 1, def: 0, fold: true, tip: 'use the next chord shape up (positive) or down (negative) in the voicing list' },
-      { key: 'dict', label: 'voicing list', kind: 'select', def: '', options: [['', 'default (ireal)'], ['ireal-ext', 'ireal extended'], ['lefthand', 'left hand (piano)'], ['legacy', 'legacy']], fold: true, tip: 'which list of chord shapes is used' },
+      { key: 'dict', label: 'dict', kind: 'select', def: '', options: [['', 'default (ireal)'], ['ireal-ext', 'ireal extended'], ['lefthand', 'left hand (piano)'], ['legacy', 'legacy']], fold: true, tip: 'which list of chord shapes is used' },
     ],
     data: { cells: true, chords: true },
   },
@@ -188,7 +195,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
     blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the first, second, third, second note of the chord. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer (in "one per cycle" mode, with chords that are not sus, 6 or 9) it uses each chord\'s own notes and up, down and up and down follow the chord: 3 notes for a triad, 4 for a seventh, so the knob is not needed there. On a single note it does nothing useful and can drop notes.',
     params: [
-      { key: 'style', label: 'pattern', kind: 'select', def: '0 1 2 1', options: [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']] },
+      { key: 'style', label: 'arp', kind: 'select', def: '0 1 2 1', options: [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']] },
       { key: 'size', label: 'chord notes', kind: 'knob', min: 2, max: 6, step: 1, def: 3, hard: true, tip: 'how many notes each chord has: 3 for a triad, 4 for a seventh chord. Up, down and up and down use all of them; with too few, the top notes are never played' },
       { key: 'custom', label: 'custom', kind: 'text', def: '0 1 2 3' },
       { key: 'tones', label: 'chord notes from', kind: 'select', def: 'own', options: [['own', 'the chord only'], ['voicing', 'the full voicing']], fold: true, tip: 'the chord only: a Chord Sequencer right before this module gives just the chord\'s own notes, and up, down and up and down follow each chord (3 notes for a triad, 4 for a seventh). Chords the chord-only list lacks (sus, 6, 9) keep the full voicing. The full voicing: Strudel\'s default list, which has 4 or 5 notes with octave doublings (a C chord is E3 C4 E4 G4 C5), so the numbers pick positions in that list. Imported code that was written that way keeps this setting' },
@@ -223,9 +230,12 @@ export const MODULES = {
       { key: 'wave', label: 'sound', kind: 'instrument', def: 'sawtooth', call: 's', str: true, always: true },
       { key: 'env', label: 'envelope', kind: 'select', def: 'on', hide: true, options: [['on', 'on'], ['off', 'off']] },
       ...ADSR().map((p) => ({ ...p, fold: true })),
+      { key: 'heard', label: 'envelope as heard', kind: 'view', hide: true, def: 1 },   // boards saved without it are brought up to date on loading (validate.js)
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
       { key: 'lpq', label: 'lpq', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, call: 'lpq', tip: 'filter resonance', fold: true },
       { key: 'detune', label: 'detune', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.18, call: 'detune', wire: true, onlyWave: 'supersaw', tip: 'spread of the stacked voices (supersaw only)', fold: true },
+      { key: 'noise', label: 'noise', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'noise', wire: true, onlySound: NOISE_WAVES, tip: 'mixes hiss into the wave: 0 is the wave alone, 1 is only hiss (sine, sawtooth, square and triangle)', fold: true },
+      { key: 'density', label: 'density', kind: 'knob', min: 0.001, max: 100, step: 0.001, def: 0.02, call: 'density', log: true, wire: true, onlySound: 'crackle', tip: 'crackle only: how many clicks there are (0.02 is sparse, higher is busier)' },
       { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
       { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
     ],
@@ -243,12 +253,16 @@ export const MODULES = {
       { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
       { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in (0 = none)', fold: true },
       { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0, call: 'decay', unit: 's', tip: 'how long the sound takes to die away (0 = none: it plays at full level; any decay makes it fade to silence over that time)', fold: true },
+      { key: 'sustain', label: 'sustain', kind: 'knob', min: -0.01, max: 1, step: 0.01, def: -0.01, call: 'sustain', wire: true, autoBelow0: true, tip: 'the level held after the decay. auto: full level, or silence if a decay is set', fold: true },
       { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0, call: 'release', unit: 's', tip: 'seconds to fade out after the step ends (0 = none: the whole file plays; any release also cuts it at the end of its step)', fold: true },
+      { key: 'n', label: 'n', kind: 'knob', min: -1, max: 63, step: 1, def: -1, call: 'n', wire: true, autoBelow0: true, fold: true, tip: 'which variation of the sound plays, counting from 0; auto = not written, which is the first one' },
+      { key: 'cut', label: 'cut', kind: 'knob', min: 0, max: 8, step: 1, def: 0, call: 'cut', fold: true, tip: 'cut group: a new note stops the one still ringing in the same group, the way a closed hi-hat stops an open one (0 = off)' },
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
+      { key: 'density', label: 'density', kind: 'knob', min: 0.001, max: 100, step: 0.001, def: 0.02, call: 'density', log: true, wire: true, onlySound: 'crackle', tip: 'crackle only: how many clicks there are (0.02 is sparse, higher is busier)' },
       { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
       { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
-      { key: 'begin', label: 'start at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'begin', tip: 'where in the sample it starts: 0 is the very start, 0.5 halfway', fold: true },
-      { key: 'end', label: 'end at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the sample it stops: 1 is the very end', fold: true },
+      { key: 'begin', label: 'begin', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'begin', tip: 'where in the sample it starts: 0 is the very start, 0.5 halfway', fold: true },
+      { key: 'end', label: 'end', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the sample it stops: 1 is the very end', fold: true },
     ],
   },
   samplesource: {
@@ -262,12 +276,14 @@ export const MODULES = {
       { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
       { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in (0 = none)', fold: true },
       { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0, call: 'decay', unit: 's', tip: 'how long the sound takes to die away (0 = none: it plays at full level; any decay makes it fade to silence over that time)', fold: true },
+      { key: 'sustain', label: 'sustain', kind: 'knob', min: -0.01, max: 1, step: 0.01, def: -0.01, call: 'sustain', wire: true, autoBelow0: true, tip: 'the level held after the decay. auto: full level, or silence if a decay is set', fold: true },
       { key: 'release', label: 'release', kind: 'knob', min: 0, max: 3, step: 0.01, def: 0, call: 'release', unit: 's', tip: 'seconds to fade out after the step ends (0 = none: the whole file plays; any release also cuts it at the end of its step)', fold: true },
+      { key: 'cut', label: 'cut', kind: 'knob', min: 0, max: 8, step: 1, def: 0, call: 'cut', fold: true, tip: 'cut group: a new note stops the one still ringing in the same group, the way a closed hi-hat stops an open one (0 = off)' },
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
       { key: 'gain', label: 'gain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'gain', wire: true, tip: 'volume' },
       { key: 'pan', label: 'pan', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'pan', wire: true, tip: 'left (0) to right (1)' },
-      { key: 'begin', label: 'start at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'begin', tip: 'where in the file it starts, as a fraction of the file: 0 is the very start, 0.5 halfway', fold: true },
-      { key: 'end', label: 'end at', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the file it stops, as a fraction of the file: 1 is the very end', fold: true },
+      { key: 'begin', label: 'begin', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'begin', tip: 'where in the file it starts, as a fraction of the file: 0 is the very start, 0.5 halfway', fold: true },
+      { key: 'end', label: 'end', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'end', tip: 'where in the file it stops, as a fraction of the file: 1 is the very end', fold: true },
     ],
   },
 
@@ -276,13 +292,13 @@ export const MODULES = {
     title: 'Fast', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true, multi: true }],
     blurb: 'Speeds a pattern up: fast(2) plays it twice per cycle. Several patterns of the same kind can plug into it: they play together, all sped up the same.',
-    params: [{ key: 'n', label: 'times', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, call: 'fast', always: true, wire: true }],
+    params: [{ key: 'n', label: 'fast', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, call: 'fast', always: true, wire: true }],
   },
   slow: {
     title: 'Slow', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true, multi: true }],
     blurb: 'Slows a pattern down: slow(2) stretches it over two cycles. Several patterns of the same kind can plug into it: they play together, all slowed the same.',
-    params: [{ key: 'n', label: 'times', kind: 'knob', min: 0.25, max: 8, step: 0.25, def: 2, call: 'slow', always: true, wire: true }],
+    params: [{ key: 'n', label: 'slow', kind: 'knob', min: 0.25, max: 8, step: 0.25, def: 2, call: 'slow', always: true, wire: true }],
   },
   notefilter: {
     title: 'Note filter', cat: 'transform', out: 'through', data: { notefilter: true },
@@ -300,25 +316,25 @@ export const MODULES = {
     title: 'Transpose', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
     blurb: 'Moves every note up or down by a number of semitones.',
-    params: [{ key: 'n', label: 'semitones', kind: 'knob', min: -24, max: 24, step: 1, def: 12, call: 'transpose', always: true, wire: true }],
+    params: [{ key: 'n', label: 'transpose', kind: 'knob', min: -24, max: 24, step: 1, def: 12, call: 'transpose', always: true, wire: true }],
   },
   ply: {
     title: 'Repeat', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Repeats every event: ply(2) plays each one twice in the same space.',
-    params: [{ key: 'n', label: 'times', kind: 'knob', min: 1, max: 8, step: 1, def: 2, call: 'ply', always: true, wire: true }],
+    params: [{ key: 'n', label: 'ply', kind: 'knob', min: 1, max: 8, step: 1, def: 2, call: 'ply', always: true, wire: true }],
   },
   late: {
     title: 'Late', cat: 'transform', out: 'through', data: { latepic: true },
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Nudges a pattern later in time, as a fraction of a cycle: late(0.02) lays everything back a hair, like a drummer who sits behind the beat. A negative number pushes it earlier. At 120 BPM with 4 beats per cycle a cycle lasts 2 seconds, so 0.01 is 20 milliseconds.',
-    params: [{ key: 'n', label: 'cycles', kind: 'knob', min: -0.5, max: 0.5, step: 0.001, def: 0.02, call: 'late', always: true, wire: true, unit: 'cyc', tip: 'a fraction of a cycle; negative is earlier' }],
+    params: [{ key: 'n', label: 'late', kind: 'knob', min: -0.5, max: 0.5, step: 0.001, def: 0.02, call: 'late', always: true, wire: true, unit: 'cyc', tip: 'a fraction of a cycle; negative is earlier' }],
   },
   clip: {
     title: 'Note length', cat: 'transform', out: 'through', data: { clippic: true },
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Sets how long each note or hit lasts compared with its step: clip(1) is exactly the step, below 1 is short and detached (staccato), above 1 the notes ring on into the next step (legato). A sample is cut off when the time is up. legato(x) is another name for clip(x), and either is read from code.',
-    params: [{ key: 'n', label: 'length', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'clip', always: true, wire: true, tip: 'multiplies the length of each note; 1 = the whole step' }],
+    params: [{ key: 'n', label: 'clip', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'clip', always: true, wire: true, tip: 'multiplies the length of each note; 1 = the whole step' }],
   },
   code: {
     title: 'Strudel Code', cat: 'transform', out: 'through',
@@ -331,7 +347,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Gives the pattern a swing or shuffle feel: swingBy(1/3, 4) cuts each cycle into 4 slices and delays the second half of every slice. The swing knob is how far, as a fraction of that half: 0 does nothing, about 0.33 is a classic triplet swing. Choose the slices so a half-slice is the note length you want to swing (4 slices swings eighth notes in a 4-beat cycle).',
     params: [
-      { key: 'amount', label: 'swing', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.33, always: true, tip: '0 = straight, about 0.33 = swing' },
+      { key: 'amount', label: 'swingBy', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.33, always: true, tip: '0 = straight, about 0.33 = swing' },
       { key: 'slices', label: 'slices', kind: 'knob', min: 1, max: 16, step: 1, def: 4, always: true, tip: 'slices per cycle; each is split in two halves' },
     ],
     call: 'swingBy',
@@ -340,7 +356,7 @@ export const MODULES = {
     title: 'Degrade', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Randomly drops some events: degradeBy(0.25) loses about a quarter of them, differently each cycle.',
-    params: [{ key: 'n', label: 'drop', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.25, call: 'degradeBy', always: true, wire: true }],
+    params: [{ key: 'n', label: 'degradeBy', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.25, call: 'degradeBy', always: true, wire: true }],
   },
   shuffle: {
     title: 'Shuffle', cat: 'transform', out: 'through',
@@ -357,7 +373,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Changes some events at random and leaves the rest alone: sometimesBy(0.3, ...) changes about 3 in 10. Pick what happens to the chosen ones. Freeze picks one variation and repeats it.',
     params: [
-      { key: 'p', label: 'chance', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.3, always: true, tip: 'how likely each event is to be changed' },
+      { key: 'p', label: 'sometimesBy', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.3, always: true, tip: 'how likely each event is to be changed' },
       { key: 'fn', label: 'change', kind: 'select', def: 'ply2', options: Object.entries(SOMETIMES_FNS).map(([v, f]) => [v, f.label]) },
       freezeParam,
     ],
@@ -367,19 +383,20 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Spreads some hits as evenly as possible over some steps: euclid(3,8) is a classic rhythm. Rotate moves where the pattern starts, so the same rhythm lands in a different place (euclidRot). Held makes each hit last until the next one (euclidLegato), for long notes instead of short ones.',
     params: [
-      { key: 'pulses', label: 'hits', kind: 'knob', min: 1, max: 16, step: 1, def: 3, always: true },
+      { key: 'pulses', label: 'pulses', kind: 'knob', min: 1, max: 16, step: 1, def: 3, always: true },
       { key: 'steps', label: 'steps', kind: 'knob', min: 1, max: 16, step: 1, def: 8, always: true },
-      { key: 'rot', label: 'rotate', kind: 'knob', min: 0, max: 15, step: 1, def: 0, fold: true, tip: 'start this many steps later in the rhythm' },
-      { key: 'legato', label: 'hits last', kind: 'select', def: 'off', options: [['off', 'a short hit'], ['on', 'until the next hit']], fold: true },
+      { key: 'rot', label: 'rotation', kind: 'knob', min: 0, max: 15, step: 1, def: 0, fold: true, tip: 'start this many steps later in the rhythm' },
+      { key: 'legato', label: 'euclidLegato', kind: 'select', def: 'off', options: [['off', 'a short hit'], ['on', 'until the next hit']], fold: true },
     ],
     call: 'euclid',
   },
   every: {
     title: 'Every N', cat: 'transform', out: 'through', preview: 'every',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
-    blurb: 'Every Nth cycle, does something different to the pattern.',
+    blurb: 'Every Nth cycle, does something different to the pattern. Choose whether the changed cycle is the first of each group (every) or the last (lastOf): the last is the usual place for a fill.',
     params: [
       { key: 'n', label: 'every', kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true },
+      { key: 'when', label: 'on the', kind: 'select', def: 'first', options: [['first', 'first cycle'], ['last', 'last cycle']] },
       { key: 'fn', label: 'then', kind: 'select', def: 'rev', options: Object.entries(EVERY_FNS).map(([k, v]) => [k, v.label]) },
     ],
     call: 'every',
@@ -395,7 +412,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['notes', 'sound'], label: 'in', required: true }],   // not a rhythm: Chop and Jux change what a sound does, a bare rhythm has no sound to change, and the Source after it would lose every hit (0018 F1)
     blurb: 'Cuts every sound into pieces, for breaks and loops: chop(8) plays each sample as 8 short slices in a row; striate(8) interleaves the slices instead. For recorded samples.',
     params: [
-      { key: 'n', label: 'pieces', kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true },
+      { key: 'n', label: 'chop', name: (p) => p.mode, kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true },
       { key: 'mode', label: 'how', kind: 'select', def: 'chop', options: [['chop', 'chop: slices in order'], ['striate', 'striate: slices interleaved']] },
     ],
   },
@@ -404,7 +421,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Cuts a recorded sound into equal parts and plays them in the order you write: slice(4, "0 2 1 3") plays the 1st, 3rd, 2nd and 4th quarter of the file (counting from 0). The order is mini-notation, so ~ (rest), <a b>, [a b] and *2 work. Splice also speeds or slows each part so it exactly fills its step, which keeps a break in time. The order decides which part is heard at each moment; a rhythm plugged into the Sample just switches moments on or off, so a rest in it skips whichever part falls there. The numbers count the whole file: a start or end set on the Sample Source is replaced by the slice. With a Sample Source plugged in, the picture shows where the parts lie.',
     params: [
-      { key: 'n', label: 'parts', kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many equal parts the sound is cut into' },
+      { key: 'n', label: 'slice', name: (p) => p.mode, kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many equal parts the sound is cut into' },
       { key: 'order', label: 'order', kind: 'text', def: '0 1 2 3', always: true, tip: 'which part plays at each step, counting from 0: "0 2 1 3", "0*2 ~ 3", "<0 1> 2"' },
       { key: 'cuts', label: 'cuts', kind: 'text', def: '', hide: true },   // where the dividers sit when they were dragged (parts - 1 positions in the file, 0 to 1, rising, as text); empty means equal parts
       { key: 'mode', label: 'how', kind: 'select', def: 'slice', options: [['slice', 'slice: parts as they are'], ['splice', 'splice: each part fills its step']] },
@@ -414,14 +431,14 @@ export const MODULES = {
     title: 'Loop at', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Fits a recorded loop (a break) to a number of cycles: loopAt(2) plays the whole sample over two cycles, changing its speed to fit. For samples.',
-    params: [{ key: 'n', label: 'cycles', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, always: true }],
+    params: [{ key: 'n', label: 'loopAt', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, always: true }],
   },
   when: {
     title: 'When', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Does something different to the pattern in the cycles where a 1 comes up: when("<0 0 0 1>", rev) reverses every fourth cycle. Like Every N, but you choose the cycles yourself, with < > and ! in the mask.',
     params: [
-      { key: 'pat', label: 'cycles', kind: 'text', def: '<0 0 0 1>', always: true, tip: '1 means "do it now": "<0 0 0 1>", "<0!7 1>", "<0!24 1!4 0!20>"' },
+      { key: 'pat', label: 'when', kind: 'text', def: '<0 0 0 1>', always: true, tip: '1 means "do it now": "<0 0 0 1>", "<0!7 1>", "<0!24 1!4 0!20>"' },
       { key: 'fn', label: 'then', kind: 'select', def: 'rev', options: layerOptions },
     ],
   },
@@ -436,7 +453,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Plays the pattern and a copy of it shifted in time and changed: off(1/8, x => x.transpose(7)) adds an echo an eighth of a cycle later, a fifth higher.',
     params: [
-      { key: 't', label: 'later by', kind: 'knob', min: -1, max: 1, step: 0.0625, def: 0.125, always: true, unit: 'cyc', tip: 'a fraction of a cycle: 0.125 is an eighth; negative is earlier' },
+      { key: 't', label: 'time', kind: 'knob', min: -1, max: 1, step: 0.0625, def: 0.125, always: true, unit: 'cyc', tip: 'a fraction of a cycle: 0.125 is an eighth; negative is earlier' },
       { key: 'fn', label: 'copy', kind: 'select', def: 'up7', options: layerOptions },
     ],
   },
@@ -445,18 +462,18 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['notes', 'sound'], label: 'in', required: true }],   // not a rhythm: Chop and Jux change what a sound does, a bare rhythm has no sound to change, and the Source after it would lose every hit (0018 F1)
     blurb: 'Stereo trick: the pattern plays on the left and a changed copy plays on the right, jux(rev) puts it forwards on one side and backwards on the other. Width below 1 keeps the sides closer together. It sets the pan, so it replaces a Pan module on the same part.',
     params: [
-      { key: 'width', label: 'width', kind: 'knob', min: 0, max: 1, step: 0.05, def: 1, always: true },
+      { key: 'width', label: 'juxBy', kind: 'knob', min: 0, max: 1, step: 0.05, def: 1, always: true },
       { key: 'fn', label: 'right side', kind: 'select', def: 'rev', options: layerOptions },
     ],
   },
   echo: {
     title: 'Echo', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
-    blurb: 'Repeats every event a few times, each repeat quieter: echo(3, 1/8, 0.5) plays it three more times, an eighth of a cycle apart, each at half the volume of the one before. It works on the pattern, so it also echoes the notes, not just the sound. It sets the volume, so it replaces a gain on the same part.',
+    blurb: 'Repeats every event a few times, each repeat quieter: echo(3, 1/8, 0.5) plays it three times in all (as written, then two repeats), an eighth of a cycle apart, each at half the volume of the one before. It works on the pattern, so it also echoes the notes, not just the sound. It sets the volume, so it replaces a gain on the same part.',
     params: [
-      { key: 'times', label: 'times', kind: 'knob', min: 1, max: 8, step: 1, def: 3, always: true },
-      { key: 'time', label: 'apart', kind: 'knob', min: 0.0625, max: 1, step: 0.0625, def: 0.125, always: true, unit: 'cyc', tip: 'a fraction of a cycle between repeats' },
-      { key: 'fb', label: 'volume', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.5, always: true, tip: 'each repeat is this much of the volume of the one before' },
+      { key: 'times', label: 'times', kind: 'knob', min: 1, max: 8, step: 1, def: 3, always: true, tip: 'how many times each event plays, counting the first (1 = no echo)' },
+      { key: 'time', label: 'time', kind: 'knob', min: 0.0625, max: 1, step: 0.0625, def: 0.125, always: true, unit: 'cyc', tip: 'a fraction of a cycle between repeats' },
+      { key: 'fb', label: 'feedback', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.5, always: true, tip: 'each repeat is this much of the volume of the one before' },
     ],
   },
   iter: {
@@ -464,7 +481,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Starts the pattern one step further along each cycle, so a melody slowly rotates: iter(4) comes back to the start after four cycles. Back reverses the direction.',
     params: [
-      { key: 'n', label: 'steps', kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true },
+      { key: 'n', label: 'iter', kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true },
       { key: 'mode', label: 'direction', kind: 'select', def: 'iter', options: [['iter', 'forward'], ['iterBack', 'back']] },
     ],
   },
@@ -522,7 +539,7 @@ export const MODULES = {
     title: 'Add notes', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
     blurb: 'Adds semitones to the notes, following a pattern: add(note("<0 3 7>")) moves every note up by 0, then 3, then 7 semitones, one value per cycle. A way to move a riff through a chord progression. Notes come out as numbers, which sound the same.',
-    params: [{ key: 'pat', label: 'semitones', kind: 'text', def: '<0 3 7>', always: true, tip: 'numbers in mini-notation: "0 7", "<0 3 7>", "-12"' }],
+    params: [{ key: 'pat', label: 'add', kind: 'text', def: '<0 3 7>', always: true, tip: 'numbers in mini-notation: "0 7", "<0 3 7>", "-12"' }],
   },
 
   // ---------- combiners ----------
@@ -555,13 +572,13 @@ export const MODULES = {
     blurb: 'Removes highs (lpf), lows (hpf) or everything but a band (bpf).',
     params: [
       { key: 'type', label: 'type', kind: 'select', def: 'lpf', options: [['lpf', 'low-pass'], ['hpf', 'high-pass'], ['bpf', 'band-pass']], icons: 'filter' },
-      { key: 'cutoff', label: 'cutoff', kind: 'knob', min: 50, max: 20000, step: 1, def: 800, unit: 'Hz', log: true, always: true, wire: true, callFrom: 'type' },
-      { key: 'q', label: 'resonance', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, callFrom: 'type', qSuffix: true },
-      { key: 'ftype', label: 'slope', kind: 'select', def: '12db', options: [['12db', '12 dB (gentle)'], ['24db', '24 dB (steeper)'], ['ladder', 'ladder (aggressive)']], fold: true },
-      { key: 'env', label: 'env', kind: 'knob', min: 0, max: 8, step: 0.1, def: 0, tip: 'filter envelope: how far each note opens the filter (0 = off)', fold: true },
-      { key: 'fa', label: 'attack', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.01, unit: 's', tip: 'envelope attack', fold: true },
-      { key: 'fd', label: 'decay', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.15, unit: 's', tip: 'envelope decay', fold: true },
-      { key: 'fs', label: 'sustain', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.2, tip: 'envelope sustain level', fold: true },
+      { key: 'cutoff', label: 'cutoff', kind: 'knob', min: 50, max: 20000, step: 1, def: 800, unit: 'Hz', log: true, always: true, wire: true, name: (p) => p.type },
+      { key: 'q', label: 'resonance', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, name: (p) => String(p.type).replace('f', 'q') },
+      { key: 'ftype', label: 'ftype', kind: 'select', def: '12db', options: [['12db', '12 dB (gentle)'], ['24db', '24 dB (steeper)'], ['ladder', 'ladder (aggressive)']], fold: true },
+      { key: 'env', label: 'lpenv', name: (p) => String(p.type).slice(0, 2) + 'env', kind: 'knob', min: 0, max: 8, step: 0.1, def: 0, tip: 'filter envelope: how far each note opens the filter (0 = off)', fold: true },
+      { key: 'fa', label: 'lpa', name: (p) => String(p.type).slice(0, 2) + 'a', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.01, unit: 's', tip: 'envelope attack', fold: true },
+      { key: 'fd', label: 'lpd', name: (p) => String(p.type).slice(0, 2) + 'd', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.15, unit: 's', tip: 'envelope decay', fold: true },
+      { key: 'fs', label: 'lps', name: (p) => String(p.type).slice(0, 2) + 's', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.2, tip: 'envelope sustain level', fold: true },
     ],
   },
   delay: {
@@ -569,9 +586,10 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Echoes: delay is how loud, delaytime how far apart, delayfeedback how many repeats.',
     params: [
-      { key: 'mix', label: 'mix', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'delay', always: true, wire: true },
-      { key: 'time', label: 'time', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.25, call: 'delaytime', unit: 's', wire: true },
-      { key: 'feedback', label: 'feedback', kind: 'knob', min: 0, max: 0.95, step: 0.01, def: 0.5, call: 'delayfeedback', wire: true },
+      { key: 'mix', label: 'delay', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'delay', always: true, wire: true },
+      { key: 'time', label: 'delaytime', kind: 'knob', min: -0.01, max: 1, step: 0.01, def: 0.25, call: 'delaytime', unit: 's', wire: true, always: true, autoBelow0: true, fresh: [0.05, 0.5], tip: 'the gap between echoes. auto: nothing is written and Strudel uses 3/16 of a cycle' },
+      { key: 'heard', label: 'delay time as heard', kind: 'view', hide: true, def: 1 },
+      { key: 'feedback', label: 'delayfeedback', kind: 'knob', min: 0, max: 0.95, step: 0.01, def: 0.5, call: 'delayfeedback', wire: true },
     ],
   },
   harmonics: {
@@ -586,7 +604,9 @@ export const MODULES = {
     blurb: 'Adds a room around the sound: room is how much, roomsize how big.',
     params: [
       { key: 'room', label: 'room', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'room', always: true, wire: true },
-      { key: 'size', label: 'size', kind: 'knob', min: 0, max: 10, step: 0.1, def: 2, call: 'roomsize', wire: true },
+      { key: 'size', label: 'roomsize', kind: 'knob', min: 0, max: 10, step: 0.1, def: 2, call: 'roomsize', wire: true },
+      { key: 'lp', label: 'roomlp', kind: 'knob', min: -100, max: 20000, step: 100, def: -100, unit: 'Hz', call: 'roomlp', autoBelow0: true, tip: 'low-pass on the reverb: lower makes a darker tail; auto = not written' },
+      { key: 'dim', label: 'roomdim', kind: 'knob', min: -100, max: 20000, step: 100, def: -100, unit: 'Hz', call: 'roomdim', autoBelow0: true, tip: 'how fast the high end of the tail dies away: lower dims it sooner; auto = not written' },
     ],
   },
   distortion: {
@@ -595,6 +615,7 @@ export const MODULES = {
     blurb: 'Crunch: distort overdrives the sound, crush lowers its bit depth. Shape bends the wave the same way as distort but more gently: its top setting is about the same as distort 3.7, while distort keeps going up to a hard clip.',
     params: [
       { key: 'amount', label: 'distort', kind: 'knob', min: 0, max: 10, step: 0.1, def: 2, call: 'distort', always: true, wire: true },
+      { key: 'level', label: 'distortvol', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, call: 'distortvol', tip: 'volume after the distortion (the second number in distort("2:0.5"))' },
       { key: 'crush', label: 'crush', kind: 'knob', min: 1, max: 16, step: 1, def: 16, call: 'crush', tip: 'bit depth (16 = clean)' },
       { key: 'shape', label: 'shape', kind: 'knob', min: 0, max: 0.95, step: 0.01, def: 0, call: 'shape', tip: 'wave-shaping distortion (it can get loud)' },
     ],
@@ -605,8 +626,8 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Wobbles the pitch up and down, like a singer or a violinist.',
     params: [
-      { key: 'rate', label: 'speed', kind: 'knob', min: 0.5, max: 20, step: 0.1, def: 5, call: 'vib', unit: 'Hz', log: true, always: true, wire: true },
-      { key: 'depth', label: 'depth', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'vibmod', unit: 'st', always: true, wire: true, tip: 'how far the pitch moves, in semitones' },
+      { key: 'rate', label: 'vib', kind: 'knob', min: 0.5, max: 20, step: 0.1, def: 5, call: 'vib', unit: 'Hz', log: true, always: true, wire: true },
+      { key: 'depth', label: 'vibmod', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'vibmod', unit: 'st', always: true, wire: true, tip: 'how far the pitch moves, in semitones' },
     ],
   },
   pulsewidth: {
@@ -614,9 +635,9 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Shapes the Pulse wave: how wide each pulse is, and how much that width swings back and forth. A swinging width gives the swirling, nasal buzz of old home-computer chips (the SID in the Commodore 64). It only works on an Instrument set to the pulse wave.',
     params: [
-      { key: 'width', label: 'width', kind: 'knob', min: 0.05, max: 0.95, step: 0.01, def: 0.5, call: 'pw', always: true, wire: true, tip: 'how wide the pulse is: 0.5 is a square wave, small numbers sound thin and nasal (pw)' },
-      { key: 'rate', label: 'sweep speed', kind: 'knob', min: 0.1, max: 20, step: 0.1, def: 1, call: 'pwrate', unit: 'Hz', log: true, always: true, wire: true, tip: 'how many times a second the width swings (pwrate)' },
-      { key: 'depth', label: 'sweep depth', kind: 'knob', min: 0, max: 0.45, step: 0.01, def: 0.3, call: 'pwsweep', always: true, wire: true, tip: 'how far the width swings either side of its middle: 0 holds it still (pwsweep)' },
+      { key: 'width', label: 'pw', kind: 'knob', min: 0.05, max: 0.95, step: 0.01, def: 0.5, call: 'pw', always: true, wire: true, tip: 'how wide the pulse is: 0.5 is a square wave, small numbers sound thin and nasal (pw)' },
+      { key: 'rate', label: 'pwrate', kind: 'knob', min: 0.1, max: 20, step: 0.1, def: 1, call: 'pwrate', unit: 'Hz', log: true, always: true, wire: true, tip: 'how many times a second the width swings (pwrate)' },
+      { key: 'depth', label: 'pwsweep', kind: 'knob', min: 0, max: 0.45, step: 0.01, def: 0.3, call: 'pwsweep', always: true, wire: true, tip: 'how far the width swings either side of its middle: 0 holds it still (pwsweep)' },
     ],
   },
   vowel: {
@@ -629,7 +650,7 @@ export const MODULES = {
     title: 'DJ filter', cat: 'effect', out: 'sound',
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'One knob, like a DJ mixer: turn left of the middle for a low-pass, right of it for a high-pass. In Strudel this filter works on the whole orbit (mix bus) the sound plays on, so it also filters every other sound on the same orbit. To filter only one part, put an Orbit module in front of it.',
-    params: [{ key: 'amount', label: 'filter', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'djf', always: true, wire: true, tip: 'below 0.5 low-pass, above 0.5 high-pass' }],
+    params: [{ key: 'amount', label: 'djf', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'djf', always: true, wire: true, tip: 'below 0.5 low-pass, above 0.5 high-pass' }],
   },
   lofi: {
     title: 'Lo-fi', cat: 'effect', out: 'sound', data: { lofipic: true },
@@ -644,9 +665,9 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Bends the pitch of every note and settles back: a downward bend makes kick-drum thumps and laser zaps.',
     params: [
-      { key: 'amount', label: 'bend', kind: 'knob', min: -24, max: 24, step: 1, def: 12, call: 'penv', unit: 'st', always: true, wire: true, tip: 'semitones at the start of the note' },
-      { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.01, call: 'pattack', unit: 's', always: true },
-      { key: 'decay', label: 'decay', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.2, call: 'pdecay', unit: 's', always: true },
+      { key: 'amount', label: 'penv', kind: 'knob', min: -24, max: 24, step: 1, def: 12, call: 'penv', unit: 'st', always: true, wire: true, tip: 'semitones at the start of the note' },
+      { key: 'attack', label: 'pattack', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.01, call: 'pattack', unit: 's', always: true },
+      { key: 'decay', label: 'pdecay', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.2, call: 'pdecay', unit: 's', always: true },
     ],
   },
   fm: {
@@ -658,30 +679,30 @@ export const MODULES = {
       ['The two knobs that matter', 'Index is how hard the modulator shakes. 0 is a pure sine; a little (1 to 3) adds warmth and edge; a lot (6 and up) is bright, harsh and metallic. Harmonic is the modulator\'s pitch compared with the note. Whole numbers (1, 2, 3, 4) keep the new overtones in tune with the note, so the sound is musical (bass, piano, organ). In-between values (3.5, 2.75) put the overtones between the notes, which is what bells, gongs and clangs sound like.'],
       ['One envelope for each operator', 'Under the picture, pick an operator (1 to 4) and draw its own brightness envelope: drag the top corner sideways for the attack, the second corner for the decay and the level it holds. Giving the modulators different shapes is what makes FM sound alive: a bright quick "tine" from operator 2 over a slowly fading body from operator 1 is an electric piano. An operator you have not shaped holds a steady level. The Algorithm button sets who shakes whom in one go.'],
       ['Decay and sustain: the brightness envelope', 'These shape how the index changes over a note, so they control how bright it is over time, not how loud. A short decay with sustain 0 starts bright and goes soft at once: a pluck, a marimba, a piano tine. A long decay and a high sustain stays bright while the note is held: brass and organ. The Instrument\'s own envelope, above this module, shapes the loudness, and the two work together.'],
-      ['Four modulators, two views', 'There are four modulators. In the "tune" view they stack in a chain: 4 shakes 3, 3 shakes 2, 2 shakes 1, and 1 shakes the note. Slide a disc sideways for its harmonic and up or down for its index. In the "routes" view you can wire them any way you like: drag from one disc to another (or onto "note you hear") to add an arrow, and drag the dot on an arrow up or down for how hard it shakes. Several routes into the same disc add together.'],
-      ['Feedback (the orange ring)', 'Feedback makes a modulator shake itself. A little (0.05 to 0.3) adds a buzzy, sawtooth-like edge and a growl; a lot turns into noise. Tap a disc in the routes view to switch its feedback on or off. The orange arc or ring on a disc is its feedback amount.'],
+      ['Four modulators, two views', 'There are four modulators. Pick one with the numbers above the picture; the knobs underneath are that one\'s. In the "bars" view each modulator in the sound is a bar above the note. In the "routes" view you can wire them any way you like: drag from one disc to another (or onto "note you hear") to add an arrow, and drag the dot on an arrow up or down for how hard it shakes. Several routes into the same disc add together.'],
+      ['Feedback (the orange ring)', 'Feedback makes a modulator shake itself. Here that adds grit and noise that is not in tune with the note: a little (0.05 to 0.1) roughens a sound, more soon drowns the pitch. For a clean, buzzy tone, turn the index up instead. Tap a disc in the routes view to switch its feedback on or off. The orange arc or ring on a disc is its feedback amount.'],
       ['Presets and recipes', 'The Presets list at the top loads a ready-made sound: Electric piano, Bell, Bass, Brass, Marimba or Metal clang. Each one replaces all the FM settings, so use it as a starting point and then change it. Some recipes to try: a bass is index 3 to 4, harmonic 1, a short decay. A bell is harmonic 3.5 with a long decay and sustain 0. An electric piano is a soft 1:1 sound plus a second modulator at harmonic 14, a quick bright "tine". A glassy pad is low indexes with slow envelopes.'],
       ['Tips', 'Start with one modulator and get that right before adding more. If a sound is harsh or out of tune, lower the index or round the harmonic to a whole number. FM sounds change a lot with pitch, so listen at the pitch you will use. Give an FM part its own orbit if it has reverb or delay, so the effect stays on that part. Everything here is written as the .fm(), .fmh(), .fmdecay() and .fmsustain() methods (and fm2, fmh2 and so on) in the code panel, where you can see exactly what each knob does.'],
     ],
     params: [
-      { key: 'index', label: 'index', kind: 'knob', min: 0, max: 16, step: 0.1, def: 1.5, log: true, call: 'fm', always: true, wire: true, tip: 'how strong the modulation is (brightness). 0.5 to 3 sounds musical; above 6 turns harsh and metallic. The dial is finest near zero.' },
-      { key: 'harm', label: 'harmonic', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh', always: true, wire: true, tip: 'modulator pitch relative to the note (whole numbers sound musical)' },
-      { key: 'decay', label: 'decay', kind: 'knob', min: 0.01, max: 2, step: 0.01, def: 0.4, call: 'fmdecay', always: true, unit: 's', tip: 'how fast the brightness dies away', fold: true },
-      { key: 'sustain', label: 'sustain', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'fmsustain', always: true, tip: 'how much of the modulation is held while the note lasts (1 = all of it)', fold: true },
-      { key: 'index2', label: 'index 2', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm2', wire: true, tip: 'a second modulator on top of the first (0 = off): three-operator FM', fold: true },
-      { key: 'fb1', label: 'feedback 1', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm11', wire: true, tip: 'the first modulator feeds back into itself (0 = off); keep it small, 0.05 to 0.3', fold: true },
-      { key: 'fb2', label: 'feedback 2', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm22', wire: true, tip: 'the second modulator feeds back into itself (0 = off); keep it small, 0.05 to 0.3; needs index and index 2 above 0 to be heard', fold: true },
-      { key: 'harm2', label: 'harmonic 2', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh2', wire: true, tip: 'the second modulator\'s pitch relative to the note', fold: true },
-      { key: 'index3', label: 'index 3', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm3', tip: 'a third modulator that shakes the second (0 = off)', fold: true },
-      { key: 'harm3', label: 'harmonic 3', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh3', tip: 'the third modulator\'s pitch relative to the note', fold: true },
-      { key: 'index4', label: 'index 4', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm4', tip: 'a fourth modulator that shakes the third (0 = off)', fold: true },
-      { key: 'harm4', label: 'harmonic 4', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh4', tip: 'the fourth modulator\'s pitch relative to the note', fold: true },
-      { key: 'fb3', label: 'feedback 3', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm33', tip: 'the third modulator feeds back into itself (0 = off); keep it small', fold: true },
-      { key: 'fb4', label: 'feedback 4', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm44', tip: 'the fourth modulator feeds back into itself (0 = off); keep it small', fold: true },
+      { key: 'index', label: 'fm', kind: 'knob', min: 0, max: 16, step: 0.1, def: 1.5, log: true, call: 'fm', always: true, wire: true, tip: 'how strong the modulation is (brightness). 0.5 to 3 sounds musical; above 6 turns harsh and metallic. The dial is finest near zero.' },
+      { key: 'harm', label: 'fmh', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh', always: true, wire: true, tip: 'modulator pitch relative to the note (whole numbers sound musical)' },
+      { key: 'decay', label: 'fmdecay', kind: 'knob', min: 0.01, max: 2, step: 0.01, def: 0.4, call: 'fmdecay', always: true, unit: 's', tip: 'how fast the brightness dies away', fold: true },
+      { key: 'sustain', label: 'fmsustain', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'fmsustain', always: true, tip: 'how much of the modulation is held while the note lasts (1 = all of it)', fold: true },
+      { key: 'index2', label: 'fm2', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm2', wire: true, tip: 'a second modulator on top of the first (0 = off): three-operator FM', fold: true },
+      { key: 'fb1', label: 'fm11', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm11', wire: true, tip: 'the first modulator feeds back into itself (0 = off); adds grit and noise that is not in tune with the note', fold: true },
+      { key: 'fb2', label: 'fm22', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm22', wire: true, tip: 'the second modulator feeds back into itself (0 = off); adds grit and noise that is not in tune with the note; needs index and index 2 above 0 to be heard', fold: true },
+      { key: 'harm2', label: 'fmh2', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh2', wire: true, tip: 'the second modulator\'s pitch relative to the note', fold: true },
+      { key: 'index3', label: 'fm3', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm3', tip: 'a third modulator that shakes the second (0 = off)', fold: true },
+      { key: 'harm3', label: 'fmh3', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh3', tip: 'the third modulator\'s pitch relative to the note', fold: true },
+      { key: 'index4', label: 'fm4', kind: 'knob', min: 0, max: 16, step: 0.1, def: 0, log: true, call: 'fm4', tip: 'a fourth modulator that shakes the third (0 = off)', fold: true },
+      { key: 'harm4', label: 'fmh4', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 1, call: 'fmh4', tip: 'the fourth modulator\'s pitch relative to the note', fold: true },
+      { key: 'fb3', label: 'fm33', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm33', tip: 'the third modulator feeds back into itself (0 = off); adds grit and noise that is not in tune with the note', fold: true },
+      { key: 'fb4', label: 'fm44', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'fm44', tip: 'the fourth modulator feeds back into itself (0 = off); adds grit and noise that is not in tune with the note', fold: true },
       // the other routes of the 4x4 matrix: modulator i into j (0 = the note). Edited in the routing view, so they have no knob.
       // the brightness envelope of each operator (operator 1's attack here; its decay and sustain are the two dials above). Operators 2 to 4 have no envelope until one of
       // their three values is changed (the modulator then holds a steady level, like before). Edited by drawing the shape, so the dials are hidden.
-      { key: 'attack', label: 'attack', kind: 'knob', hide: true, min: 0, max: 2, step: 0.001, def: 0, call: 'fmattack', tip: 'seconds for the modulation to reach full strength' },
+      { key: 'attack', label: 'fmattack', kind: 'knob', hide: true, min: 0, max: 2, step: 0.001, def: 0, call: 'fmattack', tip: 'seconds for the modulation to reach full strength' },
       ...[2, 3, 4].flatMap((k) => [
         { key: 'attack' + k, label: `attack ${k}`, kind: 'knob', hide: true, min: 0, max: 2, step: 0.001, def: 0, call: 'fmattack' + k },
         { key: 'decay' + k, label: `decay ${k}`, kind: 'knob', hide: true, min: 0.01, max: 2, step: 0.01, def: 0.2, call: 'fmdecay' + k },
@@ -689,7 +710,7 @@ export const MODULES = {
       ]),
       { key: 'envop', label: 'envelope of', kind: 'view', hide: true, def: 1 },
       ...[1, 2, 3, 4].map((k) => ({ key: OWAVE[k - 1], label: `wave ${k}`, kind: 'select', hide: true, def: 'sine', options: FM_WAVE_NAMES.map((w) => [w, w]), str: true, call: 'fmwave' + (k === 1 ? '' : k), tip: `the wave operator ${k} plays (sine is the cleanest; the others add overtones of their own)` })),
-      ...ROUTES.map(([i, j]) => ({ key: 'r' + i + j, label: 'op ' + i + ' into ' + (j ? 'op ' + j : 'note'), kind: 'knob', hide: true, min: 0, max: 16, step: 0.1, def: 0, call: 'fm' + i + j })),
+      ...ROUTES.map(([i, j]) => ({ key: 'r' + i + j, label: 'fm' + i + ' into ' + (j ? 'op ' + j : 'note'), kind: 'knob', hide: true, min: 0, max: 16, step: 0.1, def: 0, call: 'fm' + i + j })),
     ],
   },
   pan: {
@@ -719,9 +740,9 @@ export const MODULES = {
     blurb: 'Amplitude modulation: the volume wobbles up and down. Set the speed in Hz, or lock it to the tempo.',
     params: [
       { key: 'sync', label: 'speed in', kind: 'select', def: 'hz', options: [['hz', 'Hz'], ['sync', 'wobbles per cycle']] },
-      { key: 'rate', label: 'speed', kind: 'knob', min: 0.25, max: 32, step: 0.25, def: 4, log: true, always: true, wire: true, tip: 'how fast the volume wobbles' },
-      { key: 'depth', label: 'depth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'tremolodepth', wire: true, tip: 'how deep the dips go (1 = down to silence)' },
-      { key: 'shape', label: 'shape', kind: 'select', def: '', options: ['', 'sine', 'triangle', 'square', 'sawtooth'], call: 'tremoloshape', str: true, icons: 'shape' },
+      { key: 'rate', label: 'tremolo', name: (p) => (p.sync === 'sync' ? 'tremolosync' : 'tremolo'), kind: 'knob', min: 0.25, max: 32, step: 0.25, def: 4, log: true, always: true, wire: true, tip: 'how fast the volume wobbles' },
+      { key: 'depth', label: 'tremolodepth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 1, call: 'tremolodepth', wire: true, tip: 'how deep the dips go (1 = down to silence)' },
+      { key: 'shape', label: 'tremoloshape', kind: 'select', def: '', options: ['', 'sine', 'triangle', 'square', 'sawtooth'], call: 'tremoloshape', str: true, icons: 'shape' },
     ],
   },
   phaser: {
@@ -729,10 +750,10 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'A swirling, sweeping sound made by moving notches through the frequencies.',
     params: [
-      { key: 'rate', label: 'speed', kind: 'knob', min: 0.05, max: 12, step: 0.05, def: 1, log: true, always: true, wire: true, tip: 'sweeps per second' },
-      { key: 'depth', label: 'depth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.75, call: 'phaserdepth', wire: true },
-      { key: 'center', label: 'center', kind: 'knob', min: 100, max: 4000, step: 10, def: 1000, call: 'phasercenter', unit: 'Hz', log: true, tip: 'middle frequency of the sweep' },
-      { key: 'sweep', label: 'sweep', kind: 'knob', min: 0, max: 4000, step: 10, def: 2000, call: 'phasersweep', tip: 'how far the sweep travels' },
+      { key: 'rate', label: 'phaser', kind: 'knob', min: 0.05, max: 12, step: 0.05, def: 1, log: true, always: true, wire: true, tip: 'sweeps per second' },
+      { key: 'depth', label: 'phaserdepth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.75, call: 'phaserdepth', wire: true },
+      { key: 'center', label: 'phasercenter', kind: 'knob', min: 100, max: 4000, step: 10, def: 1000, call: 'phasercenter', unit: 'Hz', log: true, tip: 'middle frequency of the sweep' },
+      { key: 'sweep', label: 'phasersweep', kind: 'knob', min: 0, max: 4000, step: 10, def: 2000, call: 'phasersweep', tip: 'how far the sweep travels' },
     ],
   },
   compressor: {
@@ -751,7 +772,7 @@ export const MODULES = {
     title: 'Acid', cat: 'effect', out: 'sound',
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'A 303-style squelch: a low filter that opens on every note and snaps shut again. Written as a small acidenv() helper at the top of the code, then .acidenv(amount). Plug a Slider into amount to play it live.',
-    params: [{ key: 'amount', label: 'amount', kind: 'knob', min: 0, max: 1, step: 0.001, def: 0.5, call: 'acidenv', always: true, wire: true, tip: 'how far the filter opens on each note' }],
+    params: [{ key: 'amount', label: 'acidenv', kind: 'knob', min: 0, max: 1, step: 0.001, def: 0.5, call: 'acidenv', always: true, wire: true, tip: 'how far the filter opens on each note' }],
   },
   duck: {
     title: 'Duck', cat: 'effect', out: 'sound',
@@ -762,8 +783,8 @@ export const MODULES = {
     blurb: 'Sidechain: every hit of a trigger sound (usually the kick, but any sound works) dips the ducked sounds and lets them swell back. Plug one or several sounds into trigger and into ducked. The ducked sounds share one orbit (mix bus), which the triggers duck. Everything comes out together, so plug the output into Output.',
     params: [
       { key: 'orbit', label: 'orbit', kind: 'select', def: 3, options: [2, 3, 4, 5, 6, 7, 8], num: true },
-      { key: 'depth', label: 'depth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.8, call: 'duckdepth', always: true, wire: true, tip: 'how far the ducked sound dips (1 = silent)' },
-      { key: 'attack', label: 'attack', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.16, call: 'duckattack', unit: 's', always: true, wire: true, tip: 'how long it takes to swell back after each kick' },
+      { key: 'depth', label: 'duckdepth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.8, call: 'duckdepth', always: true, wire: true, tip: 'how far the ducked sound dips (1 = silent)' },
+      { key: 'attack', label: 'duckattack', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.16, call: 'duckattack', unit: 's', always: true, wire: true, tip: 'how long it takes to swell back after each kick' },
     ],
   },
 
@@ -804,7 +825,7 @@ export const MODULES = {
     title: 'Slider', cat: 'number', out: 'number',
     blurb: 'A number you can move while it plays: slider(value, min, max).',
     params: [
-      { key: 'value', label: 'value', kind: 'knob', step: 1, def: 800, always: true, dyn: true, call: 'slider', tip: 'drag left and right while it plays' },
+      { key: 'value', label: 'slider', kind: 'knob', step: 1, def: 800, always: true, dyn: true, call: 'slider', tip: 'drag left and right while it plays' },
       { key: 'min', label: 'min', kind: 'num', def: 200 },
       { key: 'max', label: 'max', kind: 'num', def: 4000 },
       { key: 'step', label: 'step', kind: 'num', def: 0, hide: true },   // 0 = pick a step from the range; set when the slider is plugged into a knob so it moves in that knob's steps
@@ -822,10 +843,10 @@ export const MODULES = {
     title: 'Wave', cat: 'number', out: 'number', preview: 'wave',
     blurb: 'A number that moves by itself: sine.range(200, 2000).slow(4) sweeps up and down.',
     params: [
-      { key: 'shape', label: 'shape', kind: 'select', def: 'sine', options: ['sine', 'saw', 'tri', 'square', 'rand'], icons: 'shape' },
-      { key: 'min', label: 'low', kind: 'num', def: 200 },
-      { key: 'max', label: 'high', kind: 'num', def: 2000 },
-      { key: 'slow', label: 'cycles', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 4, unit: 'cyc', tip: 'cycles for one sweep' },
+      { key: 'shape', label: 'shape', kind: 'select', def: 'sine', options: ['sine', 'saw', 'tri', 'square', 'rand', 'perlin'], icons: 'shape' },
+      { key: 'min', label: 'min', kind: 'num', def: 200 },
+      { key: 'max', label: 'max', kind: 'num', def: 2000 },
+      { key: 'slow', label: 'slow', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 4, unit: 'cyc', tip: 'cycles for one sweep' },
     ],
   },
   random: {
@@ -853,8 +874,8 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true, multi: true }],
     blurb: 'The speakers. Every sound wired in becomes its own $: line, all playing together. The master knobs add one effect to everything at once: all(x => x.phaser(...)).',
     params: [
-      { key: 'bpm', label: 'tempo', kind: 'knob', min: 40, max: 220, step: 0.1, def: 120, unit: 'bpm', always: true },
-      { key: 'mvol', label: 'volume', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, master: true, wire: true, tip: 'master volume: scales every part together and keeps their balance (1 = unchanged). Plug a slider in to ride the volume while it plays.' },
+      { key: 'bpm', label: 'bpm', kind: 'knob', min: 40, max: 220, step: 0.1, def: 120, unit: 'bpm', always: true },
+      { key: 'mvol', label: 'postgain', kind: 'knob', min: 0, max: 1.5, step: 0.01, def: 1, master: true, wire: true, tip: 'master volume: scales every part together and keeps their balance (1 = unchanged). Plug a slider in to ride the volume while it plays.' },
       { key: 'beats', label: 'beats / cycle', kind: 'select', def: 4, options: [2, 3, 4, 5, 6, 8], num: true, fold: true },
       { key: 'mphaser', label: 'phaser', kind: 'knob', min: 0, max: 8, step: 0.1, def: 0, master: true, tip: 'master phaser on everything (0 = off)', fold: true },
       { key: 'mtrem', label: 'tremolo', kind: 'knob', min: 0, max: 20, step: 0.25, def: 0, master: true, tip: 'master tremolo on everything (0 = off)', fold: true },
@@ -903,6 +924,23 @@ export const HARM_PRESETS = {
   bell: { label: 'Bell', bars: harmRow((n) => [1, 0, 0, 0.6, 0, 0.3, 0, 0.45, 0, 0.2, 0, 0.15][n - 1] || 0), tip: 'gaps and spikes: glassy and bell-like' },
   sine: { label: 'Sine', bars: harmRow((n) => (n === 1 ? 1 : 0)), tip: 'only the note itself' },
 };
+// Strudel fills in the envelope stages that are not written, and fills them differently for a synth wave, for a recorded sound, and when only
+// some are written (superdough getADSRValues). An Instrument's four dials always hold what is heard: see heardEnv, used when a node is made or loaded.
+export const ENV_KEYS = ['attack', 'decay', 'sustain', 'release'];
+const SYNTH_WAVE = /^(sine|sin|square|sqr|triangle|tri|sawtooth|saw|supersaw|pulse|white|pink|brown|crackle|bytebeat|user|one)$/;
+export const soundEnv = (wave) => ((String(wave).match(/[a-z_][a-z0-9_]*/gi) || []).every((w) => SYNTH_WAVE.test(w))
+  ? { attack: 0.001, decay: 0.05, sustain: 0.6, release: 0.01 } : { attack: 0.001, decay: 0.001, sustain: 1, release: 0.01 });
+export function heardEnv(set, wave) {
+  const { attack: a, decay: d, sustain: s, release: r } = set;
+  if (a === undefined && d === undefined && s === undefined && r === undefined) return soundEnv(wave);
+  return { attack: a ?? 0.001, decay: d ?? 0.001, sustain: s ?? (d === undefined ? 1 : 0.001), release: r ?? 0.01 };
+}
+// The fewest stages that have to be written for Strudel to play these four: often none, or just the ones pasted code had.
+const ENV_SETS = Array.from({ length: 16 }, (_, m) => ENV_KEYS.filter((_k, i) => m & (1 << i))).sort((a, b) => a.length - b.length);
+export function envToWrite(p) {
+  return ENV_SETS.find((keys) => { const h = heardEnv(Object.fromEntries(keys.map((k) => [k, p[k]])), p.wave); return ENV_KEYS.every((k) => h[k] === p[k]); }) || ENV_KEYS;
+}
+
 export function defaultParams(type) {
   const def = MODULES[type];
   const p = {};
@@ -960,6 +998,32 @@ export function withOrderLen(text, tok, len) {
 }
 
 // Port list for one node: [{id, dir:'in'|'out', type|accept, label, required, multi, param?}]
+// a dial that only means something for one sound (spec.onlySound): the sound picked in an Instrument, or typed in a Source
+export const soundHas = (node, sound) => new RegExp('(^|[^a-z_])' + sound + '($|[^a-z_])').test(String(node.params.wave ?? node.params.name ?? ''));
+
+// what a dial is called: the word Strudel writes for it (D110). A few follow a setting: the filter's cutoff is lpf, hpf or bpf
+export const paramName = (spec, params) => (spec.name ? spec.name(params) : spec.label || spec.key);
+
+// The plain-English name a click on a dial's name swaps to (D111). Keyed by the word on the dial; "module.dial" wins where the same word means something else.
+const PLAIN = {
+  gain: 'volume', pan: 'stereo', lpf: 'low-pass', hpf: 'high-pass', bpf: 'band-pass', lpq: 'resonance', hpq: 'resonance', bpq: 'resonance',
+  lpenv: 'sweep', lpa: 'attack', lpd: 'decay', lps: 'sustain', hpa: 'attack', hpd: 'decay', hps: 'sustain', bpa: 'attack', bpd: 'decay', bps: 'sustain',
+  n: 'variation', noise: 'hiss', cut: 'choke group', begin: 'start at', end: 'end at', irand: 'range',
+  fast: 'times faster', slow: 'times slower', transpose: 'semitones', ply: 'repeats', late: 'delay by', clip: 'note length',
+  swingBy: 'swing', degradeBy: 'drop', sometimesBy: 'chance', loopAt: 'cycles', juxBy: 'width', pressBy: 'how late',
+  delay: 'echo level', delaytime: 'echo time', delayfeedback: 'repeats',
+  room: 'reverb', roomsize: 'room size', roomlp: 'tail tone', roomdim: 'tail damping',
+  distort: 'drive', distortvol: 'out volume', crush: 'bit crush', shape: 'soft clip',
+  vib: 'speed', vibmod: 'depth', pw: 'width', pwrate: 'sweep speed', pwsweep: 'sweep depth', djf: 'DJ filter', coarse: 'grit',
+  penv: 'bend', pattack: 'attack', pdecay: 'decay',
+  fm: 'amount', fmh: 'ratio', fmdecay: 'decay', fmsustain: 'sustain', fm2: 'amount 2', fmh2: 'ratio 2', fm3: 'amount 3', fmh3: 'ratio 3', fm4: 'amount 4', fmh4: 'ratio 4',
+  fm11: 'feedback', fm22: 'feedback 2', fm33: 'feedback 3', fm44: 'feedback 4',
+  tremolodepth: 'depth', phaser: 'speed', phaserdepth: 'depth', phasercenter: 'center', phasersweep: 'sweep',
+  segment: 'notes per cycle', acidenv: 'amount', duckdepth: 'depth', duckattack: 'recover', bpm: 'tempo', postgain: 'volume',
+  'tremolo.rate': 'speed', 'wave.slow': 'cycles',
+};
+export const plainName = (type, spec, params) => { const word = paramName(spec, params); const plain = PLAIN[`${type}.${spec.key}`] || PLAIN[word]; return plain && plain !== word ? plain : null; };
+
 export function portsOf(node) {
   const def = MODULES[node.type];
   const ports = [];
@@ -970,7 +1034,7 @@ export function portsOf(node) {
     for (const p of def.inputs) ports.push({ id: p.id, dir: 'in', accept: Array.isArray(p.type) ? p.type : [p.type], label: p.label, required: !!p.required, multi: !!p.multi });
   }
   for (const s of def.params) {
-    if (s.wire) ports.push({ id: 'p:' + s.key, dir: 'in', accept: ['number'], label: s.label, param: s.key });
+    if (s.wire) ports.push({ id: 'p:' + s.key, dir: 'in', accept: ['number'], label: paramName(s, node.params), param: s.key });
   }
   if (def.out) ports.push({ id: 'out', dir: 'out', label: 'out' });
   return ports;
@@ -1182,7 +1246,7 @@ export const fmAlgorithmOf = (p) => { const on = fmLinks(p).map(([a, b]) => a + 
 export const FM_PRESETS = [
   { id: 'epiano', label: 'Electric piano', tip: 'a soft tone (1:1) with a bright, quick "tine" on top (harmonic 14) that fades fast', params: { index: 2, harm: 1, decay: 0.5, sustain: 0.1, index2: 0.8, harm2: 14, decay2: 0.12, sustain2: 0 } },
   { id: 'bell', label: 'Bell', tip: 'an in-between harmonic (3.5) makes clangy overtones that do not line up with the note, which is what a bell sounds like', params: { index: 5, harm: 3.5, decay: 1.2, sustain: 0 } },
-  { id: 'bass', label: 'Bass', tip: 'a 1:1 shake that is bright for an instant and then settles: a tight, punchy bass', params: { index: 3.5, harm: 1, decay: 0.18, sustain: 0.25, fb1: 0.1 } },
+  { id: 'bass', label: 'Bass', tip: 'a 1:1 shake that is bright for an instant and then settles: a tight, punchy bass', params: { index: 3.5, harm: 1, decay: 0.18, sustain: 0.25 } },
   { id: 'brass', label: 'Brass', tip: 'a 1:1 shake that stays on while the note is held, so the tone stays bright and buzzy', params: { index: 3, harm: 1, decay: 0.6, sustain: 0.7 } },
   { id: 'marimba', label: 'Marimba', tip: 'a high harmonic (4) with a very short burst of brightness: a wooden "tok"', params: { index: 2.5, harm: 4, decay: 0.12, sustain: 0 } },
   { id: 'clang', label: 'Metal clang', tip: 'a big index with two in-between harmonics: harsh, metallic and not in tune', params: { index: 9, harm: 2.75, decay: 0.5, sustain: 0, index2: 4, harm2: 1.5, decay2: 0.9, sustain2: 0.2 } },

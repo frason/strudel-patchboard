@@ -1,7 +1,8 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
+import { fmStructure } from './fmsignals.js';
 import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts } from './compile.js';
-import { MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn } from './modules.js';
+import { paramName, plainName, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
 import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -11,7 +12,7 @@ import { parseSampleSpec, specFromUrl } from './samplesource.js';
 import { paintPicture } from './audiopic.js';
 import { ROOT_NAMES, CHORD_QUALITIES, EXTENSIONS, chordSymbol, romanName, degreeCount, chordHas, chordSemis, chordNoteNames, PRESETS, presetRoman } from './chords.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS, instrumentOf } from './instruments.js';
-import { buildFmDiagram } from './fmdiagram.js';
+import { buildFmDiagram, FM_OP_KEYS } from './fmdiagram.js';
 import { buildPulseDiagram } from './pulsediagram.js';
 import { FXPICS } from './fxpics.js';
 import { ROLLS } from './rollview.js';
@@ -258,11 +259,11 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   let urlToken = 0;   // a pending check belongs to the Add press that started it: Back, closing the list or editing the address cancels it, so a late answer changes nothing (0015 F5)
   const showPage = (urlOn) => { if (!urlPage) return; if (!urlOn) urlToken++; listPage.style.display = urlOn ? 'none' : ''; urlPage.style.display = urlOn ? '' : 'none'; if (urlOn) urlPage.querySelector('.ip-url').focus(); else search.focus(); };
   if (onUrl) {
-    const back = h('button', { class: 'btn', type: 'button', 'aria-label': 'Back to the sound list' }, '← Back');
+    const back = h('button', { class: 'btn', type: 'button', 'aria-label': 'Back to the sound list' }, icon('from', 13), ' Back');
     const field = h('input', { class: 'txt ip-url', type: 'text', spellcheck: 'false', placeholder: 'github.com/OWNER/REPO/blob/COMMIT/file.wav', 'aria-label': 'GitHub address of a .wav file' });
     const addBtn = h('button', { class: 'btn', type: 'button', title: 'Download that one file from GitHub and check it' }, 'Add');
     const status = h('div', { class: 'ip-urlstatus', role: 'status', 'aria-live': 'polite' });
-    const say = (lines) => status.replaceChildren(...lines.map(([text, cls]) => h('div', { class: 'ip-urlstep ' + cls }, text)));
+    const say = (lines) => status.replaceChildren(...lines.map(([text, cls]) => h('div', { class: 'ip-urlstep ' + cls }, /^[✓✗] /.test(text) ? [icon(text[0] === '✓' ? 'check' : 'close', 12), text.slice(1)] : text)));
     let busy = false;
     const add = async () => {
       if (busy) return;
@@ -296,7 +297,7 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
   const width = Math.min(740, window.innerWidth - 16);
   const top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 560));
   const viewBtn = (v, label, title) => h('button', { class: 'ip-view', type: 'button', title, 'aria-label': title, 'aria-pressed': String(getPrefs().soundView === v), onclick: () => { setPref('soundView', v); viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === getPrefs().soundView))); render(); search.focus(); }, 'data-v': v }, label);
-  const viewBtns = [viewBtn('cards', '▦', 'Show as cards'), viewBtn('list', '☰', 'Show as a list')];
+  const viewBtns = [viewBtn('cards', icon('cards', 14), 'Show as cards'), viewBtn('list', icon('list', 14), 'Show as a list')];
   const closeBtn = h('button', { class: 'btn ip-close', type: 'button', 'aria-label': 'Close the sound list' }, 'Close');   // a keyboard can press Esc; a phone cannot
   const pop = h('div', { class: 'ip-pop wide', style: `left:${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px;top:${top}px;width:${width}px;max-height:calc(100vh - ${top}px - 12px)` }, h('div', { class: 'ip-top' }, search, h('div', { class: 'ip-views', role: 'group', 'aria-label': 'Layout' }, viewBtns), ...(addUrlBtn ? [addUrlBtn] : []), closeBtn), chips, box, foot);
   if (urlPage) { listPage = h('div', { class: 'ip-listpage' }); while (pop.firstChild) listPage.append(pop.firstChild); pop.append(listPage, urlPage); }
@@ -317,17 +318,54 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
     const el = h('span', { class: 'ip-pic' });
     el.innerHTML = wave
       ? `<svg viewBox="0 0 24 14" width="${getPrefs().soundView === 'list' ? 34 : 30}" height="${getPrefs().soundView === 'list' ? 20 : 18}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${wave[1]}"/></svg>`
-      : soundIconSvg(i.kind === 'sample' && i.id !== 'piano' ? soundGlyph(i.id, i.cat) : i.cat, getPrefs().soundView === 'list' ? 24 : 26);
+      : soundIconSvg((i.kind === 'sample' && i.id !== 'piano') || i.id.startsWith('gm_') ? soundGlyph(i.id, i.cat) : i.cat, getPrefs().soundView === 'list' ? 24 : 26);
     return el;
   };
+  // Hovering: the sound is fetched first, with a bar on the card while it is on its way, and it plays only if that card is still the one pointed at.
+  const got = new Map();   // sound id -> the fetch, so each is asked for once
+  const fetchSound = (i) => {
+    let p = got.get(i.id);
+    if (!p) { p = Promise.resolve(soundHooks.loadSound?.(i)); got.set(i.id, p); p.then(() => { p.done = true; }, () => got.delete(i.id)); }
+    return p;
+  };
+  let wanted = 0;
+  const unhear = () => { wanted++; clearTimeout(timer); box.querySelectorAll('.ip-card.loading, .ip-card.failed').forEach((c) => c.classList.remove('loading', 'failed')); };
+  const hear = async (i, card) => {
+    unhear();
+    const mine = wanted, p = fetchSound(i), bar = setTimeout(() => { if (mine === wanted && !p.done) card.classList.add('loading'); }, 80);
+    try { await p; } catch { if (mine === wanted) { card.classList.remove('loading'); card.classList.add('failed'); } return; } finally { clearTimeout(bar); }
+    if (mine !== wanted || !pop.isConnected) return;
+    card.classList.remove('loading');
+    soundHooks.preview?.(i);
+  };
+  // The sounds on screen are fetched ahead, a few at a time, so most play at once. Not when the browser is set to save data.
+  let ahead = [], running = 0, later = 0;
+  const pump = () => {
+    while (running < 3 && ahead.length && pop.isConnected) {
+      const i = ahead.shift(); running++;
+      fetchSound(i).catch(() => {}).then(() => { running--; pump(); });
+    }
+  };
+  const lookAhead = () => {
+    clearTimeout(later);
+    later = setTimeout(() => {
+      if (!pop.isConnected || navigator.connection?.saveData) return;
+      if (!soundHooks.soundsReady?.()) return lookAhead();
+      const view = box.getBoundingClientRect();
+      ahead = [...box.querySelectorAll('.ip-card')].flatMap((c, n) => { const r = c.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom ? [list[n]] : []; });
+      pump();
+    }, 350);
+  };
+  box.addEventListener('scroll', lookAhead, { passive: true });
   const render = () => {
+    unhear();
     box.classList.toggle('list', getPrefs().soundView === 'list');
     list = filtered();
     hi = Math.min(hi, Math.max(list.length - 1, 0));
-    chips.replaceChildren(...['All', '★', ...cats].map((c) => {
+    chips.replaceChildren(...['All', '★', ...cats.filter((c) => items.some((i) => i.cat === c))].map((c) => {
       const chip = h('button', { class: 'ip-chip' + (c === cat ? ' on' : ''), title: c === '★' ? 'your starred sounds' : '', onclick: () => { cat = c; hi = 0; render(); search.focus(); } });
       if (c !== 'All' && c !== '★' && hasSoundIcon(c)) { const ic = h('span', { class: 'ip-chipic' }); ic.innerHTML = soundIconSvg(c, 15); chip.append(ic); }
-      chip.append(c === '★' ? '★ ' + favCount() : c);
+      chip.append(...(c === '★' ? [icon('starred', 12), ' ' + favCount()] : [c]));
       return chip;
     }));
     const shown = list.slice(0, CAP);
@@ -336,24 +374,25 @@ export function openSoundPicker({ anchor, items, cats, current, onPick, onUrl = 
       return h('div', {
         class: 'ip-card' + (n === hi ? ' cur' : '') + (i.id === current ? ' sel' : ''), role: 'option', 'aria-selected': String(i.id === current), title: i.label,
         onpointerdown: (e) => { e.preventDefault(); choose(i); },
-        onpointerenter: () => { clearTimeout(timer); timer = setTimeout(() => soundHooks.preview?.(i), 160); },
-        onpointerleave: () => clearTimeout(timer),
+        onpointerenter: (e) => { const card = e.currentTarget; clearTimeout(timer); timer = setTimeout(() => hear(i, card), 160); },
+        onpointerleave: unhear,
       },
-      h('button', { class: 'ip-star' + (isFav(i.id) ? ' on' : ''), title: 'star this sound', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i.id); render(); }, onclick: (e) => { if (e.detail === 0) { e.stopPropagation(); toggleFav(i.id); render(); } } }, isFav(i.id) ? '★' : '☆'),
+      h('button', { class: 'ip-star' + (isFav(i.id) ? ' on' : ''), title: 'star this sound', onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); toggleFav(i.id); render(); }, onclick: (e) => { if (e.detail === 0) { e.stopPropagation(); toggleFav(i.id); render(); } } }, icon(isFav(i.id) ? 'starred' : 'star', 14)),
       picture(i),
       h('span', { class: 'ip-name' }, title.trim()),
       desc ? h('span', { class: 'ip-desc' }, desc) : null,
       h('span', { class: 'ip-meta' }, h('span', { class: 'ip-id' }, i.id), h('span', { class: 'ip-kind k-' + i.kind }, i.kind === 'soundfont' ? 'General MIDI' : i.kind === 'sample' ? 'recorded' : 'synth')));
-    }) : [h('div', { class: 'menu-empty ip-empty' }, cat === '★' ? 'Star a sound with the ☆ and it will wait here.' : 'Nothing matches. Try another word or category.')]));
+    }) : [h('div', { class: 'menu-empty ip-empty' }, cat === '★' ? 'Star a sound with the star beside it and it will wait here.' : 'Nothing matches. Try another word or category.')]));
     const more = list.length > CAP ? ` Showing ${CAP} of ${list.length}: type to narrow it down.` : '';
     foot.textContent = (soundHooks.soundsReady?.() ? 'Hover a sound to hear it. Click to use it. Arrow keys move, Enter picks.' : 'Loading sounds… hovering will play them in a moment.') + more;
     box.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+    lookAhead();
   };
   search.addEventListener('input', () => { hi = 0; render(); });
   search.addEventListener('keydown', (e) => {
     e.stopPropagation();
     const n = Math.min(list.length, CAP), cols = columns();
-    const move = (d) => { if (!n) return; hi = Math.min(n - 1, Math.max(0, hi + d)); render(); if (list[hi]) soundHooks.preview?.(list[hi]); };
+    const move = (d) => { if (!n) return; hi = Math.min(n - 1, Math.max(0, hi + d)); render(); if (list[hi]) hear(list[hi], box.querySelector('.cur')); };
     if (e.key === 'ArrowDown') { e.preventDefault(); move(cols); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-cols); }
     else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !search.value) { e.preventDefault(); move(e.key === 'ArrowRight' ? 1 : -1); }   // with text in the box the arrows move the caret
@@ -566,27 +605,27 @@ function layoutCols(widths, lead, starts = null) {
   return { template: cols.join(' '), col: (i) => idx[i] };
 }
 const dotsRow = (L, steps) => { const dots = []; const row = h('div', { class: 'ph-row', style: `grid-template-columns: ${L.template}` }); for (let i = 0; i < steps; i++) { const d = h('i', { class: 'ph-dot' }); d.style.gridColumn = L.col(i); dots.push(d); row.append(d); } return { row, dots }; };
-const fmtKnob = (spec, v) => { if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k'; } return fmt(v); };
+const fmtKnob = (spec, v) => { if (spec.autoBelow0 && v < 0) return 'auto'; if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k'; } return fmt(v); };
 // pictures for options that are really shapes
 const ICON_SETS = {
   shape: {
     sine: 'M1 7 C4.5 -2, 8.5 -2, 12 7 S19.5 16, 23 7', saw: 'M1 12 L9 2 L9 12 L17 2 L17 12 L23 6', sawtooth: 'M1 12 L9 2 L9 12 L17 2 L17 12 L23 6',
     tri: 'M1 7 L6 2 L12 12 L18 2 L23 7', triangle: 'M1 7 L6 2 L12 12 L18 2 L23 7', square: 'M1 12 V2 H8 V12 H15 V2 H22 V12',
-    rand: 'M1 9 H5 V4 H9 V11 H13 V6 H17 V12 H22',
+    rand: 'M1 9 H5 V4 H9 V11 H13 V6 H17 V12 H22', perlin: 'M1 9 C4 9 5 3 8 4 S11 12 14 10 S19 3 23 6',
   },
   filter: { lpf: 'M1 4 H11 C15 4 16 10 22 12', hpf: 'M2 12 C8 10 9 4 13 4 H23', bpf: 'M1 12 C6 12 8 4 12 4 C16 4 18 12 23 12' },
 };
 const WAVE_ICONS = [
   ['sine', 'M1 7 C4.5 -2, 8.5 -2, 12 7 S19.5 16, 23 7'], ['triangle', 'M1 7 L6 2 L12 12 L18 2 L23 7'],
   ['sawtooth', 'M1 12 L9 2 L9 12 L17 2 L17 12 L23 6'], ['square', 'M1 12 V2 H8 V12 H15 V2 H22 V12'],
-  ['supersaw', 'M1 12 L9 2 L9 12 L17 2 L17 12 L23 6 M1 9 L9 4 M9 9 L17 4'],
+  ['supersaw', 'M.8 12 L9.8 2 V12 L18.8 2 V12 M5.3 12 L7.2 9.9 M12.4 4.1 L14.3 2 V3.1 M14.3 10.9 V12 L16.2 9.9 M21.4 4.1 L23.3 2 V12'],   // a sawtooth in front of a second one half a cycle behind, which breaks where the front one crosses it
   ['pulse', 'M1 12 V2 H6 V12 H13 V2 H18 V12 H23'],
 ];
 // the sound names inside a pattern like "bd*2 [bd:3 sd]": bd, sd (numbers and symbols are not names)
 const soundNames = (t) => [...new Set(String(t || '').split(/[\s\[\]<>*!@?,~(){}.|]+/).filter((x) => /^(?=.*[a-z_])[a-z0-9_]\w*(:\d+)?$/i.test(x)).map((x) => x.split(':')[0]))];
 const waveSvg = (d) => { const el = svg('svg', { viewBox: '0 0 24 14', width: 24, height: 14 }); el.append(svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); return el; };
-const speakerSvg = (muted) => { const el = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14 }); el.append(svg('path', { d: 'M2 6h3l4-3v10l-4-3H2z', fill: 'currentColor' })); el.append(svg('path', { d: muted ? 'M11.5 5.5l3 5M14.5 5.5l-3 5' : 'M11.5 5.5c1.3 1.5 1.3 3.5 0 5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linecap': 'round' })); return el; };
-const powerSvg = () => { const el = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14 }); el.append(svg('path', { d: 'M8 2v5M4.5 4.2a5 5 0 1 0 7 0', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' })); return el; };
+const speakerSvg = (muted) => icon(muted ? 'mute' : 'unmute', 14);
+const powerSvg = () => icon('power', 14);
 
 let nodeMenu = null;
 function openNodeMenu(anchor, id) {
@@ -594,16 +633,16 @@ function openNodeMenu(anchor, id) {
   const n = boardStore.graph.nodes.find((x) => x.id === id);
   if (!n) return;
   const r = anchor.getBoundingClientRect();
-  const item = (label, fn, cls = '') => h('button', { class: 'menu-item ' + cls, onclick: () => { close(); fn(); } }, label);
+  const item = (name, label, fn, cls = '') => h('button', { class: 'menu-item ' + cls, onclick: () => { close(); fn(); } }, icon(name, 16), label);
   const pop = h('div', { class: 'pop', style: `left:${Math.max(8, Math.min(r.left - 100, window.innerWidth - 200))}px;top:${r.bottom + 4}px;min-width:170px` }, h('div', { class: 'menu' },
-    MODULES[n.type].single ? null : item('Duplicate', () => soundHooks.duplicate(id)),
-    n.type === 'output' && soundHooks.formmap ? item('Song form map…', () => soundHooks.formmap()) : null,
-    MODULES[n.type].out && !['number', 'key'].includes(MODULES[n.type].out) && n.type !== 'output' && soundHooks.xray ? item('Show what comes out', () => soundHooks.xray(id, anchor)) : null,
-    MODULES[n.type].out && !['number', 'key'].includes(MODULES[n.type].out) && n.type !== 'output' && soundHooks.grab ? item('Grab…', () => soundHooks.grab(id)) : null,
-    MODULES[n.type].out === 'notes' && soundHooks.bake ? item('Bake…', () => soundHooks.bake(id)) : null,
-    MUTE_KIND[n.type] ? item(n.muted ? (MUTE_KIND[n.type] === 'bypass' ? 'Switch on' : 'Unmute') : (MUTE_KIND[n.type] === 'bypass' ? 'Bypass' : 'Mute'), () => soundHooks.toggleMute(id)) : null,
-    item(n.collapsed ? 'Expand' : 'Collapse', () => soundHooks.collapse(id)),
-    item('Delete', () => soundHooks.removeNode(id), 'danger')));
+    MODULES[n.type].single ? null : item('duplicate', 'Duplicate', () => soundHooks.duplicate(id)),
+    n.type === 'output' && soundHooks.formmap ? item('map', 'Song form map…', () => soundHooks.formmap()) : null,
+    MODULES[n.type].out && !['number', 'key'].includes(MODULES[n.type].out) && n.type !== 'output' && soundHooks.xray ? item('eye', 'Show what comes out', () => soundHooks.xray(id, anchor)) : null,
+    MODULES[n.type].out && !['number', 'key'].includes(MODULES[n.type].out) && n.type !== 'output' && soundHooks.grab ? item('grab', 'Grab…', () => soundHooks.grab(id)) : null,
+    MODULES[n.type].out === 'notes' && soundHooks.bake ? item('bake', 'Bake…', () => soundHooks.bake(id)) : null,
+    MUTE_KIND[n.type] ? item(MUTE_KIND[n.type] === 'bypass' ? 'power' : n.muted ? 'unmute' : 'mute', n.muted ? (MUTE_KIND[n.type] === 'bypass' ? 'Switch on' : 'Unmute') : (MUTE_KIND[n.type] === 'bypass' ? 'Bypass' : 'Mute'), () => soundHooks.toggleMute(id)) : null,
+    item(n.collapsed ? 'expand' : 'collapse', n.collapsed ? 'Expand' : 'Collapse', () => soundHooks.collapse(id)),
+    item('trash', 'Delete', () => soundHooks.removeNode(id), 'danger')));
   const close = () => { pop.remove(); nodeMenu = null; document.removeEventListener('pointerdown', away, true); };
   const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
   document.body.append(pop);
@@ -620,9 +659,9 @@ function foldSummary(node, g) {
     case 'rhythm': return `${p.steps} steps · ${cyc}`;
     case 'chords': return `${p.steps} chords · ${cyc}${p.register ? ' · ' + REG_NAME[p.register] : ''}`;
     case 'synth': return p.env === 'off' ? 'envelope off' : `envelope ${fmt(p.attack)} / ${fmt(p.decay)} / ${fmt(p.sustain)} / ${fmt(p.release)}`;
-    case 'sample': return `${p.fit === 'on' ? 'fit · ' : ''}attack ${fmt(p.attack)} · decay ${fmt(p.decay)} · release ${fmt(p.release)}`;
+    case 'sample': return `${p.fit === 'on' ? 'fit · ' : ''}attack ${fmt(p.attack)} · decay ${fmt(p.decay)} · sustain ${p.sustain >= 0 ? fmt(p.sustain) : 'auto'} · release ${fmt(p.release)}`;
     case 'filter': return `${p.ftype} · envelope ${p.env > 0 ? fmt(p.env) : 'off'}`;
-    case 'fm': { const ops = 1 + [p.index2, p.index3, p.index4].filter((v) => v > 0).length; const routes = Object.keys(p).filter((k) => /^r\d\d$/.test(k) && p[k] > 0).length; return `decay ${fmt(p.decay)} · sustain ${fmt(p.sustain)} · ${ops} modulator${ops > 1 ? 's' : ''}${routes ? ' · ' + routes + ' extra route' + (routes > 1 ? 's' : '') : ''}${[p.fb1, p.fb2, p.fb3, p.fb4].some((v) => v > 0) ? ' · feedback' : ''}`; }
+    case 'fm': { const ops = fmStructure(p).rows.length - 1; /* the modulators that actually reach the note, however they are routed */ const routes = Object.keys(p).filter((k) => /^r\d\d$/.test(k) && p[k] > 0).length; return `decay ${fmt(p.decay)} · sustain ${fmt(p.sustain)} · ${ops} modulator${ops === 1 ? '' : 's'}${routes ? ' · ' + routes + ' extra route' + (routes > 1 ? 's' : '') : ''}${[p.fb1, p.fb2, p.fb3, p.fb4].some((v) => v > 0) ? ' · feedback' : ''}`; }
     case 'compressor': return `knee ${fmt(p.knee)} · attack ${fmt(p.attack)} · release ${fmt(p.release)}`;
     case 'output': return `${p.mvol !== 1 ? 'volume ' + fmt(p.mvol) + ' · ' : ''}${p.beats} beats · master effects ${p.mphaser > 0 || p.mtrem > 0 ? 'on' : 'off'}`;
     case 'arrange': return `${p.n} sections · ${p.lens.slice(0, p.n).reduce((a, x) => a + x, 0)} cycles`;
@@ -721,8 +760,8 @@ export function createBoard(root, store, hooks) {
     const btn = (label, title, fn, ic) => h('button', { class: 'btn sm sel-btn', title, 'aria-label': label, onclick: fn }, ic ? icon(ic, 15) : null, label);
     selbar.replaceChildren(h('span', { class: 'sel-count' }, `${selection.size} selected`),
       btn('Group', 'Group the selected modules so they move and fold together (Ctrl/⌘ G)', () => hooks.groupNodes(ids), 'group'),
-      btn('Save as module', 'Save the selected modules as one of My modules, to add again or keep in step (needs two or more)', () => hooks.saveAsModule(ids)),
-      ...(hooks.joinTarget(ids) ? [btn(`Add to “${hooks.joinTarget(ids).name}”`, 'Make the other selected modules part of this module (then Update copies)', () => hooks.addToModule(ids))] : []),
+      btn('Save as module', 'Save the selected modules as one of My modules, to add again or keep in step (needs two or more)', () => hooks.saveAsModule(ids), 'module'),
+      ...(hooks.joinTarget(ids) ? [btn(`Add to “${hooks.joinTarget(ids).name}”`, 'Make the other selected modules part of this module (then Update copies)', () => hooks.addToModule(ids), 'module')] : []),
       btn('Duplicate', 'Copy the selected modules and the wires between them (Ctrl/⌘ D)', () => hooks.duplicateNodes(ids), 'duplicate'),
       btn(allCollapsed ? 'Expand' : 'Minimize', allCollapsed ? 'Open all the selected modules' : 'Fold all the selected modules down to their title bars', () => hooks.collapseNodes(ids, !allCollapsed), allCollapsed ? 'expand' : 'collapse'),
       muteable.length ? btn(allMuted ? 'Unmute' : 'Mute', allMuted ? 'Switch the selected modules back on' : 'Mute the selected sounds and bypass the selected effects', () => hooks.muteNodes(ids, !allMuted), allMuted ? 'unmute' : 'mute') : null,
@@ -831,7 +870,7 @@ export function createBoard(root, store, hooks) {
   // the button on a group's header: save it as one of My modules, or bring its other copies up to it
   function paintModBtn(btn, gr) {
     const n = copiesOf(store.graph, gr.id).length;
-    btn.textContent = n ? `Update ${n} cop${n === 1 ? 'y' : 'ies'}` : gr.macro ? 'Save' : '☆ Save';
+    btn.replaceChildren(...(n ? [`Update ${n} cop${n === 1 ? 'y' : 'ies'}`] : gr.macro ? ['Save'] : [icon('star', 12), ' Save']));
     btn.title = n ? `Make the other ${n === 1 ? 'copy' : n + ' copies'} of this module match this one` : gr.macro ? 'Save this module again, as it is now, to My modules' : 'Save this group to My modules';
   }
   function flowGroupCard(gr) {
@@ -841,7 +880,7 @@ export function createBoard(root, store, hooks) {
     const name = h('span', { class: 'fg-name' });
     const count = h('span', { class: 'fg-count' });
     const tog = h('span', { class: 'fg-tog', 'aria-hidden': 'true' });
-    const ung = h('button', { class: 'n-btn', type: 'button', title: 'Ungroup (keeps all the modules)', 'aria-label': 'Ungroup', onclick: (ev) => { ev.stopPropagation(); flowGroupOpen.delete(gr.id); hooks.ungroup(gr.id); } }, '×');
+    const ung = h('button', { class: 'n-btn', type: 'button', title: 'Ungroup (keeps all the modules)', 'aria-label': 'Ungroup', onclick: (ev) => { ev.stopPropagation(); flowGroupOpen.delete(gr.id); hooks.ungroup(gr.id); } }, icon('close', 12));
     const mute = h('button', { class: 'n-btn n-mute', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.muteGroup(gr.id); } });
     const mod = h('button', { class: 'n-btn g-mod', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.groupModule(gr.id); } });
     const head = h('div', { class: 'fg-head', role: 'button', tabindex: 0, 'aria-label': `Group ${gr.name || ''}: tap to open or fold` }, led, name, count, tog, mod, mute, ung);
@@ -1244,9 +1283,28 @@ export function createBoard(root, store, hooks) {
   }
 
   // ---------- node views ----------
+  // A click on a dial's name swaps the Strudel word for plain English, and back. It is remembered per kind of dial, on this computer only.
+  const PLAIN_KEY = 'patchboard.plainDials';
+  const plainDials = new Set((() => { try { return JSON.parse(localStorage.getItem(PLAIN_KEY)) || []; } catch { return []; } })());
+  function paintDialName(lab, word, plain) {
+    lab.dataset.word = word; lab.dataset.plain = plain || '';
+    const showPlain = !!plain && plainDials.has(lab.dataset.dial);
+    lab.textContent = showPlain ? plain : word;
+    lab.classList.toggle('swap', !!plain);
+    if (!plain) { for (const a of ['role', 'tabindex', 'title']) lab.removeAttribute(a); return; }
+    lab.setAttribute('role', 'button'); lab.setAttribute('tabindex', '0');
+    lab.title = showPlain ? `In the code this is ${word}. Click to show that name.` : `Click for the plain name: ${plain}`;
+  }
+  function togglePlain(dial) {
+    if (!plainDials.delete(dial)) plainDials.add(dial);
+    try { localStorage.setItem(PLAIN_KEY, JSON.stringify([...plainDials])); } catch { /* private window: it lasts until reload */ }
+    for (const lab of document.querySelectorAll(`.k-label[data-dial="${dial}"]`)) {
+      paintDialName(lab, lab.dataset.word, lab.dataset.plain);
+      lab.closest('.kcell')?.querySelector('[role=slider]')?.setAttribute('aria-label', lab.textContent);
+    }
+  }
   function paramLabel(def, spec, node) {
-    if (spec.callFrom) return spec.qSuffix ? node.params[spec.callFrom].replace('f', 'q') : node.params[spec.callFrom];
-    return spec.call || spec.label || spec.key;   // a dial with no code call of its own shows its plain name (volume, chance, freeze) instead of an internal key
+    return paramName(spec, node.params);
   }
   // What a knob is being driven to right now, when its cable comes from a Slider or a Macro (it follows them). A Wave moves by itself, so it has no single value to show.
   function drivenValue(g, node, spec, key) {
@@ -1287,8 +1345,8 @@ export function createBoard(root, store, hooks) {
     el.append(rz);
     const mk = MUTE_KIND[node.type];
     const muteBtn = mk ? h('button', { class: 'n-btn n-mute' + (node.muted ? ' on' : ''), title: node.muted ? (mk === 'bypass' ? 'Bypassed: click to switch it on' : 'Muted: click to unmute') : (mk === 'bypass' ? 'Bypass this effect' : 'Mute this module'), onclick: (e) => { e.stopPropagation(); hooks.toggleMute(node.id); } }, mk === 'bypass' ? powerSvg() : speakerSvg(!!node.muted)) : null;
-    const soloBtn = mk === 'silence' ? h('button', { class: 'n-btn n-solo' + (soundHooks.isSolo?.(node.id) ? ' on' : ''), title: 'Solo: hear only this sound maker and what feeds it (not saved, not sent to a room)', 'aria-label': 'Solo', 'aria-pressed': String(!!soundHooks.isSolo?.(node.id)), onclick: (e) => { e.stopPropagation(); soundHooks.toggleSolo(node.id); } }, 'S') : null;
-    const menuBtn = h('button', { class: 'n-btn', title: 'More', onclick: (e) => { e.stopPropagation(); openNodeMenu(menuBtn, node.id); } }, '⋯');
+    const soloBtn = mk === 'silence' ? h('button', { class: 'n-btn n-solo' + (soundHooks.isSolo?.(node.id) ? ' on' : ''), title: 'Solo: hear only this sound maker and what feeds it (not saved, not sent to a room)', 'aria-label': 'Solo', 'aria-pressed': String(!!soundHooks.isSolo?.(node.id)), onclick: (e) => { e.stopPropagation(); soundHooks.toggleSolo(node.id); } }, icon('solo', 14)) : null;
+    const menuBtn = h('button', { class: 'n-btn', title: 'More', onclick: (e) => { e.stopPropagation(); openNodeMenu(menuBtn, node.id); } }, icon('more', 16));
     const makeJack = (p) => {
       const out = p === 'out';
       const acc = out ? [] : (p.accept === 'same' ? [] : p.accept);
@@ -1306,7 +1364,7 @@ export function createBoard(root, store, hooks) {
     const ins = portsOf(node).filter((p) => p.dir === 'in' && !p.param);
     const mixerOpen = node.type === 'mixer' && !isCol(node);   // an open Mixer has its input jacks in its strips, so it has no rail of its own
     const inHeader = ins.length <= 1 || mixerOpen; // one input and one output sit in the title bar; modules with several inputs keep a rail
-    const headKids = [h('span', { class: 'n-title' }, def.title), h('span', { class: 'n-sub' }), soloBtn, muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, isCol(node) ? '▸' : '▾'), menuBtn];
+    const headKids = [h('span', { class: 'n-title' }, def.title), h('span', { class: 'n-sub' }), soloBtn, muteBtn, h('button', { class: 'n-btn', title: 'Collapse / expand', onclick: (e) => { e.stopPropagation(); if (flowMode()) toggleOpen(node.id); else hooks.collapse(node.id); } }, icon(isCol(node) ? 'right' : 'down', 14)), menuBtn];
     if (inHeader) {
       if (ins[0] && !mixerOpen) { const j = makeJack(ins[0]); j.classList.add('hj-l'); const q = makeQ(ins[0]); q.classList.add('hq'); headKids.unshift(j, q); }
       if (def.out) { const j = makeJack('out'); j.classList.add('hj-r'); headKids.push(j); }
@@ -1332,16 +1390,21 @@ export function createBoard(root, store, hooks) {
         const knob = isH ? makeHSlider(spec, (v) => hooks.setParam(node.id, spec.key, v)) : makeKnob(spec, (v) => hooks.setParam(node.id, spec.key, v));
         const cell = h('div', { class: 'kcell' + (isH ? ' wide' : ''), dataset: { key: spec.key } });
         if (spec.wire) {
-          const jack = h('div', { class: 'jack in param', dataset: { node: node.id, port: 'p:' + spec.key, dir: 'in' }, title: `${spec.label}: plug a number cable here` });
+          const jack = h('div', { class: 'jack in param', dataset: { node: node.id, port: 'p:' + spec.key, dir: 'in' }, title: `${paramName(spec, node.params)}: plug a number cable here` });
           jack.addEventListener('pointerdown', (e) => beginCable(jack, e));
           cell.append(jack);
         }
         const val = h('div', { class: 'k-val' });
         const lab = h('div', { class: 'k-label' });
+        lab.dataset.dial = `${node.type}.${spec.key}`;
+        const swap = (e) => { if (!lab.classList.contains('swap')) return; e.preventDefault(); e.stopPropagation(); togglePlain(lab.dataset.dial); };
+        lab.addEventListener('pointerdown', (e) => { if (lab.classList.contains('swap')) e.stopPropagation(); });
+        lab.addEventListener('click', swap);
+        lab.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') swap(e); });
         // up and down arrows beside the value. They are laid over the value line (absolute, so nothing around them moves) and only appear
         // while this dial is the one you clicked (it has the focus); clicking them keeps that focus. Click = one step, Shift-click = ten, hold = repeat.
         const stepBtn = (d) => {
-          const bt = h('button', { class: 'k-step ' + (d > 0 ? 'up' : 'down'), type: 'button', tabindex: -1, title: `${d > 0 ? 'up' : 'down'} one step (Shift: ten, hold: repeat)`, 'aria-label': `${spec.label} ${d > 0 ? 'up' : 'down'}` }, d > 0 ? '▲' : '▼');
+          const bt = h('button', { class: 'k-step ' + (d > 0 ? 'up' : 'down'), type: 'button', tabindex: -1, title: `${d > 0 ? 'up' : 'down'} one step (Shift: ten, hold: repeat)`, 'aria-label': `${spec.label} ${d > 0 ? 'up' : 'down'}` }, icon(d > 0 ? 'up' : 'down', 11));
           let wait = null, rep = null;
           // The module can be redrawn while the button is held (the button is then replaced and never sees its pointerup),
           // so the repeat is ended by a pointerup anywhere (or a cancel, or the window losing focus), not by the button's own.
@@ -1391,7 +1454,7 @@ export function createBoard(root, store, hooks) {
           row.append(b);
         }
         (ctl.iconRows ||= {})[spec.key] = row;
-        body.append(h('div', { class: 'field icons' }, h('span', {}, spec.label), row));
+        body.append(h('div', { class: 'field icons', dataset: { key: spec.key } }, h('span', {}, spec.label), row));
       } else if (spec.kind === 'select') {
         const sel = h('select', { class: 'sel', onchange: (e) => hooks.setParam(node.id, spec.key, spec.num ? Number(e.target.value) : e.target.value) },
           spec.options.map((o) => (Array.isArray(o) ? h('option', { value: o[0] }, o[1]) : h('option', { value: o }, o === '' ? '(none)' : o))));
@@ -1420,7 +1483,7 @@ export function createBoard(root, store, hooks) {
           inp.classList.add('collapsible'); if (openText.has(pin)) inp.classList.add('open');
           inp.addEventListener('focus', () => { inp.classList.add('open'); autosize(inp); });
           inp.addEventListener('blur', () => { if (!openText.has(pin)) { inp.classList.remove('open'); autosize(inp); } });
-          collapseBtn = h('button', { type: 'button', class: 'txt-toggle', title: 'Show the whole text, or fold it to one line', 'aria-label': 'Show or fold the text' }, '⌄');
+          collapseBtn = h('button', { type: 'button', class: 'txt-toggle', title: 'Show the whole text, or fold it to one line', 'aria-label': 'Show or fold the text' }, icon('down', 12));
           collapseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
           collapseBtn.addEventListener('click', (e) => { e.preventDefault(); if (openText.has(pin)) { openText.delete(pin); inp.classList.remove('open'); } else { openText.add(pin); inp.classList.add('open'); } collapseBtn.classList.toggle('on', openText.has(pin)); autosize(inp); });
           collapseBtn.classList.toggle('on', openText.has(pin));
@@ -1452,6 +1515,11 @@ export function createBoard(root, store, hooks) {
         wrap.addEventListener('mouseenter', () => hooks.hover?.({ node: node.id, key: spec.key }));
         wrap.addEventListener('mouseleave', () => hooks.hover?.({ node: node.id }));
         ctl.inputs[spec.key] = inp;
+        if (spec.wire) {   // a text box that a number cable can take over (the Note Pattern's notes)
+          const jack = h('div', { class: 'jack in param', dataset: { node: node.id, port: 'p:' + spec.key, dir: 'in' }, title: `${paramName(spec, node.params)}: plug a Wave here to play it as notes` });
+          jack.addEventListener('pointerdown', (e) => { e.preventDefault(); beginCable(jack, e); });
+          wrap.classList.add('has-jack'); wrap.append(jack);
+        }
         if (node.type === 'sample' && spec.key === 'name') {
           // the sound comes first: a card with a graphic (it opens the picker), then the pattern box and the bank under it
           const card = h('button', { class: 'inst-btn card', title: 'choose a sound: hover one to hear it, click to add it' });
@@ -1464,7 +1532,7 @@ export function createBoard(root, store, hooks) {
               onUrl: (spec) => hooks.sampleToSource(node.id, spec), checkUrl: (spec) => hooks.checkSource(spec) });
           });
           ctl.sampleCard = card;
-          ctl.toDrums = h('button', { class: 'btn sm to-drums', type: 'button', hidden: true, title: 'This pattern uses several different sounds: turn the module into a Drum Machine with one row per sound' }, '→ Drum Machine');
+          ctl.toDrums = h('button', { class: 'btn sm to-drums', type: 'button', hidden: true, title: 'This pattern uses several different sounds: turn the module into a Drum Machine with one row per sound' }, icon('to', 13), ' Drum Machine');
           ctl.toDrums.addEventListener('pointerdown', (e) => e.stopPropagation());
           ctl.toDrums.addEventListener('click', () => hooks.convertToDrums(node.id));
           ctl.soundField = h('div', { class: 'soundfield sample-group' }, card, wrap, ctl.toDrums);
@@ -1491,7 +1559,7 @@ export function createBoard(root, store, hooks) {
     if (def.data?.tracks && !isCol(node)) body.prepend(buildDrums(node, ctl));
     if (CONVERTERS[node.type] && !isCol(node)) {   // step grid <-> text module
       const cv = CONVERTERS[node.type];
-      ctl.convert = h('button', { class: 'btn sm to-text', type: 'button', title: cv.title }, cv.label);
+      ctl.convert = h('button', { class: 'btn sm to-text', type: 'button', title: cv.title }, icon('to', 13), ' ' + cv.label.replace(/^→ /, ''));
       ctl.convert.addEventListener('pointerdown', (e) => e.stopPropagation());
       ctl.convert.addEventListener('click', () => hooks.convertSeq(node.id));
       body.append(h('div', { class: 'convert-row' }, ctl.convert));
@@ -1595,7 +1663,7 @@ export function createBoard(root, store, hooks) {
       body.prepend(ctl.srcSwitch);
     }
     if (node.type === 'samplesource' && ctl.envEl && ctl.srcBox) ctl.srcBox.after(ctl.envEl);   // the file first, its picture, then the attack, decay and release picture under it
-    const foldSpecs = def.params.filter((sp) => sp.fold && (ctl.inputs[sp.key] || ctl.knobs[sp.key]));
+    const foldSpecs = def.params.filter((sp) => sp.fold && (ctl.inputs[sp.key] || ctl.knobs[sp.key]) && !(node.type === 'fm' && FM_OP_KEYS.includes(sp.key)));   // FM shows these itself, for the picked modulator
     if (foldSpecs.length && !isCol(node)) {
       const foldBody = h('div', { class: 'fold-body' });
       foldSpecs.filter((sp) => ctl.inputs[sp.key]).forEach((sp) => foldBody.append(ctl.inputs[sp.key].closest('.field')));
@@ -1603,7 +1671,7 @@ export function createBoard(root, store, hooks) {
       if (foldKnobs.length) foldBody.append(h('div', { class: 'controls' }, foldKnobs.map((sp) => ctl.knobs[sp.key].cell)));
       if (ctl.arrange) foldBody.append(ctl.arrange.field); // the total sits under "sections" inside the drop-down
       const sum = h('span', { class: 'fold-sum' });
-      const head = h('button', { class: 'fold-head', title: 'Show or hide these settings' }, sum, h('span', { class: 'fold-chev' }, '▾'));
+      const head = h('button', { class: 'fold-head', title: 'Show or hide these settings' }, sum, h('span', { class: 'fold-chev' }, icon('down', 14)));
       const fold = h('div', { class: 'fold' + (foldOpen.has(node.id) ? ' open' : '') }, head, foldBody);
       head.addEventListener('pointerdown', (e) => e.stopPropagation());
       head.addEventListener('click', () => { if (foldOpen.has(node.id)) foldOpen.delete(node.id); else foldOpen.add(node.id); fold.classList.toggle('open', foldOpen.has(node.id)); setTimeout(drawCables, 0); });
@@ -1612,7 +1680,7 @@ export function createBoard(root, store, hooks) {
     }
     if (!isCol(node)) {
       // the description folds away like the settings do; Settings → Module descriptions can keep them all open
-      const head = h('button', { class: 'fold-head', title: 'What this module does' }, h('span', { class: 'fold-sum' }, 'about this module'), h('span', { class: 'fold-chev' }, '▾'));
+      const head = h('button', { class: 'fold-head', title: 'What this module does' }, h('span', { class: 'fold-sum' }, 'about this module'), h('span', { class: 'fold-chev' }, icon('down', 14)));
       const about = h('div', { class: 'fold about' + (aboutOpen.has(node.id) ? ' open' : '') }, head, h('div', { class: 'fold-body' }, h('div', { class: 'blurb' }, def.blurb), def.more ? h('button', { class: 'btn sm blurb-readmore', type: 'button', onclick: (e) => { e.stopPropagation(); hooks.showHelp(node.type); } }, `Read more about ${def.title} ▸`) : null));
       head.addEventListener('pointerdown', (e) => e.stopPropagation());
       head.addEventListener('click', () => { if (aboutOpen.has(node.id)) aboutOpen.delete(node.id); else aboutOpen.add(node.id); about.classList.toggle('open', aboutOpen.has(node.id)); setTimeout(drawCables, 0); });
@@ -1749,7 +1817,7 @@ export function createBoard(root, store, hooks) {
     const away = pitched ? h('div', { class: 'seq-away', hidden: true }) : null;
     wrap.append(h('div', { class: 'row-line ph-line' }, h('span', { class: 'row-label' }), ph.row), repLine, main, ...(away ? [away] : []), extras);
     if (pitched) {
-      const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made tune: it sets the steps and the notes' }, '♪ templates');
+      const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made tune: it sets the steps and the notes' }, icon('music', 12), ' templates');
       tb.addEventListener('pointerdown', (e) => e.stopPropagation());
       tb.addEventListener('click', () => openMelodyTemplates(tb, node.id));
       wrap.prepend(tb);
@@ -1798,18 +1866,21 @@ export function createBoard(root, store, hooks) {
       e.stopPropagation(); e.preventDefault();
       const box = svg.getBoundingClientRect(), sx = W / box.width, y0 = e.clientY, start = { ...paramsOf() };
       target.setPointerCapture(e.pointerId);
+      store.gesture?.();
       const move = (ev) => onMove({ x: (ev.clientX - box.left) * sx, y: (ev.clientY - box.top) * sx, dy: (y0 - ev.clientY) * sx, start });
       const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
     });
     // A sample (Source) has no sustain knob. In Strudel a sample with no decay set plays at full level, and any decay at all makes it fall to silence over that time, so the knob's resting value means "no decay" and is drawn as a flat top.
     const sampleEnv = (node.type === 'sample' || node.type === 'samplesource') && def.data.envelope === true;
-    const noDecay = (p) => !!(sampleEnv && D && p[K.d] === D.def);
+    const noDecay = (p) => !!(sampleEnv && D && p[K.d] === D.def && !(p[K.s] >= 0));
+    // a Source's sustain can be left on auto: full level with no decay, silence after one
+    const level = (p) => (!S ? null : sampleEnv && !(p[K.s] >= 0) ? (p[K.d] === D.def ? 1 : 0) : p[K.s]);
     // where each stage starts, in pixels, given the current values
     const layout = (p) => {
       const x0 = PAD, xa = x0 + (A ? wOf(p[K.a], A) : 0), dOn = D && !noDecay(p);
       const xd = xa + (dOn ? wOf(p[K.d], D) : 0);
-      const pk = peakOf(p), lvl = S ? p[K.s] * pk : (dOn ? 0 : pk);
+      const pk = peakOf(p), lvl = S ? level(p) * pk : (dOn ? 0 : pk);
       const xh = xd + (S || !dOn ? HOLD : 0), xr = xh + (R ? wOf(p[K.r], R) : 0);
       return { x0, xa, xd, xh, xr, lvl, pk };
     };
@@ -1817,18 +1888,18 @@ export function createBoard(root, store, hooks) {
       set(K.a, tOf(x - PAD, A));
       if (AMT) set(K.amt, Math.min(AMT.max, Math.max(AMT.min ?? 0, Math.round(((BASE - y) / (BASE - TOP)) * AMT.max * 10) / 10)));
     });
-    if (D) drag(mkHandle('d', S ? 'Decay and sustain: sideways for how fast it falls, up or down for the level it holds' : 'Decay: drag sideways for how long the sound takes to die away'), ({ x, y, start }) => {
+    if (D) drag(mkHandle('d', S ? 'Decay and sustain: sideways for how fast it falls, up or down for the level it holds' : 'Decay: drag sideways for how long the sound takes to die away'), ({ x, y, dy, start }) => {
       const xa = PAD + (A ? wOf(start[K.a], A) : 0);
       set(K.d, tOf(x - xa, D));
-      if (S) set(K.s, Math.min(1, Math.max(0, Math.round((((BASE - y) / (BASE - TOP)) / peakOf(start)) * 100) / 100)));
+      if (S && (!sampleEnv || start[K.s] >= 0 || Math.abs(dy) > 6)) set(K.s, Math.min(1, Math.max(0, Math.round((((BASE - y) / (BASE - TOP)) / peakOf(start)) * 100) / 100)));   // a sideways drag leaves an auto sustain on auto
     });
     if (R) drag(mkHandle('r', 'Release: drag sideways for how long the sound rings after the note ends'), ({ x, start }) => {
       const l = layout(start);
       set(K.r, tOf(x - l.xh, R));
     });
     if (handles.a) onKeys(handles.a, ([dx, dy], sh) => { if (dx) set(K.a, nudge(K.a, A, dx, sh)); if (dy && AMT) set(K.amt, Math.min(AMT.max, Math.max(AMT.min ?? 0, Math.round((paramsOf()[K.amt] + dy * (sh ? 1 : 0.2)) * 10) / 10))); });
-    if (handles.d) onKeys(handles.d, ([dx, dy], sh) => { if (dx) set(K.d, nudge(K.d, D, dx, sh)); if (dy && S) set(K.s, Math.min(1, Math.max(0, Math.round((paramsOf()[K.s] + dy * (sh ? 0.1 : 0.02)) * 100) / 100))); });
-    if (handles.d && sampleEnv) handles.d.addEventListener('keydown', (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); set(K.d, D.def); } });   // back to no decay
+    if (handles.d) onKeys(handles.d, ([dx, dy], sh) => { if (dx) set(K.d, nudge(K.d, D, dx, sh)); if (dy && S) set(K.s, Math.min(1, Math.max(0, Math.round((level(paramsOf()) + dy * (sh ? 0.1 : 0.02)) * 100) / 100))); });
+    if (handles.d && sampleEnv) handles.d.addEventListener('keydown', (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); set(K.d, D.def); if (S) set(K.s, S.def); } });   // back to no decay, sustain on auto
     if (handles.r) onKeys(handles.r, ([dx], sh) => dx && set(K.r, nudge(K.r, R, dx, sh)));
     // Source and Bank Sample: an on/off switch for the whole envelope. Off writes none of the three and plays the whole file; the settings are kept for when it is on again. A stage at 0 is none.
     const synthEnv = node.type === 'synth', hasSw = sampleEnv || synthEnv;   // an Instrument has the switch too: on writes its envelope (the default), off writes none of it and Strudel's own envelope plays
@@ -1847,7 +1918,7 @@ export function createBoard(root, store, hooks) {
     ctl.envelope = {
       draw(p) {
         const off = isOff(p);
-        if (off && sampleEnv) p = { ...p, [K.a]: 0, [K.d]: 0, [K.r]: 0 };   // drawn flat: the whole file plays
+        if (off && sampleEnv) p = { ...p, [K.a]: 0, [K.d]: 0, [K.r]: 0, ...(S ? { [K.s]: S.def } : {}) };   // drawn flat: the whole file plays
         const l = layout(p);
         const pts = [[l.x0, A ? BASE : yOf(l.pk)]];
         if (A) pts.push([l.xa, yOf(l.pk)]);
@@ -1861,10 +1932,10 @@ export function createBoard(root, store, hooks) {
         const at = (n, x, y) => { if (handles[n]) handles[n].querySelectorAll('circle').forEach((c) => { c.setAttribute('cx', x); c.setAttribute('cy', y); }); };
         at('a', l.xa, yOf(l.pk)); at('d', noDecay(p) ? l.xh : l.xd, yOf(l.lvl)); at('r', l.xr, BASE);
         if (handles.a) handles.a.setAttribute('aria-valuetext', `attack ${p[K.a]} seconds${AMT ? ', opens by ' + p[K.amt] : ''}`);
-        if (handles.d) handles.d.setAttribute('aria-valuetext', noDecay(p) ? 'no decay: the sample plays at full level' : `decay ${p[K.d]} seconds${S ? ', sustain ' + Math.round(p[K.s] * 100) + ' percent' : ''}`);
+        if (handles.d) handles.d.setAttribute('aria-valuetext', noDecay(p) ? 'no decay: the sample plays at full level' : `decay ${p[K.d]} seconds${S ? ', sustain ' + Math.round(level(p) * 100) + ' percent' : ''}`);
         if (handles.r) handles.r.setAttribute('aria-valuetext', `release ${p[K.r]} seconds`);
         const f = (v) => (v < 0.1 ? Math.round(v * 1000) + 'ms' : (+v.toFixed(2)) + 's');
-        read.textContent = AMT && !(p[K.amt] > 0) ? 'envelope off: drag the top corner up to open the filter' : [AMT && 'opens ' + p[K.amt], A && (sampleEnv && !(p[K.a] > 0) ? 'no attack' : 'attack ' + f(p[K.a])), D && (noDecay(p) ? 'no decay' : 'decay ' + f(p[K.d])), S && 'sustain ' + Math.round(p[K.s] * 100) + '%', R && (sampleEnv && !(p[K.r] > 0) ? 'no release' : 'release ' + f(p[K.r]))].filter(Boolean).join('  ');
+        read.textContent = AMT && !(p[K.amt] > 0) ? 'envelope off: drag the top corner up to open the filter' : [AMT && 'opens ' + p[K.amt], A && (sampleEnv && !(p[K.a] > 0) ? 'no attack' : 'attack ' + f(p[K.a])), D && (noDecay(p) ? 'no decay' : 'decay ' + f(p[K.d])), S && (sampleEnv && !(p[K.s] >= 0) ? 'sustain auto' : 'sustain ' + Math.round(p[K.s] * 100) + '%'), R && (sampleEnv && !(p[K.r] > 0) ? 'no release' : 'release ' + f(p[K.r]))].filter(Boolean).join('  ');
         if (hasSw) {
           if (off) read.textContent = synthEnv ? 'envelope off: Strudel\'s own envelope plays' : 'envelope off: the whole file plays';
           svg.classList.toggle('env-off', off);
@@ -1883,7 +1954,7 @@ export function createBoard(root, store, hooks) {
       ctl.envelope.draw = (p) => { baseDraw(p); if (steady(p)) read.textContent = `operator ${fmOp} is steady: drag the corner to shape its brightness`; };
       ctl.envelope.draw(node.params);
       const chips = h('div', { class: 'fm-envops', role: 'group', 'aria-label': 'Which operator\'s brightness envelope to edit' }, h('span', { class: 'fm-envl' }, 'envelope of'),
-        [1, 2, 3, 4].map((i) => h('button', { type: 'button', class: 'fm-envop' + (i === fmOp ? ' on' : '') + (node.params[idxKey(i)] > 0 ? '' : ' off'), title: `Operator ${i}${node.params[idxKey(i)] > 0 ? '' : ' (off: its index is 0)'}`, onclick: () => hooks.setParam(node.id, 'envop', i) }, String(i))));
+        [1, 2, 3, 4].map((i) => h('button', { type: 'button', class: 'fm-envop' + (i === fmOp ? ' on' : '') + (node.params[idxKey(i)] > 0 ? '' : ' off'), title: `Operator ${i}${node.params[idxKey(i)] > 0 ? '' : ' (off: its fm is 0)'}`, onclick: () => hooks.setParam(node.id, 'envop', i) }, String(i))));
       const waveGlyph = (name) => {
         const NSs = 'http://www.w3.org/2000/svg', sv = document.createElementNS(NSs, 'svg'), pa = document.createElementNS(NSs, 'path');
         sv.setAttribute('viewBox', '0 0 24 14'); sv.setAttribute('width', 24); sv.setAttribute('height', 14);
@@ -2040,7 +2111,7 @@ export function createBoard(root, store, hooks) {
     }
     const ph = dotsRow(L0, steps);
     ctl.chords = { btns, lenBtns, steps, dots: ph.dots };
-    const pre = h('button', { class: 'cpre-btn', title: 'Pick a ready-made chord progression' }, '♪ progressions');
+    const pre = h('button', { class: 'cpre-btn', title: 'Pick a ready-made chord progression' }, icon('music', 12), ' progressions');
     pre.addEventListener('pointerdown', (e) => e.stopPropagation());
     pre.addEventListener('click', () => openPresets(pre, node.id));
     return h('div', { class: 'chords' }, pre, ph.row, row, lenRow);
@@ -2063,7 +2134,7 @@ export function createBoard(root, store, hooks) {
       const ta = makeTypeahead({ options: () => soundsFor(bankOf()), valid: (v) => isValidSound(bankOf(), v), commit: (v) => hooks.setTrack(node.id, ti, { name: v }), onHover: (o) => soundHooks.preview?.({ id: o.split(':')[0], kind: 'sample', bank: bankOf(), pitched: false }) });
       const name = ta.el;
       const mute = h('button', { class: 'trk-btn', title: 'mute this row', onclick: () => hooks.setTrack(node.id, ti, { mute: true }) }, 'm');
-      const del = h('button', { class: 'trk-btn', title: 'remove this row', onclick: () => hooks.setTrack(node.id, ti, { remove: true }) }, '×');
+      const del = h('button', { class: 'trk-btn', title: 'remove this row', onclick: () => hooks.setTrack(node.id, ti, { remove: true }) }, icon('close', 11));
       const slots = [];
       const grid = h('div', { class: 'trk-cells', style: `grid-template-columns: ${template}` });
       for (let i = 0; i < steps; i++) {
@@ -2096,7 +2167,7 @@ export function createBoard(root, store, hooks) {
     const ph = dotsRow(L0, steps);
     ph.row.classList.add('trk-div');
     wrap.prepend(ph.row);
-    { const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made drum pattern: it sets the bank, the rows and the steps' }, '♪ templates'); tb.addEventListener('pointerdown', (e) => e.stopPropagation()); tb.addEventListener('click', () => openDrumTemplates(tb, node.id)); wrap.prepend(tb); }
+    { const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made drum pattern: it sets the bank, the rows and the steps' }, icon('music', 12), ' templates'); tb.addEventListener('pointerdown', (e) => e.stopPropagation()); tb.addEventListener('click', () => openDrumTemplates(tb, node.id)); wrap.prepend(tb); }
     wrap.append(h('div', { class: 'trk-foot' }, h('button', { class: 'btn sm trk-add', disabled: node.params.tracks.length >= 8, onclick: () => hooks.setTrack(node.id, 0, { add: true }) }, '+ row'), h('span', { class: 'hintline' }, 'top bar: repeat / split the selected row')));
     ctl.drums = { rows, steps, xBtns, sel, dots: ph.dots };
     return wrap;
@@ -2223,13 +2294,13 @@ export function createBoard(root, store, hooks) {
       const g = cv.getContext('2d'), b = node.params.begin ?? 0, e = node.params.end ?? 1, W = cv.width, H = cv.height, acc = accent();
       g.clearRect(0, 0, W, H); g.drawImage(pic, 0, 0);
       // attack and decay laid over the file as shade: the darker a stretch, the quieter the sound is there (a hit starting at the left handle). With no decay set the sound holds at full level, as in Strudel; any decay lets it die away over that time. Release is not drawn: it starts when the step ends, which the file does not know.
-      { const secs = v.ctl.srcPicSeconds || 0, P = node.params, on = P.env === 'on', att = on ? Number(P.attack) || 0 : 0, dec = on ? Number(P.decay) || 0 : 0, decSet = dec > 0, spd = Math.abs(Number(P.speed) || 1);
-        if (secs > 0 && (att > 0.002 || decSet)) {
+      { const secs = v.ctl.srcPicSeconds || 0, P = node.params, on = P.env === 'on', att = on ? Number(P.attack) || 0 : 0, dec = on ? Number(P.decay) || 0 : 0, decSet = dec > 0, sus = on && P.sustain >= 0 ? Number(P.sustain) : decSet ? 0 : 1, spd = Math.abs(Number(P.speed) || 1);
+        if (secs > 0 && (att > 0.002 || decSet || sus < 1)) {
           const span = Math.max(1, Math.floor((e - b) * W));
           for (let i = 0; i < span; i += 2) {
             const t = ((i / span) * (e - b) * secs) / spd;   // seconds of sound since the hit began
             let gain = att > 0.001 ? Math.min(1, t / att) : 1;
-            if (decSet && t > att) gain = Math.max(0, 1 - (t - att) / Math.max(dec, 0.001));
+            if ((decSet || sus < 1) && t > att) gain = Math.max(sus, 1 - ((1 - sus) * (t - att)) / Math.max(dec, 0.001));
             if (gain < 0.995) { g.fillStyle = `rgba(11,15,19,${((1 - gain) * 0.78).toFixed(3)})`; g.fillRect(Math.floor(b * W) + i, 0, 2, H); }
           }
         } }
@@ -2286,12 +2357,15 @@ export function createBoard(root, store, hooks) {
       k.knob.setDisabled(wired);
       k.cell.classList.toggle('wired', wired);
       k.cell.classList.toggle('is-default', !wired && !spec.always && value === spec.def);
-      k.val.textContent = wired ? (driven != null ? '↯ ' + fmtKnob(spec, driven) : '↯ wired') : fmtKnob(spec, value);
-      k.lab.textContent = paramLabel(def, spec, node);
+      if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, value);
+      paintDialName(k.lab, paramLabel(def, spec, node), plainName(node.type, spec, node.params));
+      k.cell.querySelector('[role=slider]')?.setAttribute('aria-label', k.lab.textContent);
       k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit ? 'unit: ' + spec.unit : '');
       const jack = k.cell.querySelector('.jack');
       if (jack) jack.classList.toggle('plugged', wired);
       if (spec.onlyWave) k.cell.classList.toggle('inactive', node.params.wave !== spec.onlyWave);
+      if (spec.onlySound) k.cell.hidden = !wired && !soundHas(node, spec.onlySound);
+      if (spec.onlyWired) k.cell.hidden = !wiresInto(g, node.id, 'p:' + spec.onlyWired).length;
       if (spec.onlyIf) k.cell.classList.toggle('inactive', spec.onlyIf.is !== undefined ? node.params[spec.onlyIf.key] !== spec.onlyIf.is : node.params[spec.onlyIf.key] === spec.onlyIf.not);
     }
     if (v.ctl.iconRows) for (const [k, row] of Object.entries(v.ctl.iconRows)) row.querySelectorAll('.wave-btn').forEach((b) => b.classList.toggle('on', b.dataset.opt === String(node.params[k])));
@@ -2300,7 +2374,7 @@ export function createBoard(root, store, hooks) {
     if (v.ctl.inst) {
       const id = node.params[v.ctl.inst.key], it = instrumentOf(id);
       const wave = WAVE_ICONS.find(([wid]) => wid === id), pic = h('span', { class: 'ib-pic' });
-      pic.innerHTML = wave ? `<svg viewBox="0 0 24 14" width="30" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${wave[1]}"/></svg>` : it ? soundIconSvg(it.cat, 30) : '<b>?</b>';
+      pic.innerHTML = wave ? `<svg viewBox="0 0 24 14" width="30" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${wave[1]}"/></svg>` : it ? soundIconSvg(soundGlyph(it.id, it.cat), 30) : '<b>?</b>';
       const [title, ...rest] = String(it ? it.label : id).split(':');
       v.ctl.inst.btn.replaceChildren(pic, h('span', { class: 'ib-text' }, h('span', { class: 'ib-name' }, title.trim()), h('span', { class: 'ib-sub' }, it ? `${id} · ${it.kind === 'soundfont' ? 'General MIDI' : it.kind === 'sample' ? 'recorded' : 'synth'}${rest.length ? ' · ' + rest.join(':').trim() : ''}` : 'not a known instrument')), h('i', { class: 'ti ti-chevron-down' }));
       v.ctl.inst.btn.classList.toggle('bad', !it);
@@ -2342,13 +2416,28 @@ export function createBoard(root, store, hooks) {
       field.firstChild.textContent = driven ? 'sounds' : 'pattern';
       v.ctl.inputs.name.title = driven ? 'The rhythm cable sets WHEN hits happen. Here, pick WHICH sounds: each hit plays the sound at its place in the cycle (bd sd: first half bd, second half sd).' : 'Sound names plus timing, in mini-notation: bd*2 [bd sd]';
     }
+    for (const spec of MODULES[node.type].params) {
+      const inp = spec.wire && spec.kind === 'text' ? v.ctl.inputs[spec.key] : null;
+      if (!inp) continue;
+      const taken = wiresInto(g, node.id, 'p:' + spec.key).length > 0;
+      inp.disabled = taken; inp.placeholder = taken ? 'notes come from the cable' : spec.placeholder || '';
+      inp.closest('.field').classList.toggle('taken', taken);
+      inp.closest('.field').querySelector('.jack')?.classList.toggle('plugged', taken);
+    }
+    for (const spec of MODULES[node.type].params) {   // settings that only mean something with a cable in (the Note Pattern's scale)
+      if (spec.onlyWired && v.ctl.inputs[spec.key]) v.ctl.inputs[spec.key].closest('.field').hidden = !wiresInto(g, node.id, 'p:' + spec.onlyWired).length;
+    }
     for (const [key, inp] of Object.entries(v.ctl.inputs)) {
       const val = node.params[key];
-      if (document.activeElement !== inp) inp.value = val;
+      if (document.activeElement !== inp) inp.value = inp.closest('.field')?.classList.contains('taken') ? '' : val;   // a box a cable has taken over shows its placeholder
       if (inp.classList.contains('wrapbox')) autosize(inp);
     }
     v.ctl.arrange?.draw(node.params);
-    v.ctl.fmdiagram?.draw(node.params);
+    if (v.ctl.fmdiagram) {   // the picture shows what a Slider or Macro is sending, like the knobs do
+      const shown = { ...node.params };
+      for (const spec of MODULES.fm.params) if (spec.wire) { const val = drivenValue(g, node, spec, spec.key); if (val !== null && val !== undefined) shown[spec.key] = val; }
+      v.ctl.fmdiagram.draw(shown);
+    }
     v.ctl.pulsepic?.draw(node.params);
     for (const flag of Object.keys(PICS)) v.ctl[flag]?.draw(node.params);
     v.ctl.fxrack?.draw(node.params);
@@ -2465,9 +2554,10 @@ export function createBoard(root, store, hooks) {
         if (s.pitched && (row === 0 || row === model.rows - 1)) hidden = cellNotes(leaf, deg).filter((nn) => (row === 0 ? model.rank(nn) < lo : model.rank(nn) > hi));
         el.classList.toggle('hid', hidden.length > 0);
         if (hidden.length) {
-          el.textContent = row === 0 ? '▼' : '▲';
+          el.replaceChildren(icon(row === 0 ? 'down' : 'up', 10));
           el.title = `also plays ${hidden.join(', ')} (outside this view; the line under the grid shows it). Click to add a note here.`;
         } else {
+          if (el.firstChild?.classList?.contains('ic')) el.replaceChildren();
           setBars(el, barsN);
           el.title = 'click to add a note to this step (several rows = a chord); click again to remove it';
         }
@@ -2563,7 +2653,7 @@ export function createBoard(root, store, hooks) {
         name.addEventListener('input', () => hooks.renameGroup(gr.id, name.value));
         const count = h('span', { class: 'g-count' });
         const col = h('button', { class: 'g-btn', title: 'Collapse or expand the group', onclick: (ev) => { ev.stopPropagation(); hooks.toggleGroup(gr.id); } });
-        const ung = h('button', { class: 'g-btn', title: 'Ungroup (keeps all modules)', onclick: (ev) => { ev.stopPropagation(); hooks.ungroup(gr.id); } }, '×');
+        const ung = h('button', { class: 'g-btn', title: 'Ungroup (keeps all modules)', onclick: (ev) => { ev.stopPropagation(); hooks.ungroup(gr.id); } }, icon('close', 12));
         const mute = h('button', { class: 'g-btn g-mute', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.muteGroup(gr.id); } });
         const mod = h('button', { class: 'g-btn g-mod', type: 'button', onclick: (ev) => { ev.stopPropagation(); hooks.groupModule(gr.id); } });
         mod.addEventListener('pointerdown', (ev) => ev.stopPropagation());
@@ -2602,7 +2692,7 @@ export function createBoard(root, store, hooks) {
       if (document.activeElement !== e.name) e.name.value = gr.name;
       e.count.textContent = mem.length + ' modules';
       paintModBtn(e.mod, gr);
-      e.col.textContent = gr.collapsed ? '▸' : '▾';
+      e.col.replaceChildren(icon(gr.collapsed ? 'right' : 'down', 14));
       const gm = groupMuted(gr);
       e.mute.replaceChildren(speakerSvg(gm)); e.mute.classList.toggle('on', gm);
       e.mute.title = gm ? 'This group is muted: click to switch it back on' : 'Mute this group (silence its sounds, bypass its effects)';
@@ -2643,7 +2733,7 @@ export function createBoard(root, store, hooks) {
         e.name.textContent = gr.name || 'Group';
         e.count.textContent = mem.length + (mem.length === 1 ? ' module' : ' modules');
         paintModBtn(e.mod, gr);
-        e.tog.textContent = open ? '▾' : '▸';
+        e.tog.replaceChildren(icon(open ? 'down' : 'right', 14));
         { const gm = groupMuted(gr); e.mute.replaceChildren(speakerSvg(gm)); e.mute.classList.toggle('on', gm); e.mute.title = gm ? 'This group is muted: click to switch it back on' : 'Mute this group'; e.el.classList.toggle('muted', gm); }
         const sorted = ord.filter((x) => groupOf.get(x) === gr.id);
         e.chips.replaceChildren(...sorted.map((id) => { const n = nodeById(g, id); return h('button', { class: 'fg-chip', type: 'button', style: `border-left-color:${CAT_COLOR[MODULES[n.type].cat] || '#6b7886'}`, onclick: () => { flowGroupOpen.add(gr.id); sync(); requestAnimationFrame(() => scrollToNode(id)); } }, titleOf(n)); }));
@@ -2660,17 +2750,17 @@ export function createBoard(root, store, hooks) {
       v.el.querySelector(':scope > .flow-links')?.remove();
       if (!on) continue;
       const n = nodeById(g, id), def = MODULES[n.type], kids = [];
-      const chip = (arrow, text, go, del) => h('span', { class: 'fl-chip' }, h('button', { class: 'fl-go', type: 'button', onclick: go }, `${arrow} ${text}`), del ? h('button', { class: 'fl-x', type: 'button', title: 'Unplug this cable', 'aria-label': 'Unplug this cable', onclick: del }, '×') : null);
+      const chip = (arrow, text, go, del) => h('span', { class: 'fl-chip' }, h('button', { class: 'fl-go', type: 'button', onclick: go }, icon(arrow, 12), ' ' + text), del ? h('button', { class: 'fl-x', type: 'button', title: 'Unplug this cable', 'aria-label': 'Unplug this cable', onclick: del }, icon('close', 12)) : null);
       for (const w of g.wires.filter((x) => x.to.node === id)) {
         const src = nodeById(g, w.from.node);
-        if (src) kids.push(chip('←', titleOf(src) + (w.to.port.startsWith('p:') ? ` (${w.to.port.slice(2)})` : ''), () => scrollToNode(src.id), () => hooks.removeWire(w.id)));
+        if (src) kids.push(chip('from', titleOf(src) + (w.to.port.startsWith('p:') ? ` (${w.to.port.slice(2)})` : ''), () => scrollToNode(src.id), () => hooks.removeWire(w.id)));
       }
       for (const w of g.wires.filter((x) => x.from.node === id)) {
         const dst = nodeById(g, w.to.node);
-        if (dst) kids.push(chip('→', titleOf(dst) + (w.to.port.startsWith('p:') ? ` (${w.to.port.slice(2)})` : ''), () => scrollToNode(dst.id), null));
+        if (dst) kids.push(chip('to', titleOf(dst) + (w.to.port.startsWith('p:') ? ` (${w.to.port.slice(2)})` : ''), () => scrollToNode(dst.id), null));
       }
-      for (const p of portsOf(n)) if (p.dir === 'in' && !p.param && !wiresInto(g, id, p.id).length) kids.push(h('button', { class: 'fl-add', type: 'button', onclick: () => openConnectSheet({ toNode: id, toPort: p.id }) }, `＋ ${p.label || 'in'} from…`));
-      if (def.out) kids.push(h('button', { class: 'fl-add', type: 'button', onclick: () => openConnectSheet({ fromNode: id }) }, '＋ send to…'));
+      for (const p of portsOf(n)) if (p.dir === 'in' && !p.param && !wiresInto(g, id, p.id).length) kids.push(h('button', { class: 'fl-add', type: 'button', onclick: () => openConnectSheet({ toNode: id, toPort: p.id }) }, icon('plus', 12), ` ${p.label || 'in'} from…`));
+      if (def.out) kids.push(h('button', { class: 'fl-add', type: 'button', onclick: () => openConnectSheet({ fromNode: id }) }, icon('plus', 12), ' send to…'));
       if (kids.length) v.el.querySelector('.n-head')?.after(h('div', { class: 'flow-links' }, kids));
     }
   }
@@ -2746,6 +2836,41 @@ export function createBoard(root, store, hooks) {
         v.el.classList.toggle('hl', !!hv && hv.node === id);
         for (const [key, k] of Object.entries(v.ctl.knobs)) k.cell.classList.toggle('hl', !!hv && hv.node === id && hv.key === key);
       });
+    },
+    moduleEl: (id) => views.get(id)?.el ?? null,
+    // bring one module to the middle of the board at a readable size (on a phone, scroll to it)
+    glideTo(id, animate = true) {
+      if (flowMode()) return api.reveal(id);
+      const el = views.get(id)?.el, n = nodeById(store.graph, id);
+      if (!el || !n) return;
+      const r = root.getBoundingClientRect(), w = el.offsetWidth || 260, ht = el.offsetHeight || 200;
+      view.z = Math.max(minZoom(), Math.min(1.15, (r.width - 80) / w, (r.height - 160) / ht));
+      view.x = r.width / 2 - (n.x + w / 2) * view.z;
+      view.y = r.height / 2 - (n.y + ht / 2) * view.z;
+      if (animate) { world.style.transition = 'transform .6s cubic-bezier(.4, 0, .2, 1)'; setTimeout(() => { world.style.transition = ''; }, 650); }
+      applyView();
+    },
+    // the controls on a module that show one change (see showme.js); a settings drop-down that hides one is opened
+    partsOf(id, change) {
+      const v = views.get(id), key = change.key;
+      if (!v || !key) return [];
+      const found = [];
+      if (change.cells) found.push(...change.cells.flatMap(([t, s]) => v.ctl.drums?.rows[t]?.slots[s] || []));
+      else if (change.index >= 0) found.push(v.el.querySelectorAll('.mx-strip')[change.index]);
+      else if (v.el.querySelector(`.fx-tile[data-key="${CSS.escape(key.replace(/_on$/, ''))}"]`)) found.push(v.el.querySelector(`.fx-tile[data-key="${CSS.escape(key.replace(/_on$/, ''))}"]`));
+      else {
+        v.ctl.fmShow?.(key);
+        if (ENV_KEYS.includes(key)) found.push(v.ctl.envEl);
+        if (key === 'wave') found.push(v.ctl.soundField || v.ctl.inst?.btn);
+        if (key === 'name') found.push(v.ctl.sampleCard);
+        if (key === 'partials') found.push(v.el.querySelector('.harm-bars'));
+        if (key === 'lens') found.push(v.el.querySelector('.arrange'));
+        found.push(v.el.querySelector(`.field.icons[data-key="${CSS.escape(key)}"]`));
+        found.push(v.ctl.knobs[key]?.cell, v.ctl.inputs[key]?.closest('.field') || v.ctl.inputs[key]);
+      }
+      const parts = found.filter(Boolean);
+      for (const el of parts) el.closest('.fold:not(.open)')?.querySelector('.fold-head')?.click();
+      return parts;
     },
     flashNode(id, ms = 180) {
       if (flowMode()) { const gr = groupOfNode(id); const fe = gr && flowGroupEls.get(gr.id); if (fe) { fe.el.classList.add('live'); clearTimeout(fe.liveT); fe.liveT = setTimeout(() => fe.el.classList.remove('live'), Math.max(ms, 260)); } }
@@ -2937,7 +3062,7 @@ export function buildPalette(root, hooks, getGraph) {
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
       });
       add.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); hooks.addModule(r.id); } });
-      const del = h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${r.name} from My modules`, onclick: () => hooks.removeModule(r.id) }, '×');
+      const del = h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${r.name} from My modules`, onclick: () => hooks.removeModule(r.id) }, icon('close', 12));
       return h('div', { class: 'pal-my', dataset: { id: r.id, name: r.name, blurb: `${r.count} modules you saved` } }, add, del);
     }));
     filterMine();

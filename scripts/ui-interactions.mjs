@@ -120,11 +120,11 @@ check('Audio loop: Add puts a 16-step Drum Machine with the rows found on the bo
 await ev(`document.activeElement.blur?.()`);
 const META = 4;
 const showPalette = await ev(`(()=>{ const ps=document.querySelector('.pal-search'); return !!ps && ps.offsetParent!==null; })()`);
-if (!showPalette) await ev(`[...document.querySelectorAll('button')].find(b=>b.title==='Show or hide the module list')?.click()`);
+if (!showPalette) await ev(`document.getElementById('modules-toggle').click()`);
 await sleep(400);
 await key('k', 'KeyK', 75, META); await sleep(300);
 check('Cmd+K with the module list showing puts the cursor in its search box', (await ev(`document.activeElement.className`)) === 'pal-search', await ev(`document.activeElement.className`));
-await ev(`document.activeElement.blur(); [...document.querySelectorAll('button')].find(b=>b.title==='Collapse the module list')?.click()`); await sleep(400);
+await ev(`document.activeElement.blur(); document.getElementById('modules-toggle').click()`); await sleep(400);
 await key('Escape', 'Escape', 27); await key('k', 'KeyK', 75, META); await sleep(400);
 check('Cmd+K with the list hidden opens the add-module box with the cursor in it', /add-search/.test(await ev(`document.activeElement.className`)), await ev(`document.activeElement.className`));
 

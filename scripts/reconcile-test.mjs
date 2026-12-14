@@ -76,7 +76,7 @@ check('every result compiles', [gone, more, swapped, renamed, kept, g2, odd].eve
 
 // 7. keeping the person's text: a board change is carried into their own text, comments and spacing intact
 {
-  const g = LESSONS[7].graph(), canon = compile(g).code;
+  const g = LESSONS.find((l) => l.id === 'notes').graph(), canon = compile(g).code;
   const lines = canon.split('\n');
   const user = '// my track\n' + lines.map((ln) => ln.replace(/^(\s*)\./, '$1  .')).join('\n\n') + '\n// end';
   const m = /\.(gain|lpf|room|delay|speed|release)\((\d*\.?\d+)\)/.exec(canon);

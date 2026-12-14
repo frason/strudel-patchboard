@@ -287,7 +287,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   const { ingestCatalog, soundsFor, isValidSound } = await import('../src/catalog.js');
   check('before the maps load, a fallback list is offered', soundsFor('').includes('bd') && isValidSound('', 'bd'));
   ingestCatalog({ _base: 'x', RolandTR909_bd: ['a', 'b'], RolandTR909_sd: ['a'], LinnDrum_bd: ['a'], LinnDrum_tom: ['a', 'b', 'c'] }, { bd: ['a', 'b', 'c', 'd'], cp: ['a'] });
-  check('sounds follow the bank', soundsFor('RolandTR909').join() === 'bd,sd' && soundsFor('LinnDrum').join() === 'bd,tom' && soundsFor('').join() === 'bd,cp');
+  check('sounds follow the bank', soundsFor('RolandTR909').join() === 'bd,sd' && soundsFor('LinnDrum').join() === 'bd,tom' && soundsFor('').join() === 'bd,brown,cp,crackle,pink,white');   // with no bank, the four noises Strudel makes itself are offered too
   check('only available names are valid', isValidSound('RolandTR909', 'sd') && !isValidSound('RolandTR909', 'tom') && !isValidSound('', 'sd'));
   check('variants must exist: bd:1 ok in TR909, bd:2 not', isValidSound('RolandTR909', 'bd:1') && !isValidSound('RolandTR909', 'bd:2') && isValidSound('', 'bd:3'));
 }
@@ -310,7 +310,7 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
 
 {
   const { INSTRUMENTS, instrumentOf, searchInstruments, categoryOf, labelOf } = await import('../src/instruments.js');
-  check('instrument list: 6 synths, recorded piano, 125 General MIDI, unique ids', INSTRUMENTS.length === 132 && new Set(INSTRUMENTS.map((i) => i.id)).size === 132);
+  check('instrument list: 6 synths, 4 noises, recorded piano, 125 General MIDI, unique ids', INSTRUMENTS.length === 136 && new Set(INSTRUMENTS.map((i) => i.id)).size === 136);
   check('instruments are categorised', instrumentOf('gm_flute').cat === 'Winds' && instrumentOf('gm_violin').cat === 'Strings' && instrumentOf('gm_acoustic_guitar_nylon').cat === 'Guitar' && instrumentOf('gm_trumpet').cat === 'Brass' && instrumentOf('sawtooth').cat === 'Synth' && instrumentOf('piano').kind === 'sample');
   check('search finds by plain words', searchInstruments('guitar').length === 9 && searchInstruments('flute', 'Winds').some((i) => i.id === 'gm_flute') && searchInstruments('flute', 'Brass').length === 0);
   check('labels read as words', labelOf('gm_acoustic_guitar_nylon') === 'Acoustic guitar nylon' && labelOf('gm_epiano1') === 'Electric piano 1');
@@ -707,6 +707,39 @@ const check = (name, cond) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); 
   const back = importStrudel(shaped);
   const fm = back.graph?.nodes.find((n) => n.type === 'fm');
   check('FM envelopes: code with per-operator envelopes imports back into the same dials; code with no fm envelope imports as a steady one', fm && fm.params.decay2 === 0.1 && fm.params.attack2 === 0.05 && importStrudel('$: note("c3").s("sine").fm(3)').graph.nodes.find((n) => n.type === 'fm').params.sustain === 1);
+  // what a pasted patch plays must be what it plays after going through the modules (handoff 0028): the routes, the ratios and each operator's envelope as superdough reads them
+  const fmOf = (v) => {
+    const routes = Object.entries(v).filter(([k, x]) => /^fmi\d*$/.test(k) && x > 0).sort();
+    const ops = [1, 2, 3, 4].map((k) => {
+      const sfx = k === 1 ? '' : String(k), [a, d, sv] = ['attack', 'decay', 'sustain'].map((st) => v['fm' + st + sfx]);
+      const level = sv ?? ((a != null && d == null) || (a == null && d == null) ? 1 : 0.001);
+      const env = level === 1 && !(a > 0) ? 'steady' : [a ?? 0, level === 1 ? 0 : Math.max(d ?? 0, 0.01), level];
+      return routes.some(([key]) => key === 'fmi' + sfx || new RegExp('^fmi' + k + '\\d$').test(key)) ? [v['fmh' + sfx] ?? 1, env] : null;
+    });
+    return [routes, ops];
+  };
+  const pitch = (n) => { const m = String(n).match(/^([a-g])(#|b)?(\d)$/); return m ? { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] ? -1 : 0) + 12 * (Number(m[3]) + 1) : n; };   // eb3 and d#3 are the same note
+  const heard = async (code, cycles = 1) => JSON.stringify((await evaluate(code, false)).queryArc(0, cycles).filter((h) => h.hasOnset()).map((h) => [Number(h.whole.begin), pitch(h.value.note), h.value.s, fmOf(h.value)]).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)));
+  const lost = [];
+  for (const calls of ['.fm(3)', '.fm20(2)', '.fmh(2)', '.fm(3).fmdecay(0.2)', '.fm(3).fmattack(0.5)', '.fm(3).fmsustain(0.2)', '.fm(3).fm2(1).fmdecay2(0.12)', '.fm(3).fm2(2).fmattack2(0.3)', '.fm(3).fm2(2).fmsustain2(0.5)', '.fm(2).fmh(3).fm31(1).fmdecay3(0.1).fmsustain3(0)']) {
+    const src = `$: note("c3").s("sine")${calls}`, r = importStrudel(src), before = await heard(src), after = r.error ? r.error : await heard(compile(r.graph).code);
+    if (before !== after) lost.push(`${calls}: ${before} became ${after}`);
+  }
+  check('FM import: pasted code keeps its routes, ratios and envelopes, with nothing added' + (lost.length ? ' [' + lost.join(' | ') + ']' : ''), !lost.length);
+  const song = `setcpm(110/4)
+$: note("c2 ~ c2 eb2").s("sine").fm(4).fmh(1).fmdecay(0.18).release(0.2)
+$: note("<c4 ~ g4 bb4>").s("sine").fm(3).fmh(3.5).fm2(1.5).fmh2(2).fmdecay2(0.2).release(1.2)
+$: note("[c3,eb3,g3] ~").s("sawtooth").fmh(2).lpf(900)
+$: note("g5*4").s("triangle").fm20(2).fmh2(7).fmattack2(0.05).gain(0.4)`;
+  const songIn = importStrudel(song), songBefore = await heard(song, 4), songAfter = songIn.error ? songIn.error : await heard(compile(songIn.graph).code, 4);
+  check('FM import: a four-part song with envelopes, a second modulator and a direct route plays the same FM after the round trip', songBefore === songAfter && songBefore.length > 500 && !songIn.report.skipped.length);
+  const { createStore } = await import('../src/store.js');
+  const st = createStore(emptyGraph()), nd = makeNode('fm', 0, 0);
+  st.update((g) => g.nodes.push(nd));
+  const bump = (key, value) => st.update((g) => { g.nodes[0].params[key] = value; }, { coalesce: 'p:' + key });
+  const done = st.gesture(); for (let i = 1; i <= 10; i++) { bump('decay', 0.4 + i / 100); bump('sustain', 0.4 + i / 100); } done();
+  bump('index', 3); st.undo(); const afterOne = st.graph.nodes[0].params; const kept = afterOne.index === 1.5 && afterOne.decay === 0.5; st.undo(); const p0 = st.graph.nodes[0]?.params;
+  check('Undo: a drag that moves two settings is one step, and the next edit is its own', kept && p0?.decay === 0.4 && p0?.sustain === 0.4);
   check('FM presets: Electric piano gives its tine its own quick envelope', FM_PRESETS.find((x) => x.id === 'epiano').params.decay2 === 0.12);
 }
 {
@@ -1106,11 +1139,11 @@ $: s("[hh ~@4 hh ~@14]*2")
   const { fmEnv, fmHold, fmStructure, fmSignals } = await import('../src/fmsignals.js');
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   const bell = { attack: 0, decay: 0.3, sustain: 0 };
-  check('FM animation: with no attack the shaker starts at full strength, falls over its decay to the sustain level, and a sustain of 0 goes silent', near(fmEnv(bell, 1, 0, 2), 1) && near(fmEnv(bell, 1, 0.15, 2), 0.5) && near(fmEnv(bell, 1, 0.3, 2), 0) && near(fmEnv(bell, 1, 1.5, 2), 0));
+  check('FM animation: with no attack the shaker starts at full strength, falls over its decay to the sustain level, and a sustain of 0 goes silent', near(fmEnv(bell, 1, 0, 2), 1) && near(fmEnv(bell, 1, 0.15, 2), Math.sqrt(0.001)) && near(fmEnv(bell, 1, 0.3, 2), 0.001) && near(fmEnv(bell, 1, 1.5, 2), 0.001));
   const slow = { attack: 0.5, decay: 0.5, sustain: 0.6 };
-  check('FM animation: a slow attack fades the shaker in, then it settles at the sustain level', near(fmEnv(slow, 1, 0, 2), 0) && near(fmEnv(slow, 1, 0.25, 2), 0.5) && near(fmEnv(slow, 1, 0.5, 2), 1) && near(fmEnv(slow, 1, 1.5, 2), 0.6));
-  check('FM animation: the shaker is let go at the end of the note', near(fmEnv(slow, 1, 2.1, 2), 0.3) && near(fmEnv(slow, 1, 2.3, 2), 0));
-  check('FM animation: modulators 2 to 4 read their own envelope (attack2, decay2, sustain2)', near(fmEnv({ attack2: 0, decay2: 0.2, sustain2: 0.5 }, 2, 0.1, 2), 0.75) && near(fmEnv({ attack: 9, decay: 9, sustain: 0 }, 2, 0, 2), 1));
+  check('FM animation: a slow attack fades the shaker in, then it settles at the sustain level', near(fmEnv(slow, 1, 0, 2), 0.001) && near(fmEnv(slow, 1, 0.25, 2), Math.sqrt(0.001)) && near(fmEnv(slow, 1, 0.5, 2), 1) && near(fmEnv(slow, 1, 1.5, 2), 0.6));
+  check('FM animation: the shaker is let go at the end of the note', near(fmEnv(slow, 1, 2.005, 2), Math.sqrt(0.6 * 0.001)) && near(fmEnv(slow, 1, 2.3, 2), 0.001));
+  check('FM animation: modulators 2 to 4 read their own envelope (attack2, decay2, sustain2)', near(fmEnv({ attack2: 0, decay2: 0.2, sustain2: 0.25 }, 2, 0.1, 2), 0.5) && near(fmEnv({ attack: 9, decay: 9, sustain: 0 }, 2, 0, 2), 1));
   check('FM animation: a longer attack plus decay makes a longer note, and it stays between 1.6 and 4.5 seconds', fmHold({ attack: 0, decay: 0.05 }, [1]) === 1.6 && fmHold({ attack: 1, decay: 1 }, [1]) === 2.9 && fmHold({ attack: 2, decay: 2 }, [1]) === 4.5);
   const { fmShape } = await import('../src/modules.js');
   const base = { index: 2, harm: 2, index2: 0, harm2: 1, decay: 0.4, sustain: 0.4 };
@@ -1418,7 +1451,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   t = await run('const VOL = 0.4\n$: s("bd*4").gain(VOL).mask("1 0 1 1")');
   check('Kept as code: a const number is used as its value (the gain is a plain knob, 0.4)', t.ok && t.skipped === 0 && t.g.nodes.some((n) => n.type === 'sample' && n.params.gain === 0.4));
   t = await run('$: note("c3 e3").s("sawtooth").gain("<0.4 0.8>")');
-  check('Kept as code: a gain that is a pattern, not a number, is kept as written', t.ok && t.skipped === 0 && has(t.g, 'code', /gain\("<0\.4 0\.8>"\)/));
+  check('Kept as code: a gain that is a pattern of numbers becomes a Number Pattern on the dial, and plays the same', t.ok && t.skipped === 0 && has(t.g, 'numpat', /<0\.4 0\.8>/) && !has(t.g, 'code'));
   t = await run('$: note("c3 e3").s("sawtooth").color("cyan")');
   check('Kept as code: .color() only changes how a roll is drawn, so it is left out without being counted as a loss', t.ok && t.skipped === 0 && !has(t.g, 'code'));
   t = await run('$: note("c3 [e3 [g3 b3]] . d4 f4").s("triangle")');
@@ -1542,7 +1575,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   const edited = code.replace(/c4@\d+/, 'c4@2 d4');
   check('Take: a pattern edited by hand (so it no longer has the shape a Take writes) stays a Note Pattern, not a wrong Take', imp(edited).graph.nodes.every((n) => n.type !== 'take') && imp(code.replace(/\/\* Take[^*]*\*\/ /, '')).graph.nodes.every((n) => n.type !== 'take'));
   const { MODULES: MODS2 } = await import('../src/modules.js');
-  check('Note Pattern: the second text box is called velocity', MODS2.notetext.params.find((p) => p.key === 'vel').label === 'velocity' && MODS2.notetext.params.every((p) => p.collapse));
+  check('Note Pattern: the second text box is called velocity', MODS2.notetext.params.find((p) => p.key === 'vel').label === 'velocity' && MODS2.notetext.params.every((p) => p.kind !== 'text' || p.collapse));
 }
 
 // ---------- Harmonics on some notes only ----------
@@ -3027,7 +3060,7 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
   check('Test board: loads with no cable removed, uses all ten new modules and the multi-input Slow and Fast, and the guard accepts its code', !removed.length && ['mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'slow', 'fast', 'djf'].every((t) => types.has(t)) && !gc(r.code) && !gc(all.code) && g.groups.length === 9);
   const FT = (await import('../src/starters.js')).LESSONS.find((l) => l.id === 'feature-test'), ftGraph = FT && FT.graph(), LL = (await import('../src/starters.js')).LESSONS;
   const idxHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), teaching = LL.filter((l) => l.id !== 'feature-test').length;
-  check('Test board: it is also the last lesson, "34 · Feature test", with exactly the same board (every module, setting, cable and group) as the file, and the lesson counts in the docs ignore it', !!FT && LL[LL.length - 1] === FT && FT.title === `${LL.length} · Feature test` && JSON.stringify(ftGraph) === JSON.stringify(JSON.parse(readFileSync(new URL('../tools/test-board.patchboard.json', import.meta.url), 'utf8'))) && ftGraph.groups.length === 9 && idxHtml.includes(`${teaching} short lessons`));
+  check('Test board: it is also the last lesson, "45 · Feature test", with exactly the same board (every module, setting, cable and group) as the file, and the lesson counts in the docs ignore it', !!FT && LL[LL.length - 1] === FT && FT.title === `${LL.length} · Feature test` && JSON.stringify(ftGraph) === JSON.stringify(JSON.parse(readFileSync(new URL('../tools/test-board.patchboard.json', import.meta.url), 'utf8'))) && ftGraph.groups.length === 9 && idxHtml.includes(`${teaching} short lessons`));
   check('Test board: every group plays something, and the DJ filter warns once its group is unmuted', counts.length === 9 && counts.every((n) => n > 0) && all.issues.some((i) => /DJ filter filters the whole orbit/.test(i.msg)));
 }
 
@@ -3838,6 +3871,238 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   const { viewFor, pitchModel } = await import('../src/modules.js');
   const holds = (to, pitch) => { const m = pitchModel(null, to.octave, to.nr), r = m.rank(pitch); return r >= m.rank(m.pitchAt(0)) && r <= m.rank(m.pitchAt(m.rows - 1)); };
   check('Melody view: "show" lands on a view that holds the note, and says when none can', holds(viewFor(null, 3, 7, 'c3'), 'c3') && holds(viewFor(null, 3, null, 'c5'), 'c5') && viewFor(null, 3, null, 'c7') === null, JSON.stringify([viewFor(null, 3, 7, 'c3'), viewFor(null, 3, null, 'c5')]));
+}
+
+// ---------- lastOf, firstOf and crackle density (D107) ----------
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 16).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${h.value.s} ${h.value.note ?? ''} ${h.value.speed ?? ''} ${h.value.density ?? ''}`).sort().join('|');
+  // the shape of a song from the Breath of Strudel course, module 10: fills on the last cycle of a group
+  const song = '$: s("bd*4").bank("RolandTR909")\n$: s("hh*8").bank("RolandTR909").lastOf(4, x => x.ply(2))\n$: s("bd sd").lastOf(8, x => x.fast(2))\n$: note("c2 c2 d#2 f2").s("sawtooth").firstOf(4, x => x.rev())\n$: s("crackle*4").density(0.2)';
+  const r = importStrudel(song), { code } = compile(r.graph);
+  check('Every N: a song with lastOf, firstOf and density imports with nothing skipped and no Code box', !r.error && r.report.skipped.length === 0 && !r.graph.nodes.some((n) => n.type === 'code') && r.graph.nodes.filter((n) => n.type === 'every').map((n) => n.params.when).join() === 'last,last,first', JSON.stringify(r.report.skipped) + code);
+  check('Every N: that song plays the same events over 16 cycles', await events(code) === await events('stack(' + song.split('\n').map((l) => l.slice(3)).join(',') + ')'), code);
+  check('Every N: a board saved before the choice existed still writes every()', compile({ v: 1, nodes: [{ id: 's', type: 'sample', params: { ...importStrudel('s("bd")').graph.nodes[0].params } }, { id: 'e', type: 'every', params: { n: 4, fn: 'rev' } }, { id: 'o', type: 'output', params: { ...r.graph.nodes.find((n) => n.type === 'output').params } }], wires: [{ id: 'a', from: { node: 's', port: 'out' }, to: { node: 'e', port: 'in' } }, { id: 'b', from: { node: 'e', port: 'out' }, to: { node: 'o', port: 'in' } }] }).code.includes('.every(4, rev)'));
+  // .density is also a second name for fast() inside Strudel: it must stay the noise control, which adds no events
+  check('Density: it changes the crackle, not the speed', (await evaluate('s("crackle*4").density(3)', false)).queryArc(0, 1).filter((h) => h.hasOnset()).length === 4);
+  const kept = importStrudel('s("crackle*4").density("<0.01 0.04 0.2 0.5>".slow(2))');
+  check('Density: a pattern of amounts is kept in a Code box and still passes the guard', kept.report.skipped.length === 0 && compile(kept.graph).code.includes('.density('), JSON.stringify(kept.report));
+  check('Density: a plain synth does not write it', !compile(importStrudel('note("c3").s("sine")').graph).code.includes('density'));
+}
+
+// ---------- muted lines and hush() (D108) ----------
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const { applyCodeEdit } = await import('../src/reconcile.js');
+  const events = async (c) => { const pat = await evaluate(c, false); return pat.queryArc(0, 4).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${h.value.s} ${h.value.note ?? ''}`).sort().join('|'); };
+  const song = '$: s("bd*4").duck("2")\n_$: note("c2*8").s("sawtooth").orbit(2)\n$: note("c4 e4").s("triangle").gain(0.3)\n_$: note("g2 a2").s("triangle").gain(0.2)\n$: s("hh*8").room(0.3)\nbass_: s("cp*2")';
+  const r = importStrudel(song), out = compile(r.graph);
+  check('Muting: a song with _$: and name_: lines imports with nothing skipped, and those sounds are muted', !r.error && r.report.skipped.length === 0 && r.graph.nodes.filter((n) => n.muted).length >= 3, JSON.stringify(r.report.skipped));
+  check('Muting: it plays the same events as the original, and the kick still plays with its ducked sound muted', await events(out.code) === await events(song), out.code);
+  const on = compile({ ...r.graph, nodes: r.graph.nodes.map((n) => ({ ...n, muted: false })) }).code;
+  check('Muting: unmuting brings the muted lines back', (await events(on)).includes('sawtooth c2') && (await events(on)).includes(' cp '), on);
+  const hushed = '$: s("bd*4")\n$: s("hh*8")\nhush()\n$: s("cp*2")';
+  const h = importStrudel(hushed);
+  check('hush(): the lines above it come in muted, the line below plays', h.report.skipped.length === 0 && h.graph.nodes.filter((n) => n.muted).length === 2 && await events(compile(h.graph).code) === await events(hushed), compile(h.graph).code);
+  const g = importStrudel('$: s("bd*4")\n$: s("hh*8")').graph, base = compile(g).code;
+  const typed = applyCodeEdit(g, base.replace('$: s("hh*8")', '_$: s("hh*8")'), { baseCode: base });
+  check('Muting: typing _$: in the code panel mutes that module', typed.graph.nodes.filter((n) => n.muted).map((n) => n.params.name).join() === 'hh*8', JSON.stringify(typed.changes));
+}
+
+// ---------- changing values on dials, sustain, distortion level (D109) ----------
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 8).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ` + Object.entries(h.value).map(([k, v]) => `${k}=${typeof v === 'number' ? +v.toFixed(4) : v}`).sort().join()).sort().join('|');
+  const types = (r) => r.graph.nodes.map((n) => n.type);
+  // the shape of a song from the Breath of Strudel course: accented hats, a swept filter, random panning, distortion with a level
+  const song = '$: s("hh*8").bank("RolandTR909").gain(".5 .3 .8 .3").pan(rand).sustain(0).decay(0.05)\n$: s("bd*4").distort("2:.5")\n$: note("c2 c2 d#2 f2").s("sawtooth").lpf(sine.range(200, 4000).slow(8)).degradeBy(0.2)';
+  const r = importStrudel(song), out = compile(r.graph);
+  check('Dials: patterns and waves come in as Number Pattern and Wave modules, with no Code box', !r.error && r.report.skipped.length === 0 && types(r).includes('numpat') && types(r).includes('wave') && !types(r).includes('code') && !types(r).includes('codesource'), types(r).join() + JSON.stringify(r.report));
+  check('Dials: that song plays the same events', await events(out.code) === await events('stack(' + song.split('\n').map((l) => l.slice(3)).join(',') + ')'), out.code);
+  for (const c of ['s("hh*8").fast(2).gain(sine.range(0.2, 0.8))', 's("hh*8").swingBy(1/6, 4).pan(rand)', 's("hh*8").lastOf(4, x => x.ply(2)).gain(".5 .3")', 's("hh*8").roomsize(rand)']) {
+    const k = importStrudel(c);
+    check(`Dials: kept as code where a module would change the sound: ${c}`, !types(k).includes('wave') && !types(k).includes('numpat') && types(k).includes('code'), types(k).join());
+  }
+  for (const c of ['s("hh*8").sustain(0)', 's("bd*4").decay(0.2).sustain(0)', 's("bd*4").decay(0.2)', 's("hh*8").sustain(1)', 's("pad").attack(0.1).sus(0.5).release(0.2)']) check(`Source sustain: ${c} plays the same after import`, await events(compile(importStrudel(c).graph).code) === await events(c), compile(importStrudel(c).graph).code);
+  check('Source sustain: on auto it is not written', !compile(importStrudel('s("bd").decay(0.2)').graph).code.includes('sustain'));
+}
+
+// ---------- Strudel dial names, cut, n, roomlp and roomdim, perlin (D110) ----------
+{
+  const { importStrudel } = await import('../src/importer.js'), { MODULES, paramName } = await import('../src/modules.js'), { noteToMidi } = await import('@strudel/core');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 8).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ` + Object.entries(h.value).map(([k, v]) => `${k}=${k === 'note' && typeof v === 'string' ? noteToMidi(v) : typeof v === 'number' ? +v.toFixed(4) : v}`).sort().join()).sort().join('|');
+  const types = (r) => r.graph.nodes.map((n) => n.type);
+  const wrong = [];
+  for (const [t, d] of Object.entries(MODULES)) for (const q of d.params || []) if (q.call && !['s', 'bank'].includes(q.call) && !q.hide && !q.name && q.label !== q.call && !(t === 'fm' && q.key === 'attack')) wrong.push(`${t}.${q.key}: ${q.label} writes ${q.call}`);
+  check('Dial names: a dial that writes a Strudel call is named with that call', wrong.length === 0, wrong.join('; '));
+  const { plainName } = await import('../src/modules.js');
+  const unnamed = [];
+  for (const [t, d] of Object.entries(MODULES)) for (const q of d.params || []) if (q.kind === 'knob' && q.call && !q.hide && !['attack', 'decay', 'sustain', 'release', 'speed', 'density', 'detune', 'slider'].includes(paramName(q, {})) && !plainName(t, q, { type: 'lpf', sync: '', mode: '' })) unnamed.push(`${t}.${q.key}`);
+  check('Dial names: every dial named with a Strudel word has a plain name to swap to', unnamed.length === 0, unnamed.join(' '));
+  const f = MODULES.filter.params.find((q) => q.key === 'cutoff'), q = MODULES.filter.params.find((x) => x.key === 'q'), env = MODULES.filter.params.find((x) => x.key === 'fa');
+  check('Dial names: the Filter dials follow its type', ['lpf', 'hpf', 'bpf'].every((type) => paramName(f, { type }) === type && paramName(q, { type }) === type.replace('f', 'q') && paramName(env, { type }) === type.slice(0, 2) + 'a'));
+  for (const c of ['s("hh*4").n("0 1 2 3")', 's("bd*4").bank("RolandTR909").n("<0 1 2>")', 's("hh*8").n(2)', 's("[oh hh]*4").cut(1)', 's("bd*4, ~ cp").cut(1)',
+    'note("c3").s("sawtooth").room(0.7).roomlp(3000).roomdim(4000)', 'note("c3 e3 g3 e3").s("sawtooth").lpf(perlin.range(300, 2000).slow(4))', 's("hh*8").pan(perlin)',
+    'note("c2 <eb2 g2>".fast(2)).s("square")', 'note("[c3 eb3 g3]".sub(12)).s("sawtooth")']) {
+    const r = importStrudel(c), out = compile(r.graph);
+    check(`Gaps: ${c} comes in as modules with no Code box and plays the same`, !r.error && r.report.skipped.length === 0 && !types(r).includes('code') && !types(r).includes('codesource') && await events(out.code) === await events(c), out.code + ' ' + types(r).join() + JSON.stringify(r.report?.skipped));
+  }
+  for (const c of ['note("c3").s("sawtooth").roomlp(3000)', 's("hh*8").fast(2).n("0 1")']) check(`Gaps: kept as code: ${c}`, types(importStrudel(c)).includes('code'), types(importStrudel(c)).join());
+  check('Gaps: on auto, n, cut and roomlp are not written', !/\.(n|cut|roomlp|roomdim)\(/.test(compile(importStrudel('s("bd").room(0.5)').graph).code));
+}
+
+// ---------- a Wave as the notes of a Note Pattern (D112) ----------
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 16).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${(+h.value.note).toFixed(4)} ${h.value.s}`).sort().join('|');
+  for (const c of ['note(saw.range(40, 72).segment(32).slow(8)).s("sine")', 'note(sine.segment(8).range(48, 72)).s("triangle")', 'note(saw.range(40, 80).segment(64).slow(16)).s("square")', 'note(perlin.range(36, 60).slow(2).segment(6)).s("sawtooth").gain(0.5)']) {
+    const r = importStrudel(c), out = compile(r.graph), types = r.graph.nodes.map((n) => n.type);
+    check(`Wave as notes: ${c} becomes a Wave plugged into a Note Pattern and plays the same`, !r.error && r.report.skipped.length === 0 && types.includes('notetext') && types.includes('wave') && !types.includes('code') && !types.includes('codesource') && await events(out.code) === await events(c), out.code + ' ' + types.join() + JSON.stringify(r.report?.skipped));
+    const again = importStrudel(out.code);
+    check(`Wave as notes: the code it writes comes back the same: ${c}`, compile(again.graph).code === out.code, compile(again.graph).code);
+  }
+  const { noteToMidi } = await import('@strudel/core');
+  const pitched = async (c) => (await evaluate(c, false)).queryArc(0, 8).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${typeof h.value.note === 'string' ? noteToMidi(h.value.note) : h.value.note} ${h.value.s}`).sort().join('|');
+  for (const c of ['n(sine.segment(16).range(0, 7)).scale("C4:minor").s("triangle")', 'n(perlin.segment(8).range(0, 12)).scale("C3:minor:pentatonic").s("sawtooth").lpf(2000)']) {
+    const r = importStrudel(c), out = compile(r.graph), types = r.graph.nodes.map((n) => n.type);
+    check(`Wave as scale steps: ${c} becomes a Wave plugged into a Note Pattern and plays the same`, !r.error && r.report.skipped.length === 0 && types.includes('wave') && !types.includes('code') && !types.includes('codesource') && await pitched(out.code) === await pitched(c) && compile(importStrudel(out.code).graph).code === out.code, out.code + ' ' + types.join() + JSON.stringify(r.report?.skipped));
+  }
+  const bare = importStrudel('note(saw.range(40, 72)).s("sine")');
+  check('Wave as notes: a wave with no segment stays as code', !bare.graph.nodes.some((n) => n.type === 'notetext'));
+}
+
+// ---------- what else can be plugged into a Note Pattern's notes (D112, found by the module audit) ----------
+{
+  const eg = () => ({ v: 1, nodes: [], wires: [] }), { makeNode } = await import('../src/graph.js');
+  const chain = (specs) => { const g = eg(); const n = specs.map(([ty, p]) => makeNode(ty, 0, 0, p || {})); g.nodes.push(...n); n.slice(0, -1).forEach((a, i) => g.wires.push({ id: 'w' + i, from: { node: a.id, port: 'out' }, to: { node: n[i + 1].id, port: i === 0 ? 'p:text' : 'in' } })); return compile(g); };
+  const count = async (c) => (await evaluate(c, false)).queryArc(0, 2).filter((h) => h.hasOnset()).length;
+  const glide = chain([['random', { rate: 'glide', min: 48, max: 72 }], ['notetext'], ['synth'], ['output']]);
+  check('Note cable: a gliding Random is read segment times a cycle, so it plays notes', /\.segment\(8\)/.test(glide.code) && await count(glide.code) === 16, glide.code);
+  const macro = chain([['macro', { value: 0.5, mode: 'sweep' }], ['notetext'], ['synth'], ['output']]);
+  check('Note cable: a Macro sweeps two octaves of notes, not the whole keyboard', /range\(48, 72\)/.test(macro.code), macro.code);
+  const filtered = chain([['wave', { shape: 'saw', min: 48, max: 72 }], ['notetext'], ['notefilter', { pcs: [true] }], ['synth'], ['output']]);
+  check('Note cable: a Note filter says it cannot read cabled notes instead of filtering the hidden text', filtered.issues.some((i) => /Note filter: the notes come from a cable/.test(i.msg)), JSON.stringify(filtered.issues.map((i) => i.msg)));
+}
+
+// ---------- the envelope and delay dials hold what is heard (D114) ----------
+{
+  const { makeNode } = await import('../src/graph.js'), { cleanParams } = await import('../src/validate.js'), { importStrudel: imp } = await import('../src/importer.js');
+  const { heardEnv } = await import('../src/modules.js');
+  const build = (specs) => { const g = { v: 1, nodes: specs.map(([ty, p]) => makeNode(ty, 0, 0, p || {})), wires: [] }; g.nodes.slice(0, -1).forEach((a, i) => g.wires.push({ id: 'w' + i, from: { node: a.id, port: 'out' }, to: { node: g.nodes[i + 1].id, port: 'in' } })); return g; };
+  const heardOf = async (code, wave) => { const v = (await evaluate(code, false)).queryArc(0, 1).filter((h) => h.hasOnset())[0].value; return heardEnv(Object.fromEntries(['attack', 'decay', 'sustain', 'release'].filter((k) => v[k] !== undefined).map((k) => [k, v[k]])), wave); };
+  const turned = build([['melody'], ['synth'], ['output']]); turned.nodes[1].params.decay = 0.5;   // one dial turned by hand
+  const tc = compile(turned).code, th = await heardOf(tc, 'sawtooth');
+  check('Envelope: turning one Instrument dial leaves the other three sounding as they read', th.decay === 0.5 && th.sustain === 0.6 && th.attack === 0.001 && th.release === 0.01, tc);
+  const pasted = imp('$: note("c3 e3").s("sawtooth").decay(0.5)'), ps = pasted.graph.nodes.find((n) => n.type === 'synth').params, pc = compile(pasted.graph).code;
+  check('Envelope: pasted .decay() alone shows sustain near 0 (as it sounds) and is written back as it was', ps.sustain === 0.001 && ps.decay === 0.5 && /\.decay\(0\.5\)/.test(pc) && !/\.sustain\(/.test(pc), pc);
+  const piano = makeNode('synth', 0, 0, { wave: 'piano' });
+  check('Envelope: a recorded sound left alone shows full sustain and writes no envelope', piano.params.sustain === 1 && !/\.(attack|decay|sustain|release)\(/.test(compile(build([['melody'], ['synth', { wave: 'piano' }], ['output']])).code));
+  const old = cleanParams('synth', { wave: 'sawtooth', attack: 0.001, decay: 0.5, sustain: 0.6, release: 0.01 });
+  check('Envelope: a board saved before keeps its sound, and its dials move to it', old.sustain === 0.001 && old.decay === 0.5 && cleanParams('synth', old).sustain === 0.001 && cleanParams('synth', { ...old, sustain: 0.6 }).sustain === 0.6);
+  const fresh = compile(build([['sample'], ['delay'], ['output']])).code;
+  check('Delay: a new Delay writes the time its dial shows', /\.delaytime\(0\.25\)/.test(fresh), fresh);
+  const bare = imp('$: s("bd").delay(0.5)'), bc = compile(bare.graph).code;
+  check('Delay: pasted .delay() without a time shows auto and writes no delaytime', bare.graph.nodes.find((n) => n.type === 'delay').params.time < 0 && !/delaytime/.test(bc), bc);
+  check('Delay: a saved Delay left on 0.25 s (which was never written) becomes auto; a chosen time stays', cleanParams('delay', { time: 0.25 }).time < 0 && cleanParams('delay', { time: 0.4 }).time === 0.4 && cleanParams('delay', { time: 0.25, heard: 1 }).time === 0.25);
+}
+
+// ---------- named sample sounds (D116) ----------
+{
+  const { SAMPLE_INFO } = await import('../src/sampleinfo.js'), c = await import('../src/catalog.js'), { soundGlyph, hasSoundIcon } = await import('../src/soundicons.js');
+  const names = Object.keys(SAMPLE_INFO);
+  check('Sound names: every named sample has a filter the picker knows and a drawing that exists', names.length > 100 && names.every((n) => c.SAMPLE_CATS.includes(c.sampleCategoryOf(n)) && hasSoundIcon(soundGlyph(n, c.sampleCategoryOf(n)))) && c.SAMPLE_CATS.every(hasSoundIcon));
+  check('Sound names: birds, spoken numbers and the 808 kick are found where a person would look', c.describe('birds:3') === 'Birds' && c.sampleCategoryOf('birds') === 'Animals' && c.sampleCategoryOf('numbers') === 'Voice' && c.sampleCategoryOf('808bd') === 'Drums' && c.describe('bd') === 'Bass drum (kick)' && c.sampleCategoryOf('dork2') === 'Other');
+}
+
+{
+  const { INSTRUMENTS, categoryOf } = await import('../src/instruments.js'), { soundGlyph, hasSoundIcon } = await import('../src/soundicons.js');
+  const art = (id) => soundGlyph(id, categoryOf(id)), odd = INSTRUMENTS.filter((i) => (i.id || i[0]).startsWith('gm_') && art(i.id || i[0]) === 'Other');
+  check('Instrument drawings: no General MIDI sound is left on the plain "Other" drawing, and each drawing exists', !odd.length && INSTRUMENTS.every((i) => hasSoundIcon(art(i.id || i[0]))) && art('gm_telephone') === 'phone' && art('gm_shakuhachi') === 'Winds', JSON.stringify(odd.map((i) => i.id || i[0])));
+}
+
+{
+  const { instrumentOf } = await import('../src/instruments.js'), c = await import('../src/catalog.js'), { importStrudel } = await import('../src/importer.js');
+  const r = importStrudel('$: note("c3*4").s("crackle").density(0.2)'), made = r.graph.nodes.find((n) => n.type === 'synth'), code = compile(r.graph).code;
+  check('Noise: white, pink, brown and crackle are in both sound pickers as made sounds, and crackle plays on an Instrument with its density', ['white', 'pink', 'brown', 'crackle'].every((id) => instrumentOf(id)?.cat === 'Noise' && c.sampleItems('').find((i) => i.id === id)?.kind === 'synth') && made?.params.wave === 'crackle' && code.includes('.density(0.2)'), code);
+}
+
+{
+  const { importStrudel } = await import('../src/importer.js'), { guardCode } = await import('../src/guard.js');
+  const read = (code) => { const r = importStrudel(code), made = r.graph.nodes.find((n) => n.type === 'synth'); return { r, made, out: compile(r.graph).code }; };
+  const a = read('$: note("c3 e3").s("sawtooth").noise(0.3)'), b = read('$: note("c3").s("sine").noise(sine.range(0, 0.5).slow(4))'), c = read('$: note("c3").s("supersaw").noise(0.3)');
+  check('Noise dial: .noise() on a plain wave comes in as the Instrument dial, is written back and passes the guard', a.made?.params.noise === 0.3 && a.out.includes('.noise(0.3)') && !a.r.graph.nodes.some((n) => n.type === 'code') && !guardCode(a.out), a.out);
+  check('Noise dial: a moving amount keeps moving, and a sound that ignores noise is left as written', b.out.includes('.noise(') && b.out.includes('sine') && !guardCode(b.out) && c.out.includes('noise(0.3)') && !c.made?.params.noise, b.out + ' | ' + c.out);
+}
+
+{
+  const { importStrudel } = await import('../src/importer.js'), { guardCode } = await import('../src/guard.js');
+  const read = (code) => { const r = importStrudel(code); return { r, f: r.graph.nodes.filter((n) => n.type === 'filter').map((n) => n.params), out: compile(r.graph).code }; };
+  const hp = read('$: note("c3").s("sawtooth").hpf(500).hpenv(4).hpa(0.02).hpd(0.3).hps(0)'), bp = read('$: note("c3").s("sawtooth").bpf(900).bpenv(2).bpa(0.1).bpd(0.2).bps(0.5)');
+  check('Filter envelopes: high-pass and band-pass envelopes come in whole, are written back and pass the guard (the guard refused them before, so the board was silent)', !hp.r.report.skipped.length && !bp.r.report.skipped.length && ['.hpf(500)', '.hpenv(4)', '.hpa(0.02)', '.hpd(0.3)', '.hps(0)'].every((x) => hp.out.includes(x)) && ['.bpf(900)', '.bpenv(2)', '.bps(0.5)'].every((x) => bp.out.includes(x)) && !guardCode(hp.out) && !guardCode(bp.out), hp.out + bp.out);
+  const lp = read('$: note("c3").s("sawtooth").lpf(300).lpenv(4)'), both = read('$: note("c3").s("sawtooth").lpf(300).hpf(200).hpenv(2).bpf(900)'), alone = read('$: note("c3").s("sawtooth").hpenv(2)');
+  check('Filter envelopes: lpf keeps its cutoff next to lpenv, a line keeps each of its filters, and an envelope with no filter adds none', lp.out.match(/\.lpf\(/g)?.length === 1 && lp.out.includes('.lpf(300)') && ['.lpf(300)', '.hpf(200)', '.hpenv(2)', '.bpf(900)'].every((x) => both.out.includes(x)) && !alone.f.length && alone.out.includes('.hpenv(2)') && !alone.out.includes('.hpf('), [lp.out, both.out, alone.out].join(' | '));
+}
+
+{
+  const { importStrudel, skippedAsComments } = await import('../src/importer.js'), { checkSync } = await import('../src/textsync.js');
+  const r = importStrudel('$: note("c3").s("sawtooth").midi()\n$: note("e3").s("sine")\nfoo(1,\n  2)\n'), note = skippedAsComments(r.report.skipped), text = compile(r.graph).code.replace(/\n*$/, '\n\n') + note;
+  check('Skipped lines: what an import leaves out is written as comment lines under the code, which still agrees with the board', r.report.skipped.length > 0 && note.includes('.midi()') && note.includes('//   ') && note.trim().split('\n').every((l) => l.startsWith('//')) && checkSync(r.graph, text).state === 'ok' && skippedAsComments([]) === '' && skippedAsComments([{ line: 1, reason: 'x', text: 'a\u2028alert(1)' }]).trim().split(/[\n\u2028]/).every((l) => l.startsWith('//')), text + JSON.stringify(checkSync(r.graph, text)));
+}
+
+{
+  const { guardCode } = await import('../src/guard.js');
+  const bad = [];
+  for (const l of LESSONS) {
+    if (!l.goal) bad.push(l.id + ': no goal');
+    if (l.id === 'feature-test') continue;
+    if (!l.try || !l.show) { bad.push(l.id + ': no try'); continue; }
+    const g = l.graph(), was = compile(g), muted = g.nodes.filter((n) => n.muted).length;
+    if (!l.show(g)) { bad.push(l.id + ': Show me found nothing'); continue; }
+    const now = compile(g);
+    if (now.code === was.code && g.nodes.filter((n) => n.muted).length === muted) bad.push(l.id + ': Show me changes nothing');
+    const extra = now.issues.filter((i) => !was.issues.some((w) => w.msg === i.msg));
+    if (extra.length) bad.push(l.id + ': ' + extra[0].msg);
+    if (guardCode(now.code) && !guardCode(was.code)) bad.push(l.id + ': ' + guardCode(now.code));
+    try { if (!(await evaluate(now.run ?? now.code, false)).queryArc(0, 8).some((h) => h.hasOnset())) bad.push(l.id + ': silent after'); } catch (e) { bad.push(l.id + ': ' + e.message); }
+    if (l.show({ nodes: [], wires: [] })) bad.push(l.id + ': Show me claims success on an empty board');
+  }
+  check(`learning path: every lesson has a goal, and Show me changes its board, which still plays (${LESSONS.length} lessons)`, !bad.length, bad.join(' | '));
+  check('learning path: the parts are in order and FM and the demo board come after them', [...new Set(LESSONS.map((l) => l.section))].join('|') === '1 · Make a beat|2 · Play notes|3 · Shape a sound|4 · Space and mix|5 · Make it move|6 · Finish a track|Extra: FM synthesis|Demo board' && LESSONS.length === 45);
+}
+
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const starts = async (code) => (await evaluate(code, false)).queryArc(0, 12).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.valueOf()}:${h.value.s}`).sort();
+  const board = (type, extra = {}) => {
+    const a = makeNode('sample', 0, 0, { name: 'bd' }), b = makeNode('sample', 0, 200, { name: 'sd' }), c = makeNode('sample', 0, 400, { name: 'hh' });
+    const j = makeNode(type, 300, 100, { n: 3, ...extra }), o = makeNode('output', 600, 100, {});
+    b.muted = true;
+    return { nodes: [a, b, c, j, o], wires: [a, b, c].map((s, i) => ({ id: 'm' + i, from: { node: s.id, port: 'out' }, to: { node: j.id, port: 'in' + (i + 1) } })).concat({ id: 'mo', from: { node: j.id, port: 'out' }, to: { node: o.id, port: 'in' } }) };
+  };
+  const seq = compile(board('cat')).code, got = await starts(seq);
+  check('muted section: a Sequence keeps its three turns, and the muted one is a rest', got.join() === '0:bd,11:hh,2:hh,3:bd,5:hh,6:bd,8:hh,9:bd' && !/"sd"/.test(seq), seq);
+  const arr = compile(board('arrange', { lens: [2, 2, 2, 4, 4, 4] })).code, got2 = await starts(arr);
+  check('muted section: an Arrange keeps the muted part\'s cycles', got2.join() === '0:bd,10:hh,11:hh,1:bd,4:hh,5:hh,6:bd,7:bd' && !/"sd"/.test(arr), arr);
+  const back = importStrudel(seq);
+  check('muted section: the code reads back to the same music', !back.error && !back.report.skipped.length && (await starts(compile(back.graph).code)).join() === got.join(), JSON.stringify(back.report) + compile(back.graph || { nodes: [], wires: [] }).code);
+  const all = board('cat'); all.nodes.forEach((n) => { if (n.type === 'sample') n.muted = true; });
+  check('muted section: a Sequence with everything muted writes no sound', !/\$: cat/.test(compile(all).code.replace(/^\/\/.*$/gm, '')));
+  const once = await starts('s("bd").echo(3, 0.125, 0.5)');
+  check('Echo: "times" counts the first hit, as the help now says', once.filter((x) => Number(x.split(':')[0]) < 1).length === 3);
+}
+
+// The FM map's waves run down towards the note: each frame shows what was a little higher up the frame before
+{
+  const { fmFlow, fmStructure } = await import('../src/fmsignals.js');
+  const p = { index: 4, harm: 1, index2: 0.8, harm2: 3 }, S = fmStructure(p), N = 192;
+  const moved = (t) => {
+    const a = fmFlow(p, S, () => 1, t, N).note, b = fmFlow(p, S, () => 1, t + 0.05, N).note;
+    let best = 0, err = Infinity;
+    for (let d = -20; d <= 20; d++) { let e = 0; for (let n = 30; n < 160; n++) e += (b[n] - a[n - d]) ** 2; if (e < err) { err = e; best = d; } }
+    return best;
+  };
+  const got = [0.01, 0.9, 2.3, 3.4].map(moved);
+  check('FM map: the wave travels down the screen, at a steady pace', got.every((d) => d >= 9 && d <= 11), got);
 }
 
 process.exit(failures ? 1 : 0);

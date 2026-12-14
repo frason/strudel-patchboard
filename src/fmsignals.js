@@ -24,8 +24,11 @@ export const fmEnv = (p, op, t, hold) => {
   const a = Math.max(0, Number(p['attack' + sfx]) || 0);
   const d = Math.max(0.01, Number(p['decay' + sfx] ?? (op === 1 ? 0.4 : 0.2)));
   const s = clamp(Number(p['sustain' + sfx] ?? (op === 1 ? 0.4 : 1)), 0, 1);
-  const level = (u) => (u < a ? (a > 0 ? u / a : 1) : u < a + d ? 1 - (1 - s) * ((u - a) / d) : s);
-  return t <= hold ? level(t) : level(hold) * Math.max(0, 1 - (t - hold) / 0.2);   // let go over 0.2 s
+  if (s === 1 && !(a > 0)) return t <= hold ? 1 : 0;   // no envelope: steady while the note lasts
+  // as superdough plays it: exponential ramps between 0.001 and 1, and a 0.01 s release
+  const floor = Math.max(0.001, s), ramp = (from, to, x) => from * (to / from) ** clamp(x, 0, 1);
+  const level = (u) => (u < a ? ramp(0.001, 1, u / a) : u < a + d ? ramp(1, floor, (u - a) / d) : floor);
+  return t <= hold ? level(t) : ramp(level(hold), 0.001, (t - hold) / 0.01);
 };
 export const fmHold = (p, ops) => clamp(Math.max(0, ...ops.map((o) => { const sfx = o === 1 ? '' : String(o); return (Number(p['attack' + sfx]) || 0) + (Number(p['decay' + sfx]) || 0.2); })) + 0.9, 1.6, 4.5);
 
@@ -53,4 +56,12 @@ export function fmSignals(p, S, scaleOf, shift = 0, N = SAMPLES, cycles = 1, car
     for (const k of ops) { phase[k] += (freq[k] * cycles) / N; out[k] = fmWaveFn(wave[k], phase[k]); }
   }
   return res;
+}
+
+// One cycle's worth of those waves as they look after `travel` cycles of flowing: a window sliding along one longer run, so the picture moves one way only and
+// never changes shape on the way. The window slides back, which is what makes the wave run down the screen. Every fmh is a multiple of 0.25, so 4 cycles repeat.
+export function fmFlow(p, S, scaleOf, travel, N = SAMPLES, carrier = 'sine') {
+  const long = fmSignals(p, S, scaleOf, 0, N * 5, 5, carrier), from = Math.round(((4 - (travel % 4)) % 4) * N);
+  const cut = (a) => a.subarray(from, from + N);
+  return { note: cut(long.note), ops: Object.fromEntries(Object.entries(long.ops).map(([k, a]) => [k, cut(a)])) };
 }

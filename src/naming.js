@@ -57,7 +57,7 @@ const SUMMARY = {
   },
   notetext(g, n) {
     const to = instrumentFor(g, n.id);
-    return to ? `for ${to}` : clip(n.params.text, 18);
+    return to ? `for ${to}` : wired(g, n, 'text') ? 'from a cable' : clip(n.params.text, 18);
   },
   randnotes(g, n) {
     const to = instrumentFor(g, n.id);

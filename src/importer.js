@@ -6,7 +6,7 @@ import { parse } from 'acorn';
 import { expandMacros } from './macros.js';
 import { makeNode, normalize, validateShape, wiresInto, singleNoteSource } from './graph.js';
 import { parseMini, Unsupported } from './mini.js';
-import { fmt, MODULES, SUB_MAX, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES } from './modules.js';
+import { fmt, soundHas, MUTE_KIND, MODULES, SUB_MAX, SCALES, makeCells, EVERY_FNS, LAYER_FNS, SOMETIMES_FNS, NOTE_NAMES, ENV_KEYS, heardEnv, NOISE_WAVES } from './modules.js';
 import { parseChord, sharpSym, QUALITY_INTERVALS, ARP_STYLES } from './chords.js';
 import { melodyToNotes } from './convert.js';
 import { guardCalls, guardCode } from './guard.js';
@@ -21,7 +21,12 @@ const BUILT_IN_SYNTHS = new Set(['crackle', 'white', 'pink', 'brown', 'sine', 's
 const implicitSynths = new WeakSet();   // instruments the importer made only because a note pattern needs one: a later .s() on the whole stack can set their sound
 // effects the code can name that the audio engine bundled with Patchboard has no code to play: skipped with a reason, never turned into a module that is silent
 const NO_BROWSER_FX = { chorus: 'a chorus', ring: 'ring modulation', ringf: 'ring modulation', ringdf: 'ring modulation', leslie: 'a rotating-speaker effect', lrate: 'a rotating-speaker effect', lsize: 'a rotating-speaker effect' };
-const SIGNALS = { sine: 'sine', saw: 'saw', tri: 'tri', square: 'square', rand: 'rand' };
+const SIGNALS = { sine: 'sine', saw: 'saw', tri: 'tri', square: 'square', rand: 'rand', perlin: 'perlin' };
+const WAVE_NAMES = new Set([...Object.keys(SIGNALS), 'perlin', 'cosine', 'isaw']);
+// calls that only set a value on notes where they are (or make them): none moves, adds or removes a note
+const STAYS_PUT = new Set(('s sound note n bank scale stack slider gain postgain velocity pan lpf hpf bpf lpq hpq cutoff resonance lp hp lpenv lpa lpd lps ftype hpenv hpa hpd hps bpenv bpa bpd bps vowel room roomsize size rsize sz delay delaytime delayfeedback delayfb ' +
+  'distort dist shape crush coarse attack att decay dec sustain sus release rel adsr orbit speed begin end phaser phaserdepth phasercenter phasersweep tremolo tremolodepth vib vibmod detune fm fmh fmdecay fmsustain duck duckdepth duckattack compressor djf ' +
+  'noise density cut bpq roomlp roomfade roomdim degrade degradeBy unit accelerate distortvol pianoroll _pianoroll scope _scope punchcard _punchcard spiral _spiral pitchwheel _pitchwheel').split(' '));
 const FLAT = { db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#', cb: 'b', fb: 'e' };
 
 // ---------- small helpers on the syntax tree ----------
@@ -51,6 +56,19 @@ function unwrap(expr) {
   }
   return { root: cur, calls };
 }
+// What an import left out, written as comment lines to go under the board's code, so it is still in front of the person and nothing is lost.
+// Every line starts with // (all four kinds of line break are split on), so none of it can run.
+export function skippedAsComments(skipped) {
+  if (!skipped?.length) return '';
+  const groups = new Map();
+  for (const s of skipped) { const src = String(s.full || s.text || ''); if (!groups.has(src)) groups.set(src, new Set()); groups.get(src).add((s.line ? 'line ' + s.line + ': ' : '') + s.reason); }
+  const lines = ['// Left out by the import: Patchboard has no module for these, so they do not play here.'];
+  const split = (t) => String(t).split(/\r\n|[\n\r\u2028\u2029]/);
+  for (const [src, why] of [...groups].slice(0, 40)) { for (const w of why) lines.push('// ' + split(w).join(' ')); for (const l of split(src)) lines.push('//   ' + l); }
+  if (groups.size > 40) lines.push(`// and ${groups.size - 40} more`);
+  return lines.join('\n') + '\n';
+}
+
 const rootName = (r) => (r.type === 'CallExpression' && r.callee.type === 'Identifier' ? r.callee.name : r.type === 'Identifier' ? r.name : null);
 
 // "g:minor", "c#3:minor:pentatonic", "eb:major" -> {root:'G', scale:'minor', octave:3}
@@ -208,11 +226,28 @@ function splitTop(t) {
 
 // ---------- the importer ----------
 // sounds: a Set of the plain sound names, or a function (name, bank) => boolean that knows each drum machine's own list
+// The FM module's own defaults are friendly ones for a module you add by hand (some modulation, with a decaying brightness). Imported code must start
+// from what Strudel does when a call is absent instead: no modulation without fm, and the engine's envelope defaults (superdough getADSRValues):
+// once any stage is set, a missing sustain is 1 after an attack alone and 0.001 otherwise, and a missing decay is as short as the dial goes.
+function fmAsWritten(f) {
+  const p = f.params, given = (k) => k in p || f.signals.some(([key]) => key === k);
+  if (!given('index')) p.index = 0;
+  for (const sfx of ['', '2', '3', '4']) {
+    const [a, d, s] = ['attack', 'decay', 'sustain'].map((k) => k + sfx);
+    if (!given(a) && !given(d) && !given(s)) { if (!sfx) p.sustain = 1; continue; }   // no envelope: the brightness stays steady
+    if (!given(s)) p[s] = given(a) && !given(d) ? 1 : 0.001;
+    if (!given(d)) p[d] = 0.01;
+  }
+}
+
 export function importStrudel(code, { sounds = null } = {}) {
   CONSTS = new Map(); SOURCES = new Map();
   const report = { done: [], skipped: [], notes: [], packs: [] };
   if (typeof code !== 'string') return { error: 'There is no code to read.' };
   if (code.length > 300_000) return { error: `This code is too large to read (${Math.round(code.length / 1000)} KB; the limit is 300 KB).` };
+  // note("c e".fast(2)) is note("c e").fast(2): nothing has been set yet, so the call can follow. .add(12) and .sub(12) on the notes are a transpose.
+  code = code.replace(/\bnote\(\s*("[^"\n\\]*"|'[^'\n\\]*'|`[^`$\\]*`)\s*\.(fast|slow|add|sub)\(\s*(\d*\.?\d+)\s*\)\s*\)/g,
+    (_, pat, fn, v) => `note(${pat}).${fn === 'add' ? `transpose(${v})` : fn === 'sub' ? `transpose(-${v})` : `${fn}(${v})`}`);
   const mac = expandMacros(code);   // helpers the song defines (register(...), let f = (a) => ...) are written out where they are used, before anything is read
   if (mac.changed) { code = mac.code; report.notes.push(...mac.notes); }
   const lines = code.split('\n');
@@ -290,7 +325,7 @@ export function importStrudel(code, { sounds = null } = {}) {
   const nodes = [], wires = [], keys = new Map(), vars = new Map();   // vars: names of patterns the file declares with const
   let wid = 0, stmtNo = 0, acidDefined = false;
   const out = { bpm: 120, beats: 4, master: {}, masterSig: {} };
-  const add = (type, params, stmt) => { const n = makeNode(type, 0, 0, params); n.__stmt = stmt; nodes.push(n); return n; };
+  const add = (type, params, stmt) => { const n = makeNode(type, 0, 0, type === 'delay' ? { time: -0.01, ...params } : params);   /* no delaytime in the code: auto */ n.__stmt = stmt; nodes.push(n); return n; };
   const wire = (a, b, port = 'in') => wires.push({ id: 'iw' + wid++, from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
 
   // ---- one synth for a whole sequence ----
@@ -377,6 +412,9 @@ export function importStrudel(code, { sounds = null } = {}) {
     throw new Skip('this value is not a plain number or a slider/signal');
   }
   function signalArg(n) {
+    // a pattern of plain numbers, ".5 .3 .8 .3" or "<200 800>": read per note like a wave, so the same rule about the line's order applies
+    const t = str(n);
+    if (t !== null) return /\d/.test(t) && /^[\d.\s\[\]<>~*\/@!,-]+$/.test(t) && t.length <= 400 && orderFree(stmtAst) ? { kind: 'numpat', text: t } : null;
     if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'slider') {
       const [v, lo, hi] = n.arguments.map(num);
       if (v === null) return null;
@@ -398,29 +436,69 @@ export function importStrudel(code, { sounds = null } = {}) {
         else if (c.name === 'fast') { const f = num(c.args[0]); if (f === null || f === 0) return null; slow = 1 / f; }
         else return null;
       }
+      if (!orderFree(stmtAst)) return null;
       return { kind: 'wave', shape: SIGNALS[root.name], min, max, slow };
     }
     return null;
   }
+  // A wave is read at the moment each note plays, and a dial is written before the effects and pattern changes. So a wave may move to a dial only when nothing on
+  // its line moves, adds or re-times notes: .fast(2).gain(sine) and .gain(sine).fast(2) sound different. Any other line keeps it as code, in its own order.
+  function orderFree(node) {
+    let ok = true;
+    const walk = (nd) => {
+      if (!ok || !nd || typeof nd.type !== 'string') return;
+      if (nd.type === 'CallExpression') {
+        const root = unwrap(nd).root;
+        if (root.type === 'Identifier' && WAVE_NAMES.has(root.name)) return;   // .range(..).slow(..) inside the wave itself
+        const name = nd.callee.type === 'MemberExpression' ? nd.callee.property.name : nd.callee.name;
+        if (!STAYS_PUT.has(name)) { ok = false; return; }
+      }
+      for (const k of Object.keys(nd)) { if (k === 'loc') continue; const v = nd[k]; if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v.type === 'string') walk(v); }
+    };
+    walk(node);
+    return ok;
+  }
+  // A wave used as the notes themselves. It needs a segment (how often it is read) and a range (the notes it covers).
+  // slow() and fast() change the wave wherever they stand; one written after segment() changes how often it is read as well.
+  function noteWave(node) {
+    const { root, calls } = unwrap(node);
+    if (root.type !== 'Identifier' || !SIGNALS[root.name]) return null;
+    let min = null, max = null, slow = 1, segment = null;
+    for (const c of calls) {
+      if (c.name === 'range') { min = num(c.args[0]); max = num(c.args[1]); if (min === null || max === null) return null; continue; }
+      const k = c.args.length === 1 ? num(c.args[0]) : null;
+      if (k === null || k <= 0 || !['slow', 'fast', 'segment'].includes(c.name)) return null;
+      if (c.name === 'segment') { segment = k; continue; }
+      const by = c.name === 'slow' ? k : 1 / k;
+      slow *= by; if (segment !== null) segment /= by;
+    }
+    if (min === null || segment === null || segment < 0.25 || segment > 128 || Math.abs(segment * 4 - Math.round(segment * 4)) > 1e-9) return null;
+    return { segment: Math.round(segment * 4) / 4, wave: { shape: SIGNALS[root.name], min, max, slow } };
+  }
+  // the module that sends what was read: a Slider, a Wave, or a Number Pattern
+  const numberModule = (sig, stmt) => (sig.kind === 'slider' ? add('slider', { value: sig.value, min: sig.min, max: sig.max }, stmt)
+    : sig.kind === 'numpat' ? add('numpat', { text: sig.text }, stmt)
+      : add('wave', { shape: sig.shape, min: sig.min, max: sig.max, slow: sig.slow }, stmt));
   function setParam(target, key, node, stmt) {
     const r = valueArg(node, target, key);
     if (r.value !== undefined) { target.params[key] = r.value; return; }
     const s = r.signal;
-    const src = s.kind === 'slider' ? add('slider', { value: s.value, min: s.min, max: s.max }, stmt) : add('wave', { shape: s.shape, min: s.min, max: s.max, slow: s.slow }, stmt);
+    const src = numberModule(s, stmt);
     wire(src, target, 'p:' + key);
   }
 
   // methods that set one parameter on the sound maker itself (order does not matter in Strudel: they just set values)
   const SYNTH_P = { gain: 'gain', pan: 'pan', attack: 'attack', att: 'attack', decay: 'decay', dec: 'decay', sustain: 'sustain', sus: 'sustain', release: 'release', rel: 'release', lpf: 'lpf', cutoff: 'lpf', lp: 'lpf', lpq: 'lpq', resonance: 'lpq', detune: 'detune' };
-  const SAMP_P = { gain: 'gain', pan: 'pan', speed: 'speed', attack: 'attack', att: 'attack', decay: 'decay', dec: 'decay', release: 'release', rel: 'release', lpf: 'lpf', cutoff: 'lpf', lp: 'lpf', begin: 'begin', end: 'end' };
+  const SAMP_P = { gain: 'gain', pan: 'pan', speed: 'speed', attack: 'attack', att: 'attack', decay: 'decay', dec: 'decay', sustain: 'sustain', sus: 'sustain', release: 'release', rel: 'release', lpf: 'lpf', cutoff: 'lpf', lp: 'lpf', begin: 'begin', end: 'end', n: 'n', cut: 'cut' };
   // effect modules: [module, parameter, extra fixed params]
   const FM_FX = { fm3: ['fm', 'index3'], fmh3: ['fm', 'harm3'], fm4: ['fm', 'index4'], fmh4: ['fm', 'harm4'], fm33: ['fm', 'fb3'], fm44: ['fm', 'fb4'] };
   for (const i of [1, 2, 3, 4]) for (const j of [0, 1, 2, 3, 4]) if (j !== i && i !== j + 1) FM_FX['fm' + i + j] = ['fm', 'r' + i + j];
   const FX = {
     ...FM_FX,
     delay: ['delay', 'mix'], delaytime: ['delay', 'time'], delayfeedback: ['delay', 'feedback'], delayfb: ['delay', 'feedback'],
+    roomlp: ['reverb', 'lp'], roomdim: ['reverb', 'dim'],
     room: ['reverb', 'room'], roomsize: ['reverb', 'size'], size: ['reverb', 'size'], sz: ['reverb', 'size'], rsize: ['reverb', 'size'],
-    distort: ['distortion', 'amount'], dist: ['distortion', 'amount'], crush: ['distortion', 'crush'], shape: ['distortion', 'shape'],
+    distort: ['distortion', 'amount'], dist: ['distortion', 'amount'], distortvol: ['distortion', 'level'], crush: ['distortion', 'crush'], shape: ['distortion', 'shape'],
     tremolo: ['tremolo', 'rate'], trem: ['tremolo', 'rate'], tremolosync: ['tremolo', 'rate', { sync: 'sync' }], tremolodepth: ['tremolo', 'depth'], tremoloshape: ['tremolo', 'shape'],
     phaser: ['phaser', 'rate'], ph: ['phaser', 'rate'], phaserdepth: ['phaser', 'depth'], phasercenter: ['phaser', 'center'], phasersweep: ['phaser', 'sweep'],
     pw: ['pulsewidth', 'width'], pwrate: ['pulsewidth', 'rate'], pwsweep: ['pulsewidth', 'depth'],
@@ -432,6 +510,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     fm: ['fm', 'index'], fmh: ['fm', 'harm'], fmdecay: ['fm', 'decay'], fmsustain: ['fm', 'sustain'], fms: ['fm', 'sustain'], fm2: ['fm', 'index2'], fm11: ['fm', 'fb1'], fm22: ['fm', 'fb2'], fmh2: ['fm', 'harm2'], acidenv: ['acid', 'amount'],
     hpf: ['filter', 'cutoff', { type: 'hpf' }], hp: ['filter', 'cutoff', { type: 'hpf' }], bpf: ['filter', 'cutoff', { type: 'bpf' }], bandf: ['filter', 'cutoff', { type: 'bpf' }],
     hpq: ['filter', 'q'], bpq: ['filter', 'q'], lpenv: ['filter', 'env'], lpattack: ['filter', 'fa'], lpa: ['filter', 'fa'], lpdecay: ['filter', 'fd'], lpd: ['filter', 'fd'], lpsustain: ['filter', 'fs'], lps: ['filter', 'fs'], ftype: ['filter', 'ftype'],
+    ...Object.fromEntries(['hp', 'bp'].flatMap((p) => [['env', 'env'], ['attack', 'fa'], ['a', 'fa'], ['decay', 'fd'], ['d', 'fd'], ['sustain', 'fs'], ['s', 'fs']].map(([call, key]) => [p + call, ['filter', key, { type: p + 'f' }]]))),
   };
   const STRING_PARAMS = new Set(['vowel', 'tremoloshape', 'ftype', 'fmwave', 'fmwave2', 'fmwave3', 'fmwave4']);
   const VIZ = new Set(['pianoroll', '_pianoroll', 'scope', '_scope', 'tscope', 'punchcard', '_punchcard', 'spiral', '_spiral', 'pitchwheel', '_pitchwheel']);
@@ -441,6 +520,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     const s = code.slice(node.start, node.end).replace(/\s+/g, '');
     if (s === 'rev') return 'rev';
     const t = s.replace(/^\(?x\)?=>/, 'x=>');
+    if (t === 'x=>x.rev()') return 'rev';   // the long way of writing rev
     for (const [k, f] of Object.entries(EVERY_FNS)) if (t === f.code) return k;
     throw new Skip('every() with this function cannot be shown');
   }
@@ -454,8 +534,8 @@ export function importStrudel(code, { sounds = null } = {}) {
   }
 
   // a call that changes WHEN things happen, on a line that also reads a continuous signal (sine, rand...): the module sits before the instrument, so the signal would be read at different moments. Such lines stay as written.
-  const SIGNALS = /\b(sine|cosine|saw|isaw|tri|square|rand|perlin|irand|brand|envL|envR|time)\b/;
-  const timeSafe = (S, what) => { if (S.stmt && typeof S.stmt.start === 'number' && SIGNALS.test(code.slice(S.stmt.start, S.stmt.end))) throw new Skip(`${what}() on a line that also uses a continuous signal, where the order of the calls changes what the signal is read at`); };
+  const TIMED = /\b(sine|cosine|saw|isaw|tri|square|rand|perlin|irand|brand|envL|envR|time)\b/;
+  const timeSafe = (S, what) => { if (S.stmt && typeof S.stmt.start === 'number' && TIMED.test(code.slice(S.stmt.start, S.stmt.end))) throw new Skip(`${what}() on a line that also uses a continuous signal, where the order of the calls changes what the signal is read at`); };
   const exact = (v) => v !== null && Number(fmt(v)) === v;   // the module writes a number to 3 decimals: a value it would round (1/3, 1/16) stays as written
   const ORDERED = new Set(['palindrome', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'euclid']);   // modules that change when or which event plays: a step pattern read after them (velocity) cannot move in front of them
   const TIMING = new Set(['segment', 'seg', 'linger', 'hurry', 'chunk', 'chunkBack', 'inside', 'outside', 'press', 'pressBy', 'palindrome']);
@@ -514,7 +594,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       }
     }
     const S = { stmt, kind: 'sound', root: null, sources: [], pre: [], fx: new Map(), filterTouched: false, viz: [], meta: { orbit: null, duck: null, analyze: null }, instrument: null, melody: null, keyNode: null, octShift: 0, extraHeads: [] };
-    const fxFor = (type) => { if (!S.fx.has(type)) S.fx.set(type, { type, params: {}, signals: [] }); return S.fx.get(type); };
+    const fxFor = (type, slot = type) => { if (!S.fx.has(slot)) S.fx.set(slot, { type, params: {}, signals: [] }); return S.fx.get(slot); };   // a line can have a low-pass and a high-pass: a slot each
 
     // root
     if (tk) {
@@ -536,6 +616,22 @@ export function importStrudel(code, { sounds = null } = {}) {
     } else if (name === 'note' || name === 'n') {
       if (root.type !== 'CallExpression' || !root.arguments.length) throw new Skip(`${name}() needs a pattern string`);
       const text = override ?? str(root.arguments[0]);
+      const moving = text === null && root.arguments.length === 1 ? noteWave(root.arguments[0]) : null;
+      let movingScale = null;
+      if (moving && name === 'n') {   // n(wave).scale("C4:minor"): the wave picks steps of the scale
+        const scs = calls.filter((c) => c.name === 'scale'), sct = scs.length === 1 ? str(scs[0].args[0]) : null;
+        if (sct === null) throw new Skip('n() of a wave without one plain .scale()');
+        const k = parseScale(sct);
+        if (k.octave < 1 || k.octave > 5) throw new Skip(`octave ${k.octave} (1 to 5 are supported)`);
+        movingScale = { scale: k.scale, root: k.root, octave: k.octave };
+        S.scaled = true;
+      }
+      if (moving) {   // note(saw.range(40, 72).segment(16)): the notes are read from a Wave plugged into a Note Pattern
+        S.melody = add('notetext', { segment: moving.segment, vel: '', ...movingScale }, stmt);
+        S.root = S.melody; S.kind = 'notes';
+        wire(add('wave', moving.wave, stmt), S.melody, 'p:text');
+        S.instrument = add('synth', { wave: 'triangle' }, stmt); implicitSynths.add(S.instrument); S.sources.push(S.instrument);
+      } else {
       if (text === null) throw new Skip(`${name}() with something other than a plain pattern string`);
       let deg = false;
       if (name === 'n') {
@@ -588,6 +684,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       S.instrument = add('synth', { wave: 'triangle' }, stmt);
       implicitSynths.add(S.instrument);
       S.sources.push(S.instrument);
+      }
     } else if (name === 'chord') {
       const text = str(root.arguments?.[0]);
       if (text === null) throw new Skip('chord() with something other than a plain pattern string');
@@ -709,7 +806,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         calls.forEach((x, j) => { if (j > ci && !absorbed.has(j)) { idxs.push(j); rest.push(x); } });
         const taken = keepAsCode(S, c, rest);
         if (taken) { taken.forEach((k) => absorbed.add(idxs[k])); return; }
-        report.skipped.push({ line: c.prop.loc.start.line, text: `.${c.name}(…)  in  ${lineText(c.prop)}`, reason: e.message });
+        report.skipped.push({ line: c.prop.loc.start.line, text: `.${c.name}(…)  in  ${lineText(c.prop)}`, reason: e.message, full: code.slice(S.stmt.start, S.stmt.end).slice(0, 20000) });
       }
     });
     // velocity pattern lines up with the melody's steps
@@ -742,9 +839,9 @@ export function importStrudel(code, { sounds = null } = {}) {
     if (S.kind === 'notes' && S.instrument) seq.push(S.instrument);
     for (const t of S.tail || []) seq.push(add(t.type, t.params, stmt));   // effects shared by every lane (see hoistTails)
     for (const f of S.fx.values()) {
-      if (f.type === 'fm' && !('decay' in f.params || 'sustain' in f.params || 'attack' in f.params)) f.params.sustain = 1;   // code with no fm envelope holds a steady brightness; the module's own default is a decaying one
+      if (f.type === 'fm') fmAsWritten(f);
       const nd = add(f.type, f.params, stmt);
-      f.signals.forEach(([key, sig]) => { const sn = sig.kind === 'slider' ? add('slider', { value: sig.value, min: sig.min, max: sig.max }, stmt) : add('wave', { shape: sig.shape, min: sig.min, max: sig.max, slow: sig.slow }, stmt); wire(sn, nd, 'p:' + key); });
+      f.signals.forEach(([key, sig]) => { const sn = numberModule(sig, stmt); wire(sn, nd, 'p:' + key); });
       seq.push(nd);
     }
     void needsFilter;
@@ -832,7 +929,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       targets.forEach((t) => setParam(t, key, node, S.stmt));
     };
     if (n !== 'ribbon' && n !== 'rib' && n !== 'scale') S.lastRand = null;   // a ribbon only belongs to the random module right before it
-    if (n === 'scale') { if (S.keyNode || S.randNode) return; throw new Skip('scale() on something that is not an n() pattern'); }
+    if (n === 'scale') { if (S.keyNode || S.randNode || S.scaled) return; throw new Skip('scale() on something that is not an n() pattern'); }
     if (n === 'partials' && a[0] && a[0].type === 'ArrayExpression' && a[0].elements.length >= 1 && a[0].elements.length <= 16 && a[0].elements.every((e) => e && num(e) !== null && num(e) >= 0 && num(e) <= 1) && S.sources.some((x) => x.type === 'synth')) {
       const vals = a[0].elements.map((e) => Math.round(num(e) * 100) / 100);
       const hf = fxFor('harmonics'); hf.params.partials = Array.from({ length: 16 }, (_, i) => vals[i] ?? 0);   // a list shorter than 16: the rest are silent
@@ -1060,7 +1157,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       if (a.length !== 1 || v === null || !Number.isInteger(v) || v < 2 || v > 16) throw new Skip(`${n}() with something other than a whole number from 2 to 16`);
       S.pre.push({ type: 'iter', params: { n: v, mode: n } }); return;
     }
-    if (n === 'every') { const k = num(a[0]); if (k === null) throw new Skip('every() with something other than a number'); S.pre.push({ type: 'every', params: { n: k, fn: everyFn(a[1]) } }); return; }
+    if (n === 'every' || n === 'firstOf' || n === 'lastOf') { const k = num(a[0]); if (k === null) throw new Skip(`${n}() with something other than a number`); S.pre.push({ type: 'every', params: { n: k, when: n === 'lastOf' ? 'last' : 'first', fn: everyFn(a[1]) } }); return; }
     if (n === 'arp') { const t = str(a[0]); if (t === null) throw new Skip('arp() with something other than a pattern string'); const st = ARP_STYLES.find(([v]) => v === t); S.pre.push({ type: 'arp', params: st ? { style: t, tones: 'voicing' } : { style: 'custom', custom: t, tones: 'voicing' } }); return; }
     // routing and views
     if (n === 'orbit' || n === 'o') { const v = num(a[0]); if (v === null) throw new Skip('orbit with something other than a number'); if (!Number.isInteger(v) || v < 1 || v > 8) throw new Skip('orbit ' + v + ' (the Orbit module holds 1 to 8)'); S.meta.orbit = v; return; }
@@ -1072,26 +1169,47 @@ export function importStrudel(code, { sounds = null } = {}) {
     if (n === 'color' || n === 'colour' || n === 'markcss') { report.notes.push(`line ${c.prop.loc.start.line}: .${n}() only changes how a piano roll or punchcard is drawn in Strudel, never the sound, so it is left out.`); return; }
     if (OTHER_VIZ.has(n)) throw new Skip(`${n}() is a visual that has no module (pianoroll, punchcard, spiral, pitchwheel and scope do)`);
     if (n === 'cpm' || n === 'cps') throw new Skip(`${n}() on one pattern (the tempo is set for the whole patch by the Output module)`);
+    // the amount of crackle: a dial of the Instrument or Source that plays crackle
+    if (n === 'density' && src.length && src.every((s) => (s.type === 'synth' || s.type === 'sample') && soundHas(s, 'crackle'))) { src.forEach((t) => setParam(t, 'density', a[0], S.stmt)); return; }
+    // hiss mixed into a plain wave: a dial of the Instrument. On any other sound Strudel ignores it, so it stays as written.
+    if (n === 'noise' && src.length && src.every((s) => s.type === 'synth' && soundHas(s, NOISE_WAVES))) { src.forEach((t) => setParam(t, 'noise', a[0], S.stmt)); return; }
     // gain and friends: parameters of the sound maker
     const cutsSample = ['chop', 'striate', 'loopAt', 'slice', 'splice', 'hurry', 'segment', 'linger', 'chunk', 'chunkBack'].some((k) => S.callNames.has(k));   // begin and end next to a call that cuts or re-times the sample: which one comes first changes the sound, so they stay as written
-    const synthKey = SYNTH_P[n], sampKey = (n === 'begin' || n === 'end') && (cutsSample || (a[0] && num(a[0]) !== null && !exact(num(a[0])))) ? undefined : SAMP_P[n];
+    // A low-pass with an envelope or a slope is a Filter module: the Instrument's own lpf dial has neither, and writing the cutoff twice would change it
+    const LP = { lpf: 'cutoff', cutoff: 'cutoff', ctf: 'cutoff', lp: 'cutoff', lpq: 'q', resonance: 'q' }[n];
+    const toFilter = !!LP && ['lpenv', 'lpattack', 'lpa', 'lpdecay', 'lpd', 'lpsustain', 'lps', 'ftype'].some((k) => S.callNames.has(k)) && !S.callNames.has('acidenv');
+    const synthKey = toFilter ? undefined : SYNTH_P[n], sampKey = toFilter ? undefined : (n === 'begin' || n === 'end') && (cutsSample || (a[0] && num(a[0]) !== null && !exact(num(a[0])))) || (n === 'n' && (S.callNames.has('scale') || src.some((s) => s.type === 'samplesource'))) ? undefined : SAMP_P[n];
     if (src.length && (src.some((s) => s.type === 'synth' && synthKey) || src.some((s) => (s.type === 'sample' || s.type === 'samplesource') && sampKey))) {
       const targets = src.filter((s) => (s.type === 'synth' ? SYNTH_P : SAMP_P)[n]);
       targets.forEach((t) => setParam(t, (t.type === 'synth' ? SYNTH_P : SAMP_P)[n], a[0], S.stmt));
-      if (['attack', 'decay', 'release'].includes(SAMP_P[n])) targets.forEach((t) => {   // a sample with an envelope call has its envelope switched on; attack(0) is written as 0.001 (the same sound: the shortest attack Strudel uses) because 0 means "none" here
-        if (t.type === 'sample' || t.type === 'samplesource') { t.params.env = 'on'; const k = SAMP_P[n], least = { attack: 0.001, decay: 0.001, release: 0.01 }[k]; if (t.params[k] === 0) t.params[k] = least; }   // an explicit 0 is not none (a set decay or release changes the sound): it is read as the smallest value Strudel treats the same
+      targets.forEach((t) => { if (t.type === 'synth' && ENV_KEYS.includes(SYNTH_P[n])) t.params.__env = [...(t.params.__env || []), SYNTH_P[n]]; });   // which stages the code writes
+      if (['attack', 'decay', 'sustain', 'release'].includes(SAMP_P[n])) targets.forEach((t) => {   // a sample with an envelope call has its envelope switched on; attack(0) is written as 0.001 (the same sound: the shortest attack Strudel uses) because 0 means "none" here
+        if (t.type === 'sample' || t.type === 'samplesource') { t.params.env = 'on'; const k = SAMP_P[n], least = { attack: 0.001, decay: 0.001, release: 0.01 }[k]; if (least !== undefined && t.params[k] === 0) t.params[k] = least; }   // sustain 0 is a level, not an absent stage: it stays 0   // an explicit 0 is not none (a set decay or release changes the sound): it is read as the smallest value Strudel treats the same
       });
       return;
     }
     if (NO_BROWSER_FX[n]) throw new Skip(`${n}() is ${NO_BROWSER_FX[n]}: Strudel's browser player has no code for it, so Patchboard has no module for it`);
     if (n === 'squiz') throw new Skip('squiz() only works when the code is sent to SuperDirt: the browser player does not play it, so Patchboard has no module for it');
     // everything else becomes an effect module
-    const fx = FX[n];
+    const fx = toFilter ? ['filter', LP, { type: 'lpf' }] : FX[n];
     if (fx) {
-     const existedBefore = S.fx.has(fx[0]);
+     // which of the line's filters the call belongs to
+     const has = (...k) => k.some((x) => S.callNames.has(x));
+     const kind = fx[0] !== 'filter' ? '' : fx[2]?.type || (n === 'bpq' ? 'bpf' : n === 'hpq' ? 'hpf' : 'lpf');
+     const slot = kind ? 'filter:' + kind : fx[0];
+     const existedBefore = S.fx.has(slot);
      try {   // a call that cannot become a module must not leave an empty effect module behind (it would write its default setting into the code)
       const [type, key, fixed] = fx;
-      const f = fxFor(type);
+      if (n === 'ftype') {   // Strudel gives every filter on the line the same slope
+        const v = num(a[0]), t = v !== null ? (['12db', 'ladder', '24db'][v] ?? '12db') : str(a[0]);
+        if (t === null) throw new Skip('ftype with something other than a name');
+        const kinds = [['lpf', 'cutoff', 'ctf', 'lp'], ['hpf', 'hp'], ['bpf', 'bandf']].flatMap((names, i) => (has(...names) ? [['lpf', 'hpf', 'bpf'][i]] : []));
+        for (const k of kinds.length ? kinds : ['lpf']) Object.assign(fxFor('filter', 'filter:' + k).params, { type: k, ftype: ['12db', '24db', 'ladder'].includes(t) ? t : '12db' });
+        S.filterTouched = true; return;
+      }
+      if (type === 'filter' && /^[hb]p(env|a|d|s|attack|decay|sustain)$/.test(n) && !has(...(kind === 'hpf' ? ['hpf', 'hp'] : ['bpf', 'bandf']))) throw new Skip(`${n}() with no ${kind}() on the line, so there is no filter for it to move`);
+      const f = fxFor(type, slot);
+      if (type === 'filter') f.params.type = kind;
       if (type === 'distortion' && f.params.amount === undefined) f.params.amount = 0;   // crush() or shape() alone must not bring distort(2) with it
       if (type === 'pulsewidth') {   // Strudel sweeps only when pwrate or pwsweep is given: pwrate alone sweeps by 0.3, pwsweep alone swings at 1 Hz
         const g = pwGiven.get(f) || pwGiven.set(f, new Set()).get(f);
@@ -1107,14 +1225,18 @@ export function importStrudel(code, { sounds = null } = {}) {
       if (['lpenv', 'lpattack', 'lpa', 'lpdecay', 'lpd', 'lpsustain', 'lps', 'ftype', 'hpq', 'bpq'].includes(n)) S.filterTouched = true;
       if (type === 'compressor') return;
       if (STRING_PARAMS.has(n)) { const t = str(a[0]); if (t === null) throw new Skip(`${n} with something other than a name`); if (/^fmwave/.test(n) && !['sine', 'triangle', 'sawtooth', 'square'].includes(t)) throw new Skip(`${n}("${t}"): modules offer sine, triangle, sawtooth and square`); f.params[key] = n === 'ftype' && /^\d$/.test(t) ? ['12db', 'ladder', '24db'][Number(t)] : t; return; }
-      if (n === 'ftype') { const v = num(a[0]); f.params.ftype = ['12db', 'ladder', '24db'][v] ?? '12db'; return; }
+      if ((n === 'roomlp' || n === 'roomdim') && !S.callNames.has('room')) throw new Skip(`${n}() with no room() on the line`);   // the Reverb module would switch reverb on
       const v = num(a[0]);
       if (v !== null) { f.params[key] = v; return; }
+      const pair = type === 'distortion' && key === 'amount' && /^\s*(\d*\.?\d+)\s*:\s*(\d*\.?\d+)\s*$/.exec(str(a[0]) ?? '');   // "2:.5": the amount and the level after it
+      if (pair) { f.params.amount = Number(pair[1]); f.params.level = Number(pair[2]); return; }
       const sig = signalArg(a[0]);
       const spec = MODULES[type].params.find((p) => p.key === key);
+      // .roomsize() or .delaytime() alone does nothing in Strudel, but the Reverb and Delay modules would switch the effect on: a wave there stays as written
+      if (sig && sig.kind !== 'slider' && ((type === 'reverb' && key !== 'room' && !S.callNames.has('room')) || (type === 'delay' && key !== 'mix' && !S.callNames.has('delay')))) throw new Skip(`${n} with a changing value and no ${type} on the line`);
       if (sig && spec && spec.wire) { f.signals.push([key, sig]); return; }
       throw new Skip(`${n} with something other than a plain number${spec && spec.wire ? ', slider or signal' : ''}`);
-     } catch (e) { if (!existedBefore && e instanceof Skip) S.fx.delete(fx[0]); throw e; }
+     } catch (e) { if (!existedBefore && e instanceof Skip) S.fx.delete(slot); throw e; }
     }
     if (n === 'compressor') {
       const t = str(a[0]);
@@ -1159,12 +1281,15 @@ export function importStrudel(code, { sounds = null } = {}) {
   const HYDRA_WHY = 'Hydra visuals do not run here (they are left out, not deleted: your code is unchanged, and Hydra runs in strudel.cc)';
   const HYDRA_ROOTS = new Set(['osc', 'noise', 'voronoi', 'gradient', 'shape', 'solid', 'src', 'render', 'setResolution', 'update', 'hush', 's0', 's1', 's2', 's3', 'o0', 'o1', 'o2', 'o3', 'a']);
   // ----- the statements -----
-  const heads = [];     // {head, meta}
+  let stmtAst = null;
+  const heads = [];     // {head, meta, made: the modules its line added, muted}
+  const switchOff = (list) => list.forEach((n) => { if (MUTE_KIND[n.type] === 'silence') n.muted = true; });   // a muted sound maker: its effects stay, and are silent with it
   for (const st of ast.body) {
-    let expr = null, label = null;
+    stmtAst = null;
+    let expr = null, label = null, muted = false;
     if (st.type === 'LabeledStatement') {
       label = st.label.name;
-      if (/^_/.test(label)) { skip(st, 'a muted pattern (the name starts with _)', lineText(st)); continue; }
+      muted = label.startsWith('_') || label.endsWith('_');   // Strudel plays nothing for _$: and name_: , so the line comes in switched off
       if (st.body.type !== 'ExpressionStatement') { skip(st, 'a labelled statement that is not a pattern', lineText(st)); continue; }
       expr = st.body.expression;
     } else if (st.type === 'ExpressionStatement') {
@@ -1219,7 +1344,13 @@ export function importStrudel(code, { sounds = null } = {}) {
         if (nm === 'acidenv' && body.includes('lpf(100)') && body.includes('lpenv(x*9)')) { acidDefined = true; continue; }
         skip(st, `a custom function "${nm}" cannot be turned into modules` + (mac.why.has(nm) ? ` (${mac.why.get(nm)})` : '')); continue;
       }
-      if (cn === 'hush' || cn === 'setGainCurve' || cn === 'initHydra' || cn === 'setcpm') { if (cn !== 'hush') skip(st, `${cn}() is not something modules can express`); continue; }
+      if (cn === 'hush') {   // hush() silences every pattern written above it; what comes after it plays
+        const n = heads.filter((h) => !h.muted).length;
+        heads.forEach((h) => { switchOff(h.made); h.muted = true; });
+        if (n) report.notes.push(`line ${st.loc.start.line}: hush() silences the patterns above it, so their sound modules came in muted: unmute the ones you want to hear.`);
+        continue;
+      }
+      if (cn === 'setGainCurve' || cn === 'initHydra' || cn === 'setcpm') { skip(st, `${cn}() is not something modules can express`); continue; }
       if (cn === 'all') {
         try {
           const fn = expr.arguments[0];
@@ -1258,9 +1389,13 @@ export function importStrudel(code, { sounds = null } = {}) {
     { const u = unwrap(expr), last = u.calls[u.calls.length - 1];
       if (last && last.name === 'cpm' && last.args.length === 1 && num(last.args[0]) !== null && num(last.args[0]) > 0) { out.bpm = Math.round(num(last.args[0]) * 4 * 100) / 100; out.beats = 4; expr = last.node.callee.object; } }
     stmtNo++;
+    stmtAst = expr;
     try {
+      const before = nodes.length;
       const r = chainOrCode(expr, stmtNo);
-      heads.push({ ...r, line: st.loc.start.line, text: lineText(st) });
+      const made = nodes.slice(before);
+      if (muted) { switchOff(made); report.notes.push(`line ${st.loc.start.line}: ${label}: is a muted line, so its sound module came in muted: unmute it to hear it.`); }
+      heads.push({ ...r, made, muted, line: st.loc.start.line, text: lineText(st) });
     } catch (e) {
       if (e instanceof Skip) skip(st, e.message, lineText(st));
       else throw e;
@@ -1278,7 +1413,7 @@ export function importStrudel(code, { sounds = null } = {}) {
 
   const outNode = add('output', { bpm: out.bpm, beats: out.beats, ...out.master }, 0);
   for (const [key, { sig, stmt }] of Object.entries(out.masterSig)) {
-    const src = sig.kind === 'slider' ? add('slider', { value: sig.value, min: sig.min, max: sig.max }, stmt) : add('wave', { shape: sig.shape, min: sig.min, max: sig.max, slow: sig.slow }, stmt);
+    const src = numberModule(sig, stmt);
     wire(src, outNode, 'p:' + key);
   }
   const connected = new Set();
@@ -1306,7 +1441,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     };
     const chains = [];
     for (const N of nodes) {
-      if (N.type !== 'notetext' || String(N.params.vel || '').trim() || into(N).length) continue;
+      if (N.type !== 'notetext' || N.muted || String(N.params.vel || '').trim() || into(N).length) continue;
       const cyc = parse(N.params.text); if (!cyc) continue;
       const lates = []; let cur = N, S = null, tgt = null;
       for (;;) {   // N, then Lates and exactly one Instrument in any order (Late and the sound do not depend on each other), then the Output
@@ -1318,7 +1453,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         if (nx.type === 'synth' && !S) { S = nx; cur = nx; continue; }
         break;
       }
-      if (!S || !tgt || typeof S.params.gain !== 'number') continue;
+      if (!S || !tgt || S.muted || typeof S.params.gain !== 'number') continue;
       const real = lates.filter((l) => l.params.n !== 0);   // a Late of 0 does nothing
       chains.push({ N, cyc, lates, real, S, tgt, gain: S.params.gain, vel: cyc.map((c) => c.map((w) => (w === '~' ? null : 1))) });
     }
@@ -1398,6 +1533,10 @@ export function importStrudel(code, { sounds = null } = {}) {
   outNode.x = 0; outNode.y = 0;
 
   const g = { v: 1, nodes, wires };
+  for (const n of g.nodes) if (n.type === 'synth') {   // the stages the code left out, as Strudel plays them
+    Object.assign(n.params, heardEnv(Object.fromEntries((n.params.__env || []).map((k) => [k, n.params[k]])), n.params.wave));
+    delete n.params.__env;
+  }
   const removed = normalize(g);
   removed.forEach((r) => report.skipped.push({ line: 0, text: 'a cable', reason: r.reason }));
   try { validateShape(g); } catch (e) { return { error: e.message }; }

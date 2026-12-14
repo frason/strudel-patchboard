@@ -3,6 +3,7 @@ import { makeNode, normalize, emptyGraph } from './graph.js';
 import { makeCells, FM_PRESETS, HARM_PRESETS } from './modules.js';
 import WHOLE_SONG_GRAPH from './wholesong.js';
 import FEATURE_TEST_GRAPH from './featuretest.js';
+import { GUIDE } from './lessonguide.js';
 
 const mel = (notes, { vel = [], len = {}, steps, octave = 3, mode = 'steps' } = {}) => {
   const n = steps || notes.length;
@@ -43,7 +44,7 @@ function build(nodes, wires) {
   return g;
 }
 
-export const LESSONS = [
+const BOARDS = [
   {
     id: 'one-drum', title: '1 · One drum sound',
     learned: 's("bd") plays the sample called bd once per cycle. $: starts a pattern; the Output module writes it for you.',
@@ -301,7 +302,7 @@ export const LESSONS = [
   },
   {
     id: 'fm-stack', section: 'FM synthesis', title: '23 · A second modulator and feedback',
-    learned: 'A second modulator (index 2) shakes the first one, so the chain is modulator 2 → modulator 1 → the note. More stages, more overtones: this is where growly basses come from. Feedback makes a modulator shake itself: keep it small (the gauge below about a third), or it turns to noise. In the picture, tap the dashed "+" disc to switch the second modulator on.',
+    learned: 'A second modulator (index 2) shakes the first one, so the chain is modulator 2 → modulator 1 → the note. More stages, more overtones: this is where growly basses come from. Feedback makes a modulator shake itself. It adds grit and noise that is not in tune with the note: set it to 0 and back to hear the difference.',
     graph: () => build([
       ['m', 'melody', 40, 60, mel(['c2', 'c2', 'eb2', 'g2'])],
       ['sy', 'synth', 400, 60, { wave: 'sine', release: 0.15 }],
@@ -327,7 +328,7 @@ export const LESSONS = [
   },
   {
     id: 'fm-routing', section: 'FM synthesis', title: '25 · Four operators and routing',
-    learned: 'The FM module has four modulators. In the "tune" view they stack in a chain: 4 shakes 3, 3 shakes 2, 2 shakes 1, and 1 shakes the note. Switch to the "routes" view to wire them any way you like: drag from one disc to another to connect them, drag the dot on an arrow up or down for how hard it shakes, and tap a disc to turn its feedback on or off. This patch is a soft, glassy plucked tone: every harmonic is a whole number (1, 2, 3, 4) and the indexes get smaller up the chain, so each modulator adds a little brightness that fades quickly. Try adding a route from modulator 3 straight to the note, or turning on feedback on a disc, and listen to what changes. An orange ring on a disc is its feedback; the number on an arrow is how hard it shakes. A modulator that nothing hears has no effect, so a route only matters once its target is connected onward.',
+    learned: 'The FM module has four modulators. In this patch they stack in a chain: 4 shakes 3, 3 shakes 2, 2 shakes 1, and 1 shakes the note, which the "bars" view draws as one bar above another. Switch to the "routes" view to wire them any way you like: drag from one disc to another to connect them, drag the dot on an arrow up or down for how hard it shakes, and tap a disc to turn its feedback on or off. This patch is a soft, glassy plucked tone: every harmonic is a whole number (1, 2, 3, 4) and the indexes get smaller up the chain, so each modulator adds a little brightness that fades quickly. Try adding a route from modulator 3 straight to the note, or turning on feedback on a disc, and listen to what changes. An orange ring on a disc is its feedback; the number on an arrow is how hard it shakes. A modulator that nothing hears has no effect, so a route only matters once its target is connected onward.',
     graph: () => build([
       ['m', 'melody', 40, 60, mel(['c3', 'eb3', 'g3', 'bb3', 'c4', 'bb3', 'g3', 'eb3'])],
       ['sy', 'synth', 400, 60, { wave: 'sine', attack: 0.001, decay: 0.5, sustain: 0.2, release: 0.5, gain: 0.7 }],
@@ -430,7 +431,183 @@ export const LESSONS = [
     learned: 'A tour board for the newer features, in nine labelled groups. Groups 1 and 2 play; the rest start muted, so click the speaker on a group\'s frame to hear it. 1 Mask + When, 2 Iter, 3 Add notes + Superimpose + Off, 4 Jux (headphones), 5 Loop at + Chop on a break, 6 Echo on drums, 7 and 8 Slow and Fast with two cables into one input, 9 chords with flats and a DJ filter that warns because it filters the whole orbit (put an Orbit module in front of it). Also try: the three-dots menu on a module, "Show what comes out" (the cable x-ray), the rec button, and Export, "Copy for an AI chat".',
     graph: () => JSON.parse(JSON.stringify(FEATURE_TEST_GRAPH)),
   },
+  // ---------- added with the six-part path. Their exercises follow "Breath of Strudel" by vakofmaya (CC BY 4.0), rebuilt as boards ----------
+  {
+    id: 'waveforms', title: '0 · Waveforms: four plain sounds',
+    learned: 'A synth repeats one shape, and the shape is the colour of the sound. The same note, c2 dropping to lower ones, plays here on a sawtooth (bright, every harmonic), a square (hollow), a triangle (soft) and a sine (pure), one cycle each. The Scope draws the shape you are hearing. Close your eyes and try to name each one.',
+    graph: () => build([
+      ['m', 'notetext', 40, 470, { text: 'c2 <eb2 <g2 g1>>' }],
+      ['f', 'fast', 40, 800, { n: 2 }],
+      ['s1', 'synth', 380, 40, { wave: 'sawtooth', gain: 0.5 }],
+      ['s2', 'synth', 380, 420, { wave: 'square', gain: 0.4 }],
+      ['s3', 'synth', 380, 800, { wave: 'triangle', gain: 0.8 }],
+      ['s4', 'synth', 380, 1180, { wave: 'sine', gain: 0.8 }],
+      ['sq', 'cat', 760, 620, { n: 4 }],
+      ['sc', 'scope', 1060, 620, { style: 'wave' }],
+      ['o', 'output', 1360, 620, { bpm: 110 }],
+    ], [['m', 'f'], ['f', 's1'], ['f', 's2'], ['f', 's3'], ['f', 's4'], ['s1', 'sq', 'in1'], ['s2', 'sq', 'in2'], ['s3', 'sq', 'in3'], ['s4', 'sq', 'in4'], ['sq', 'sc'], ['sc', 'o']]),
+  },
+  {
+    id: 'envelopes', title: '0 · Envelopes: pluck, keys, pad, brass',
+    learned: 'An envelope is the life of one note: attack (how long it takes to arrive), decay (how long it takes to drop), sustain (the level it holds) and release (how long it rings afterwards). Four shapes take turns on the same notes. Pluck: at once, then gone. Keys: at once, then settling to a softer level. Pad: slow in, slow out. Brass: a short swell, held at full.',
+    graph: () => build([
+      ['m', 'melody', 40, 470, mel(['c3', 'e3', 'g3', 'c4'])],
+      ['s1', 'synth', 380, 40, { wave: 'sawtooth', attack: 0.001, decay: 0.15, sustain: 0, release: 0.01, lpf: 2000, gain: 0.6 }],
+      ['s2', 'synth', 380, 420, { wave: 'triangle', attack: 0.005, decay: 0.3, sustain: 0.4, release: 0.3, gain: 0.8 }],
+      ['s3', 'synth', 380, 800, { wave: 'sawtooth', attack: 0.5, decay: 0.8, sustain: 0.7, release: 1.5, lpf: 2000, gain: 0.45 }],
+      ['s4', 'synth', 380, 1180, { wave: 'sawtooth', attack: 0.05, decay: 0.001, sustain: 1, release: 0.1, lpf: 3000, gain: 0.4 }],
+      ['sq', 'cat', 760, 620, { n: 4 }],
+      ['o', 'output', 1060, 620, { bpm: 100 }],
+    ], [['m', 's1'], ['m', 's2'], ['m', 's3'], ['m', 's4'], ['s1', 'sq', 'in1'], ['s2', 'sq', 'in2'], ['s3', 'sq', 'in3'], ['s4', 'sq', 'in4'], ['sq', 'o']]),
+  },
+  {
+    id: 'kick-bass', title: '0 · Build a kick, a hat and a bass',
+    learned: 'Drum sounds can be made as well as played back. The kick is a sine wave that starts two octaves high and drops in a few hundredths of a second (the Pitch envelope), with a short decay and a little distortion. The hat is nothing but white noise, cut off almost at once. The bass is a sawtooth behind a resonant ladder filter that snaps shut on every note.',
+    graph: () => build([
+      ['k', 'notetext', 40, 40, { text: 'c1 c1 c1 c1' }],
+      ['ks', 'synth', 380, 40, { wave: 'sine', attack: 0.001, decay: 0.4, sustain: 0, release: 0.01, gain: 0.8 }],
+      ['pe', 'pitchenv', 700, 40, { amount: 24, attack: 0, decay: 0.06 }],
+      ['di', 'distortion', 980, 40, { amount: 1.5, level: 0.6 }],
+      ['h', 'sample', 40, 420, { name: 'white*8', env: 'on', attack: 0, decay: 0.03, sustain: 0, release: 0.01, gain: 0.25 }],
+      ['b', 'notetext', 40, 860, { text: '[c2 c2 <eb2 f2> c2]*2' }],
+      ['bs', 'synth', 380, 860, { wave: 'sawtooth', attack: 0.001, decay: 0.2, sustain: 0, release: 0.05, gain: 0.55 }],
+      ['fl', 'filter', 700, 860, { type: 'lpf', cutoff: 400, q: 15, ftype: 'ladder', env: 5, fa: 0.01, fd: 0.12, fs: 0 }],
+      ['o', 'output', 1300, 420, { bpm: 128 }],
+    ], [['k', 'ks'], ['ks', 'pe'], ['pe', 'di'], ['di', 'o'], ['h', 'o'], ['b', 'bs'], ['bs', 'fl'], ['fl', 'o']]),
+  },
+  {
+    id: 'reverb-distortion', title: '0 · Reverb and distortion',
+    learned: 'Effects sit after the sound and change it on the way out. Reverb adds a room: room is how much of it you hear, roomsize how long the tail lasts, roomlp how dark the tail is. Distortion pushes the wave until it flattens, which adds grit to the bass. The hat goes through crush, which takes away bits and makes it gritty in another way.',
+    graph: () => build([
+      ['m', 'notetext', 40, 40, { text: '[c4,eb4,g4] ~ [bb3,d4,f4] ~' }],
+      ['sy', 'synth', 380, 40, { wave: 'triangle', attack: 0.01, decay: 0.25, sustain: 0.1, release: 0.1, gain: 0.5 }],
+      ['rv', 'reverb', 700, 40, { room: 0.5, size: 4 }],
+      ['b', 'notetext', 40, 440, { text: '[c2 c2 <eb2 f2> c2]*2' }],
+      ['bs', 'synth', 380, 440, { wave: 'sawtooth', attack: 0.001, decay: 0.2, sustain: 0, release: 0.05, lpf: 600, gain: 0.55 }],
+      ['di', 'distortion', 700, 440, { amount: 3, level: 0.5 }],
+      ['h', 'sample', 40, 860, { name: 'hh*8', bank: 'RolandTR909', gain: 0.3 }],
+      ['cr', 'distortion', 380, 860, { amount: 0, crush: 8 }],
+      ['o', 'output', 1100, 440, { bpm: 110 }],
+    ], [['m', 'sy'], ['sy', 'rv'], ['rv', 'o'], ['b', 'bs'], ['bs', 'di'], ['di', 'o'], ['h', 'cr'], ['cr', 'o']]),
+  },
+  {
+    id: 'slow-waves', title: '0 · Waves as slow movement',
+    learned: 'The same shapes that make sound can turn a dial, very slowly. Three of them work on one held chord. A sine opens and closes the filter over 8 cycles. A saw climbs the reverb for 16 cycles and drops back. Perlin, a smooth random wander, moves the sound from side to side. min and max are the two ends of each movement, slow is how many cycles one trip takes.',
+    graph: () => build([
+      ['m', 'notetext', 40, 40, { text: '[c4,eb4,g4]' }],
+      ['sy', 'synth', 380, 40, { wave: 'sawtooth', attack: 0.3, release: 1, gain: 0.35 }],
+      ['wv', 'wave', 40, 460, { shape: 'sine', min: 800, max: 3000, slow: 8 }],
+      ['wr', 'wave', 380, 620, { shape: 'saw', min: 0.1, max: 0.6, slow: 16 }],
+      ['wp', 'wave', 40, 780, { shape: 'perlin', min: 0.2, max: 0.8, slow: 4 }],
+      ['f', 'filter', 700, 80, { type: 'lpf', cutoff: 800, q: 6 }],
+      ['rv', 'reverb', 1000, 80, { room: 0.3, size: 4 }],
+      ['o', 'output', 1300, 120, { bpm: 110 }],
+    ], [['m', 'sy'], ['sy', 'f'], ['wv', 'f', 'p:cutoff'], ['f', 'rv'], ['wr', 'rv', 'p:room'], ['wp', 'sy', 'p:pan'], ['rv', 'o']]),
+  },
+  {
+    id: 'arrange', title: '0 · Arrange a song',
+    learned: 'A song is sections in an order, and Arrange plays each input for its own number of cycles. Here: the kick alone (intro), then kick, hats and clap (the groove), then a breakdown with no kick, where the hats are muffled and the clap sits in a room. Then it starts again. A real track gives each section 8 cycles or more; these are short so you can hear the whole shape.',
+    graph: () => build([
+      ['k1', 'sample', 40, 40, { name: 'bd*4', bank: 'RolandTR909', gain: 0.6 }],
+      ['k2', 'sample', 40, 400, { name: 'bd*4', bank: 'RolandTR909', gain: 0.6 }],
+      ['h2', 'sample', 40, 760, { name: 'hh*8', bank: 'RolandTR909', gain: 0.4 }],
+      ['c2', 'sample', 40, 1120, { name: '~ cp ~ cp', bank: 'RolandTR909', gain: 0.6 }],
+      ['g', 'stack', 420, 560, { n: 3 }],
+      ['h3', 'sample', 40, 1480, { name: 'hh*8', bank: 'RolandTR909', gain: 0.4, lpf: 2500 }],
+      ['c3', 'sample', 40, 1840, { name: '~ cp ~ ~', bank: 'RolandTR909', gain: 0.6 }],
+      ['rv', 'reverb', 420, 1840, { room: 0.7, size: 5 }],
+      ['b', 'stack', 700, 1600, {}],
+      ['ar', 'arrange', 1000, 600, { n: 3, lens: [4, 4, 4, 4, 4, 4] }],
+      ['o', 'output', 1340, 600, { bpm: 128 }],
+    ], [['k2', 'g', 'in1'], ['h2', 'g', 'in2'], ['c2', 'g', 'in3'], ['c3', 'rv'], ['h3', 'b', 'in1'], ['rv', 'b', 'in2'], ['k1', 'ar', 'in1'], ['g', 'ar', 'in2'], ['b', 'ar', 'in3'], ['ar', 'o']]),
+  },
+  {
+    id: 'play-live', title: '0 · Play it live',
+    learned: 'Playing live is preparing the parts, then bringing them in one at a time. The kick plays; hats, clap and bass are muted, waiting. The speaker button on a module mutes and unmutes it, and a muted part stays in the code as a comment. Bring one in, wait 4 cycles, bring the next. For a breakdown, mute the kick. The Every module gives the hats a fill on every 4th cycle, and changing a bank while it plays swaps the whole drum machine.',
+    graph: () => {
+      const g = build([
+        ['k', 'sample', 40, 40, { name: 'bd*4', bank: 'RolandTR909', gain: 0.6 }],
+        ['h', 'sample', 40, 420, { name: 'hh*8', bank: 'RolandTR909', gain: 0.4 }],
+        ['ev', 'every', 380, 420, { n: 4, when: 'last', fn: 'ply2' }],
+        ['c', 'sample', 40, 800, { name: '~ cp ~ cp', bank: 'RolandTR909', gain: 0.55 }],
+        ['m', 'notetext', 40, 1180, { text: 'c2 ~ <eb2 f2> ~' }],
+        ['bs', 'synth', 380, 1180, { wave: 'sawtooth', lpf: 600, gain: 0.6 }],
+        ['o', 'output', 760, 500, { bpm: 128 }],
+      ], [['k', 'o'], ['h', 'ev'], ['ev', 'o'], ['c', 'o'], ['m', 'bs'], ['bs', 'o']]);
+      for (const n of g.nodes) if ((n.type === 'sample' && n.params.name !== 'bd*4') || n.type === 'synth') n.muted = true;
+      return g;
+    },
+  },
+  {
+    id: 'other-filters', title: '0 · Other filters: high-pass, band-pass, vowel',
+    learned: 'A low-pass is one way to filter. The same notes go through three others, one cycle each. High-pass cuts the lows and leaves the fizz. Band-pass keeps only a band in the middle, like a telephone. Vowel shapes the sound like a mouth saying a letter.',
+    graph: () => build([
+      ['m', 'notetext', 40, 420, { text: 'c2 c2 eb2 g2' }],
+      ['s1', 'synth', 380, 40, { wave: 'sawtooth', release: 0.05, gain: 0.6 }],
+      ['hp', 'filter', 700, 40, { type: 'hpf', cutoff: 800, q: 6 }],
+      ['s2', 'synth', 380, 460, { wave: 'sawtooth', release: 0.05, gain: 0.8 }],
+      ['bp', 'filter', 700, 460, { type: 'bpf', cutoff: 900, q: 6 }],
+      ['s3', 'synth', 380, 880, { wave: 'sawtooth', release: 0.05, gain: 0.6 }],
+      ['vw', 'vowel', 700, 880, { vowel: 'a' }],
+      ['sq', 'cat', 1040, 460, { n: 3 }],
+      ['o', 'output', 1340, 460, { bpm: 100 }],
+    ], [['m', 's1'], ['m', 's2'], ['m', 's3'], ['s1', 'hp'], ['s2', 'bp'], ['s3', 'vw'], ['hp', 'sq', 'in1'], ['bp', 'sq', 'in2'], ['vw', 'sq', 'in3'], ['sq', 'o']]),
+  },
+  {
+    id: 'swing-chance', title: '0 · Swing and chance',
+    learned: 'A machine plays every hit dead on time. Swing delays every other hit a little, so the hats lean and roll. Degrade drops some hits at random, so no two cycles are quite the same. Together they make a loop sound less like a loop.',
+    graph: () => build([
+      ['k', 'sample', 40, 40, { name: 'bd*4', bank: 'RolandTR909', gain: 0.6 }],
+      ['c', 'sample', 40, 420, { name: '~ cp ~ cp', bank: 'RolandTR909', gain: 0.5 }],
+      ['h', 'sample', 40, 800, { name: 'hh*16', bank: 'RolandTR909', gain: 0.35 }],
+      ['sw', 'swing', 380, 800, { amount: 0.17, slices: 4 }],
+      ['dg', 'degrade', 660, 800, { n: 0.25 }],
+      ['o', 'output', 960, 420, { bpm: 124 }],
+    ], [['k', 'o'], ['c', 'o'], ['h', 'sw'], ['sw', 'dg'], ['dg', 'o']]),
+  },
+  {
+    id: 'chop-break', title: '0 · Chop up a break',
+    learned: 'A break is a recorded drum loop. loopAt stretches it to fit a number of cycles, and Slice cuts it into equal pieces and plays them in the order you write: 0 is the first piece, [3 2] squeezes two into one step, <3 0> takes turns. You get a new rhythm with the same drummer.',
+    graph: () => build([
+      ['b', 'sample', 40, 60, { name: 'breaks', gain: 0.8 }],
+      ['sl', 'slice', 380, 60, { n: 8, order: '0 0 [3 2] 1 4 [6 5] 7 <3 0>' }],
+      ['la', 'loopat', 720, 60, { n: 2 }],
+      ['o', 'output', 1040, 60, { bpm: 136 }],
+    ], [['b', 'sl'], ['sl', 'la'], ['la', 'o']]),
+  },
+  {
+    id: 'build-up', title: '0 · Build up to the drop',
+    learned: 'A build-up is several things rising at once over the same 8 cycles. The hats thin out as a high-pass climbs, the snare roll gets faster, and a sine note slides up. Then it all snaps back to the start: that is where a drop would land.',
+    graph: () => build([
+      ['k', 'sample', 40, 40, { name: 'bd*4', bank: 'RolandTR909', gain: 0.55 }],
+      ['h', 'sample', 40, 420, { name: 'hh*16', bank: 'RolandTR909', gain: 0.4 }],
+      ['hp', 'filter', 380, 420, { type: 'hpf', cutoff: 2000, q: 1 }],
+      ['w1', 'wave', 40, 800, { shape: 'saw', min: 500, max: 10000, slow: 8 }],
+      ['s', 'sample', 40, 1060, { name: 'sd', bank: 'RolandTR909', gain: 0.35 }],
+      ['f', 'fast', 380, 1060, { n: 4 }],
+      ['w2', 'wave', 40, 1440, { shape: 'saw', min: 1, max: 16, slow: 8 }],
+      ['w3', 'wave', 40, 1700, { shape: 'saw', min: 48, max: 72, slow: 8 }],
+      ['m', 'notetext', 380, 1700, { segment: 32 }],
+      ['rs', 'synth', 720, 1700, { wave: 'sine', gain: 0.2 }],
+      ['o', 'output', 1060, 700, { bpm: 128 }],
+    ], [['k', 'o'], ['h', 'hp'], ['w1', 'hp', 'p:cutoff'], ['hp', 'o'], ['s', 'f'], ['w2', 'f', 'p:n'], ['f', 'o'], ['w3', 'm', 'p:text'], ['m', 'rs'], ['rs', 'o']]),
+  },
 ];
+
+// The learning path: the order the lessons are read in. The number in a title comes from here, and a lesson link uses the id, so moving one breaks nothing.
+const PATH = [
+  ['1 · Make a beat', ['one-drum', 'sequence', 'repeats', 'grid', 'layers', 'banks', 'stack', 'subdiv']],
+  ['2 · Play notes', ['notes', 'waveforms', 'instruments', 'harmony', 'chords']],
+  ['3 · Shape a sound', ['filter', 'other-filters', 'envelopes', 'kick-bass', 'pulse-organ', 'harmonics']],
+  ['4 · Space and mix', ['reverb-distortion', 'sliders', 'duck', 'fx-rack', 'mixer', 'macro']],
+  ['5 · Make it move', ['slow-waves', 'song', 'views', 'random-notes', 'shuffle-sometimes', 'swing-chance', 'chop-break']],
+  ['6 · Finish a track', ['arrange', 'build-up', 'whole-song', 'trance', 'play-live']],
+  ['Extra: FM synthesis', ['fm-basics', 'fm-presets', 'fm-harmonic', 'fm-envelopes', 'fm-stack', 'fm-orbits', 'fm-routing']],
+  ['Demo board', ['feature-test']],
+];
+export const LESSONS = PATH.flatMap(([section, ids]) => ids.map((id) => ({ ...BOARDS.find((l) => l.id === id), ...GUIDE[id], section })))
+  .map((l, i) => ({ ...l, title: `${i + 1} · ${l.title.replace(/^\d+ · /, '')}` }));
+if (LESSONS.length !== BOARDS.length) throw new Error('every lesson has to be on the learning path exactly once');
 
 export const lessonGraph = (id) => LESSONS.find((l) => l.id === id)?.graph();
 // a link to one lesson: https://site/#lesson=<id>. The id is the lesson's own id (not its number or title), so renaming or renumbering a lesson does not break a link that was shared

@@ -1,4 +1,5 @@
 // The Record window: play a MIDI keyboard (or the computer keyboard), watch the notes land on a roll, and add the take to the board.
+import { icon } from './icons.js';
 import { openMidi } from './midiin.js';
 import { createRecorder, keyToNote } from './recorder.js';
 import { takeToPattern } from './takecode.js';
@@ -21,7 +22,7 @@ export async function openRecorder({ h, showModal, closeModal, getTempo, onAdd, 
   const len = h('select', { class: 'sel', id: 'rec-length', 'aria-label': 'How long to record' }, LENGTHS.map(([v, l]) => h('option', { value: v }, l)));
   const countIn = h('input', { type: 'checkbox', id: 'rec-countin', checked: true }), metro = h('input', { type: 'checkbox', id: 'rec-metro', checked: true });
   const canvas = h('canvas', { class: 'rec-roll', width: 760, height: 150, role: 'img', 'aria-label': 'The notes recorded so far' });
-  const goBtn = h('button', { class: 'btn', id: 'rec-go' }, '● Record'), addBtn = h('button', { class: 'btn', id: 'rec-add', disabled: true }, addLabel), closeBtn = h('button', { class: 'btn ghost', id: 'rec-close' }, 'Close');
+  const goBtn = h('button', { class: 'btn', id: 'rec-go' }, icon('record', 11), ' Record'), addBtn = h('button', { class: 'btn', id: 'rec-add', disabled: true }, addLabel), closeBtn = h('button', { class: 'btn ghost', id: 'rec-close' }, 'Close');
   const row = (label, ...kids) => h('label', { class: 'field rec-field' }, h('span', {}, label), ...kids);
   const body = h('div', { class: 'rec' },
     h('p', { class: 'imp-hint' }, `Tempo ${Math.round(bpm * 10) / 10} BPM, ${beatsPerBar} beats a bar (the Output module's tempo). A click counts you in. Play, then press Stop.`),
@@ -101,7 +102,7 @@ export async function openRecorder({ h, showModal, closeModal, getTempo, onAdd, 
     const countBeats = countIn.checked ? beatsPerBar : 0;
     if (ctx) startClicks(countBeats); else zeroPerf = nowMs() + 120 + countBeats * beatMs;
     rec = createRecorder({ bpm, beatsPerBar, zeroMs: zeroPerf, maxBeats: 64 * beatsPerBar });
-    state = countBeats ? 'counting' : 'recording'; goBtn.textContent = '■ Stop'; src.disabled = true; len.disabled = true;
+    state = countBeats ? 'counting' : 'recording'; goBtn.replaceChildren(icon('stoprec', 11), ' Stop'); src.disabled = true; len.disabled = true;
     status.textContent = countBeats ? 'Counting in…' : 'Recording…';
     if (countBeats) endTimer = setTimeout(() => { if (state === 'counting') state = 'recording'; }, zeroPerf - nowMs());
     cancelAnimationFrame(raf); raf = requestAnimationFrame(draw);
@@ -109,7 +110,7 @@ export async function openRecorder({ h, showModal, closeModal, getTempo, onAdd, 
   const stop = () => {
     if (state === 'idle') return;
     clearInterval(clickTimer); clearTimeout(endTimer);
-    take = rec.stop(nowMs()); rec = null; state = 'idle'; goBtn.textContent = '● Record again'; src.disabled = false; len.disabled = false;
+    take = rec.stop(nowMs()); rec = null; state = 'idle'; goBtn.replaceChildren(icon('record', 11), ' Record again'); src.disabled = false; len.disabled = false;
     const r = take.events.length ? takeToPattern(take, { grid: Number(snap.value) }) : null;
     addBtn.disabled = !r;
     status.textContent = r ? `${take.events.length} note${take.events.length === 1 ? '' : 's'} over ${r.bars} bar${r.bars === 1 ? '' : 's'}. Press "${addLabel}", or record again.` : 'No notes were played. Press Record and try again.';

@@ -1,0 +1,749 @@
+{
+ "codesource": {
+  "w": 290,
+  "h": 169,
+  "folds": 1,
+  "text": "Strudel Code (pattern)\nS\n▾\n⋯\ncode\nabout this module\n▾",
+  "openH": 311,
+  "openW": 290,
+  "openText": "Strudel Code (pattern)\nS\n▾\n⋯\ncode\nabout this module\n▾\nA whole Strudel pattern written as code, kept exactly as written: n(\"0 2 4\").scale(\"C:minor\").s(\"piano\"). Code the importer could not turn into modules lands here, so the board still plays what the code plays. It is a sound on its own: plug it into the Output, or into effects. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments."
+ },
+ "melody": {
+  "w": 320,
+  "h": 496,
+  "folds": 2,
+  "text": "?\nMelody Sequencer\nC major\nS\n▾\n⋯\n♪ templates\nrep\n1 C\n7 B\n6 A\n5 G\n4 F\n3 E\n2 D\n1 C\nview\n±0\nvel\nlen\n1\n1\n1\n1\n1\n1\n1\n1\n→ Note Pattern\n8 steps · all in a cycle · C major\n▾\nabout this module\n▾",
+  "openH": 659,
+  "openW": 320,
+  "openText": "?\nMelody Sequencer\nC major\nS\n▾\n⋯\n♪ templates\nrep\n1 C\n7 B\n6 A\n5 G\n4 F\n3 E\n2 D\n1 C\nview\n±0\nvel\nlen\n1\n1\n1\n1\n1\n1\n1\n1\n→ Note Pattern\n8 steps · all in a cycle · C major\n▾\nsteps\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nplay\nall steps in a cycle\nsteady pace (long loop)\none step per cycle <>\nkey\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nscale\noff: note names\nmajor\nminor\ndorian\nphrygian\nlydian\nmixolydian\nharmonic minor\nmajor pentatonic\nminor pentatonic\nblues\nabout this module\n▾\nWrites a note pattern. Each step is a note or a rest."
+ },
+ "take": {
+  "w": 420,
+  "h": 321,
+  "folds": 2,
+  "text": "?\nTake\nS\n▾\n⋯\nno notes yet\n● Re-record\nEdit ⤢\nNo earlier takes\nname\nsnap to\nquarter notes\n8ths\n8th triplets\n16ths\n16th triplets\n32nds\n16ths and triplets\nsettings\n▾\nabout this module\n▾",
+  "openH": 547,
+  "openW": 420,
+  "openText": "?\nTake\nS\n▾\n⋯\nno notes yet\n● Re-record\nEdit ⤢\nNo earlier takes\nname\nsnap to\nquarter notes\n8ths\n8th triplets\n16ths\n16th triplets\n32nds\n16ths and triplets\nsettings\n▾\nplayed in\nauto\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nscale\nauto\nmajor\nminor\ndorian\nphrygian\nlydian\nmixolydian\nharmonic minor\nmajor pentatonic\nminor pentatonic\nblues\nabout this module\n▾\nA recording of you playing a keyboard. Plug a Key into it and the whole recording moves into that key; unplug it and your original notes are back. It keeps your notes exactly (when each started, how long it lasted, how hard you pressed), and writes them as a pattern snapped to the grid you choose. Press Re-record to play it again; the take you replace is kept under Earlier takes, so you can go back to it. Plug it into an Instrument."
+ },
+ "hitpattern": {
+  "w": 271,
+  "h": 241,
+  "folds": 1,
+  "text": "Hit Pattern\nx ~ x x\nS\n▾\n⋯\n3 hits · 1 cycle\nhits\n→ Rhythm Sequencer\nabout this module\n▾",
+  "openH": 397,
+  "openW": 274,
+  "openText": "Hit Pattern\nx ~ x x\nS\n▾\n⋯\n3 hits · 1 cycle\nhits\n→ Rhythm Sequencer\nabout this module\n▾\nA rhythm written as text, for patterns too long or detailed for the Rhythm Sequencer: x is a hit and ~ a rest, with weights, repeats and brackets (\"x ~ x*2 [x x] ~@3\", or \"<x [x x]>\" to alternate by cycle). It has no pitch and no sound: plug it into the rhythm input of a Sample, or of an Instrument to put the rhythm on a melody. Code that spells out a long rhythm lands here when it does not fit the Rhythm Sequencer."
+ },
+ "notetext": {
+  "w": 283,
+  "h": 356,
+  "folds": 1,
+  "text": "Note Pattern\nc3 e3 g3 c4\nS\n▾\n⋯\n4 notes · 1 cycle · c3 to c4\nnotes\n⌄\nvelocity\n⌄\n→ Melody Sequencer\nabout this module\n▾",
+  "openH": 557,
+  "openW": 283,
+  "openText": "Note Pattern\nc3 e3 g3 c4\nS\n▾\n⋯\n4 notes · 1 cycle · c3 to c4\nnotes\n⌄\nvelocity\n⌄\n→ Melody Sequencer\nabout this module\n▾\nA melody written as text, for tunes too long or too detailed for the step grid: note(\"c4@3 e4 ~ [g3,b3]@2\"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. Velocity is how hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes to set it, or type it in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes (\"0.8@3 0.5 ~ 0.7@2\"). Leave it empty for full volume. Code that spells out a long melody lands here when it does not fit the Melody Sequencer."
+ },
+ "randnotes": {
+  "w": 295,
+  "h": 234,
+  "folds": 2,
+  "text": "?\nRandom Notes\nC minor\nS\n▾\n⋯\noctave\n1\n2\n3\n4\n5\n7\n▼\n▲\nRANGE\n0\n▼\n▲\nFREEZE\nsettings\n▾\nabout this module\n▾",
+  "openH": 456,
+  "openW": 295,
+  "openText": "?\nRandom Notes\nC minor\nS\n▾\n⋯\noctave\n1\n2\n3\n4\n5\n7\n▼\n▲\nRANGE\n0\n▼\n▲\nFREEZE\nsettings\n▾\nsteps\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nplay\nall steps in a cycle\nsteady pace (long loop)\nkey\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nscale\nmajor\nminor\ndorian\nphrygian\nlydian\nmixolydian\nharmonic minor\nmajor pentatonic\nminor pentatonic\nblues\nabout this module\n▾\nWrites a melody for you: every step is a random note of the scale, new every cycle. Range is how many scale steps up from the root the notes may reach. Turn freeze up to 1 or more to pick one variation and repeat it. Plug in a Key to change the scale for everything at once."
+ },
+ "randrhythm": {
+  "w": 250,
+  "h": 203,
+  "folds": 2,
+  "text": "Random Rhythm\nS\n▾\n⋯\n0.6\n▼\n▲\nDENSITY\n0\n▼\n▲\nFREEZE\nsettings\n▾\nabout this module\n▾",
+  "openH": 348,
+  "openW": 274,
+  "openText": "Random Rhythm\nS\n▾\n⋯\n0.6\n▼\n▲\nDENSITY\n0\n▼\n▲\nFREEZE\nsettings\n▾\nsteps\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nplay\nall steps in a cycle\nsteady pace (long loop)\nabout this module\n▾\nWrites a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Sample. Turn freeze up to 1 or more to repeat one variation."
+ },
+ "key": {
+  "w": 214,
+  "h": 146,
+  "folds": 1,
+  "text": "Key\nC minor\n▾\n⋯\nkey\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nscale\nmajor\nminor\ndorian\nphrygian\nlydian\nmixolydian\nharmonic minor\nmajor pentatonic\nminor pentatonic\nblues\nabout this module\n▾",
+  "openH": 213,
+  "openW": 274,
+  "openText": "Key\nC minor\n▾\n⋯\nkey\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nscale\nmajor\nminor\ndorian\nphrygian\nlydian\nmixolydian\nharmonic minor\nmajor pentatonic\nminor pentatonic\nblues\nabout this module\n▾\nSets the key and scale. Plug it into Melody Sequencers: their steps become scale degrees, so changing the key re-harmonises everything at once."
+ },
+ "chords": {
+  "w": 312,
+  "h": 255,
+  "folds": 2,
+  "text": "?\nChord Sequencer\nC G Am F\nS\n▾\n⋯\n♪ progressions\nC\nG\nAm\nF\n1\n1\n1\n1\n4 chords · one per cycle\n▾\nabout this module\n▾",
+  "openH": 614,
+  "openW": 312,
+  "openText": "?\nChord Sequencer\nC G Am F\nS\n▾\n⋯\n♪ progressions\nC\nG\nAm\nF\n1\n1\n1\n1\n4 chords · one per cycle\n▾\nchords\n1\n2\n3\n4\n5\n6\n7\n8\nplay\nall chords in a cycle\none chord per cycle <>\nregister\ndefault\nlow\nmiddle\nhigh\nvoicing mode\nanchor note\nvoicing list\ndefault (ireal)\nireal extended\nleft hand (piano)\nlegacy\n0\n▼\n▲\nOFFSET\nabout this module\n▾\nWrite a chord progression with chord names, or with numbers in a key (plug in a Key). Each chord is voiced for you, so plug it straight into an Instrument."
+ },
+ "arp": {
+  "w": 214,
+  "h": 265,
+  "folds": 2,
+  "text": "?\nArpeggiate\n▾\n⋯\npattern\nup\ndown\nup and down\nweave\nup, quick end\ncustom…\ncustom\n3\n▼\n▲\nCHORD NOTES\nsettings\n▾\nabout this module\n▾",
+  "openH": 535,
+  "openW": 274,
+  "openText": "?\nArpeggiate\n▾\n⋯\npattern\nup\ndown\nup and down\nweave\nup, quick end\ncustom…\ncustom\n3\n▼\n▲\nCHORD NOTES\nsettings\n▾\nchord notes from\nthe chord only\nthe full voicing\nabout this module\n▾\nPlays the notes of a chord one after another instead of together: arp(\"0 1 2 1\") picks the first, second, third, second note of the chord. It works on chords (several notes at once), and the \"chord notes\" knob must match how many notes they have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer (in \"one per cycle\" mode, with chords that are not sus, 6 or 9) it uses each chord's own notes and up, down and up and down follow the chord: 3 notes for a triad, 4 for a seventh, so the knob is not needed there. On a single note it does nothing useful and can drop notes."
+ },
+ "rhythm": {
+  "w": 266,
+  "h": 244,
+  "folds": 2,
+  "text": "Rhythm Sequencer\nS\n▾\n⋯\nrep\nhit\nlen\n1\n1\n1\n1\n1\n1\n1\n1\n→ Hit Pattern\n8 steps · all in a cycle\n▾\nabout this module\n▾",
+  "openH": 345,
+  "openW": 274,
+  "openText": "Rhythm Sequencer\nS\n▾\n⋯\nrep\nhit\nlen\n1\n1\n1\n1\n1\n1\n1\n1\n→ Hit Pattern\n8 steps · all in a cycle\n▾\nsteps\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nplay\nall steps in a cycle\nsteady pace (long loop)\none step per cycle <>\nabout this module\n▾\nWrites a rhythm: when things happen. It has no pitch and no sound, so plug it into a Sample."
+ },
+ "drums": {
+  "w": 318,
+  "h": 384,
+  "folds": 2,
+  "text": "Drum Machine\nkick · snare · hat\nS\n▾\n⋯\n♪ templates\nm\n×\nm\n×\nm\n×\n+ row\ntop bar: repeat / split the selected row\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\n8 steps · no bank\n▾\nabout this module\n▾",
+  "openH": 531,
+  "openW": 318,
+  "openText": "Drum Machine\nkick · snare · hat\nS\n▾\n⋯\n♪ templates\nm\n×\nm\n×\nm\n×\n+ row\ntop bar: repeat / split the selected row\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\n8 steps · no bank\n▾\nsteps\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nplay\nall steps in a cycle\nsteady pace (long loop)\nbank\n(none)\nRolandTR808\nRolandTR909\nRolandTR707\nLinnDrum\nAkaiLinn\nCasioRZ1\nKorgM1\nabout this module\n▾\nA grid with one row per drum sound. Click steps to place hits; each row becomes s(\"bd\").struct(\"x ~ x ~\"), stacked together."
+ },
+ "synth": {
+  "w": 310,
+  "h": 509,
+  "folds": 2,
+  "text": "Instrument\nSawtooth\nS\n▾\n⋯\n?\nnotes\n?\nrhythm\nout\nSawtooth\nsawtooth · synth · bright and buzzy\nenvelope\nOff\nOn\nattack 1ms decay 50ms sustain 60% release 10ms\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nenvelope 0.001 / 0.05 / 0.6 / 0.01\n▾\nabout this module\n▾",
+  "openH": 758,
+  "openW": 310,
+  "openText": "Instrument\nSawtooth\nS\n▾\n⋯\n?\nnotes\n?\nrhythm\nout\nSawtooth\nsawtooth · synth · bright and buzzy\nenvelope\nOff\nOn\nattack 1ms decay 50ms sustain 60% release 10ms\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nenvelope 0.001 / 0.05 / 0.6 / 0.01\n▾\n0.001\n▼\n▲\nATTACK\n0.05\n▼\n▲\nDECAY\n0.6\n▼\n▲\nSUSTAIN\n0.01\n▼\n▲\nRELEASE\n1\n▼\n▲\nLPQ\n0.18\n▼\n▲\nDETUNE\nabout this module\n▾\nPlays notes with an instrument: a synth wave, a recorded piano, or one of 125 General MIDI instruments (guitar, strings, flute...). Whatever you pick is just the sound name in s(\"...\"). Then shape it with the envelope and filter."
+ },
+ "sample": {
+  "w": 310,
+  "h": 525,
+  "folds": 2,
+  "text": "?\nSource\nkick\nS\n▾\n⋯\nBank\nGitHub file\nbank\n(none)\nRolandTR808\nRolandTR909\nRolandTR707\nLinnDrum\nAkaiLinn\nCasioRZ1\nKorgM1\nBass drum (kick)\nbd\npattern\nenvelope\nOff\nOn\nenvelope off: the whole file plays\n1\n▼\n▲\nSPEED\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nattack 0 · decay 0 · release 0\n▾\nabout this module\n▾",
+  "openH": 849,
+  "openW": 310,
+  "openText": "?\nSource\nkick\nS\n▾\n⋯\nBank\nGitHub file\nbank\n(none)\nRolandTR808\nRolandTR909\nRolandTR707\nLinnDrum\nAkaiLinn\nCasioRZ1\nKorgM1\nBass drum (kick)\nbd\npattern\nenvelope\nOff\nOn\nenvelope off: the whole file plays\n1\n▼\n▲\nSPEED\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nattack 0 · decay 0 · release 0\n▾\nfit\noff\nstretch to its step\n0\n▼\n▲\nATTACK\n0\n▼\n▲\nDECAY\n0\n▼\n▲\nRELEASE\n0\n▼\n▲\nBEGIN\n1\n▼\n▲\nEND\nabout this module\n▾\nWhere a sound comes from. The Bank side plays drum or instrument samples by name; the GitHub file side plays one audio file from GitHub (switch at the top). Bank: plays drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]. Optionally takes a rhythm. Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2."
+ },
+ "samplesource": {
+  "w": 346,
+  "h": 582,
+  "folds": 2,
+  "text": "?\nSource\nS\n▾\n⋯\nBank\nGitHub file\nGitHub file\nPaste the address of a .wav file on GitHub. Nothing downloads until you allow it.\nenvelope\nOff\nOn\nenvelope off: the whole file plays\n1\n▼\n▲\nSPEED\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nsettings\n▾\nabout this module\n▾",
+  "openH": 927,
+  "openW": 346,
+  "openText": "?\nSource\nS\n▾\n⋯\nBank\nGitHub file\nGitHub file\nPaste the address of a .wav file on GitHub. Nothing downloads until you allow it.\nenvelope\nOff\nOn\nenvelope off: the whole file plays\n1\n▼\n▲\nSPEED\n20k\n▼\n▲\nLPF\n1\n▼\n▲\nGAIN\n0.5\n▼\n▲\nPAN\nsettings\n▾\n0\n▼\n▲\nATTACK\n0\n▼\n▲\nDECAY\n0\n▼\n▲\nRELEASE\n0\n▼\n▲\nBEGIN\n1\n▼\n▲\nEND\nabout this module\n▾\nThe GitHub file side of the Source module (switch at the top for the Bank). Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself; here, the file only plays once you have allowed it in this module. You are responsible for the licence of any recording you use."
+ },
+ "fast": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nFast\n×2\n▾\n⋯\n2\n▼\n▲\nFAST\nabout this module\n▾",
+  "openH": 235,
+  "openW": 274,
+  "openText": "?\nFast\n×2\n▾\n⋯\n2\n▼\n▲\nFAST\nabout this module\n▾\nSpeeds a pattern up: fast(2) plays it twice per cycle. Several patterns of the same kind can plug into it: they play together, all sped up the same."
+ },
+ "slow": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nSlow\n×2\n▾\n⋯\n2\n▼\n▲\nSLOW\nabout this module\n▾",
+  "openH": 235,
+  "openW": 274,
+  "openText": "?\nSlow\n×2\n▾\n⋯\n2\n▼\n▲\nSLOW\nabout this module\n▾\nSlows a pattern down: slow(2) stretches it over two cycles. Several patterns of the same kind can plug into it: they play together, all slowed the same."
+ },
+ "notefilter": {
+  "w": 377,
+  "h": 186,
+  "folds": 1,
+  "text": "?\nNote filter\n▾\n⋯\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nPick the notes on the keyboard.\nlets through\nonly the picked notes\neverything except the picked notes\nabout this module\n▾",
+  "openH": 372,
+  "openW": 377,
+  "openText": "?\nNote filter\n▾\n⋯\nC\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB\nPick the notes on the keyboard.\nlets through\nonly the picked notes\neverything except the picked notes\nabout this module\n▾\nLets only certain notes through (or everything except them): pick the notes on the little keyboard. A picked note counts in every octave. Use it to give one note its own sound: plug a Melody Sequencer or Note Pattern into two Instruments, put a Note filter in front of one of them set to \"only these\", and give that chain its own Harmonics, Reverb or Delay. It works when it is plugged straight into a Melody Sequencer or a Note Pattern with plain note names. A chord passes when any of its notes is picked."
+ },
+ "rev": {
+  "w": 214,
+  "h": 84,
+  "folds": 1,
+  "text": "?\nReverse\n▾\n⋯\nabout this module\n▾",
+  "openH": 107,
+  "openW": 214,
+  "openText": "?\nReverse\n▾\n⋯\nabout this module\n▾\nPlays each cycle backwards."
+ },
+ "transpose": {
+  "w": 240,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nTranspose\n+12\n▾\n⋯\n12\n▼\n▲\nTRANSPOSE\nabout this module\n▾",
+  "openH": 206,
+  "openW": 274,
+  "openText": "?\nTranspose\n+12\n▾\n⋯\n12\n▼\n▲\nTRANSPOSE\nabout this module\n▾\nMoves every note up or down by a number of semitones."
+ },
+ "ply": {
+  "w": 218,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nRepeat\n×2\n▾\n⋯\n2\n▼\n▲\nPLY\nabout this module\n▾",
+  "openH": 206,
+  "openW": 274,
+  "openText": "?\nRepeat\n×2\n▾\n⋯\n2\n▼\n▲\nPLY\nabout this module\n▾\nRepeats every event: ply(2) plays each one twice in the same space."
+ },
+ "late": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nLate\n▾\n⋯\nnext cycle\nlate 0.020 cycle = 40 ms\n0.02\n▼\n▲\nLATE\nabout this module\n▾",
+  "openH": 410,
+  "openW": 326,
+  "openText": "?\nLate\n▾\n⋯\nnext cycle\nlate 0.020 cycle = 40 ms\n0.02\n▼\n▲\nLATE\nabout this module\n▾\nNudges a pattern later in time, as a fraction of a cycle: late(0.02) lays everything back a hair, like a drummer who sits behind the beat. A negative number pushes it earlier. At 120 BPM with 4 beats per cycle a cycle lasts 2 seconds, so 0.01 is 20 milliseconds."
+ },
+ "clip": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nNote length\n▾\n⋯\nnext cycle\nnote length ×0.50 of a step\n0.5\n▼\n▲\nCLIP\nabout this module\n▾",
+  "openH": 425,
+  "openW": 326,
+  "openText": "?\nNote length\n▾\n⋯\nnext cycle\nnote length ×0.50 of a step\n0.5\n▼\n▲\nCLIP\nabout this module\n▾\nSets how long each note or hit lasts compared with its step: clip(1) is exactly the step, below 1 is short and detached (staccato), above 1 the notes ring on into the next step (legato). A sample is cut off when the time is up. legato(x) is another name for clip(x), and either is read from code."
+ },
+ "code": {
+  "w": 214,
+  "h": 169,
+  "folds": 1,
+  "text": "?\nStrudel Code\n▾\n⋯\ncalls\nabout this module\n▾",
+  "openH": 296,
+  "openW": 274,
+  "openText": "?\nStrudel Code\n▾\n⋯\ncalls\nabout this module\n▾\nStrudel method calls that have no module of their own, kept exactly as written and applied to whatever is plugged in: .mask(\"1 0 1 1\").seg(8). Code the importer could not turn into modules lands here, so the board still plays what the code plays. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments."
+ },
+ "swing": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nSwing\n▾\n⋯\nnext cycle\nswing 0.33 · 4 slices\n0.33\n▼\n▲\nSWING\n4\n▼\n▲\nSLICES\nabout this module\n▾",
+  "openH": 440,
+  "openW": 326,
+  "openText": "?\nSwing\n▾\n⋯\nnext cycle\nswing 0.33 · 4 slices\n0.33\n▼\n▲\nSWING\n4\n▼\n▲\nSLICES\nabout this module\n▾\nGives the pattern a swing or shuffle feel: swingBy(1/3, 4) cuts each cycle into 4 slices and delays the second half of every slice. The swing knob is how far, as a fraction of that half: 0 does nothing, about 0.33 is a classic triplet swing. Choose the slices so a half-slice is the note length you want to swing (4 slices swings eighth notes in a 4-beat cycle)."
+ },
+ "degrade": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nDegrade\n▾\n⋯\n0.25\n▼\n▲\nDEGRADEBY\nabout this module\n▾",
+  "openH": 221,
+  "openW": 274,
+  "openText": "?\nDegrade\n▾\n⋯\n0.25\n▼\n▲\nDEGRADEBY\nabout this module\n▾\nRandomly drops some events: degradeBy(0.25) loses about a quarter of them, differently each cycle."
+ },
+ "shuffle": {
+  "w": 214,
+  "h": 199,
+  "folds": 1,
+  "text": "?\nShuffle\n▾\n⋯\nmode\nshuffle: each slice once\nscramble: slices may repeat\n4\n▼\n▲\nSLICES\n0\n▼\n▲\nFREEZE\nabout this module\n▾",
+  "openH": 281,
+  "openW": 274,
+  "openText": "?\nShuffle\n▾\n⋯\nmode\nshuffle: each slice once\nscramble: slices may repeat\n4\n▼\n▲\nSLICES\n0\n▼\n▲\nFREEZE\nabout this module\n▾\nCuts the pattern into slices and plays them in a new order every cycle. Shuffle plays every slice once; scramble picks slices at random, so some repeat and some are missing. Freeze picks one variation and repeats it."
+ },
+ "sometimes": {
+  "w": 214,
+  "h": 199,
+  "folds": 1,
+  "text": "?\nSometimes\n▾\n⋯\nchange\nplay twice\nup an octave\ndown an octave\ndouble speed\nreverse\n0.3\n▼\n▲\nCHANCE\n0\n▼\n▲\nFREEZE\nabout this module\n▾",
+  "openH": 266,
+  "openW": 274,
+  "openText": "?\nSometimes\n▾\n⋯\nchange\nplay twice\nup an octave\ndown an octave\ndouble speed\nreverse\n0.3\n▼\n▲\nCHANCE\n0\n▼\n▲\nFREEZE\nabout this module\n▾\nChanges some events at random and leaves the rest alone: sometimesBy(0.3, ...) changes about 3 in 10. Pick what happens to the chosen ones. Freeze picks one variation and repeats it."
+ },
+ "euclid": {
+  "w": 266,
+  "h": 283,
+  "folds": 2,
+  "text": "?\nEuclid\n3 of 8\n▾\n⋯\n3\n▼\n▲\nHITS\n8\n▼\n▲\nSTEPS\nsettings\n▾\nabout this module\n▾",
+  "openH": 513,
+  "openW": 274,
+  "openText": "?\nEuclid\n3 of 8\n▾\n⋯\n3\n▼\n▲\nHITS\n8\n▼\n▲\nSTEPS\nsettings\n▾\nhits last\na short hit\nuntil the next hit\n0\n▼\n▲\nROTATE\nabout this module\n▾\nSpreads some hits as evenly as possible over some steps: euclid(3,8) is a classic rhythm. Rotate moves where the pattern starts, so the same rhythm lands in a different place (euclidRot). Held makes each hit last until the next one (euclidLegato), for long notes instead of short ones."
+ },
+ "every": {
+  "w": 266,
+  "h": 279,
+  "folds": 1,
+  "text": "?\nEvery N\nreverse every 4\n▾\n⋯\nthen\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\n4\n▼\n▲\nEVERY\nabout this module\n▾",
+  "openH": 319,
+  "openW": 274,
+  "openText": "?\nEvery N\nreverse every 4\n▾\n⋯\nthen\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\n4\n▼\n▲\nEVERY\nabout this module\n▾\nEvery Nth cycle, does something different to the pattern."
+ },
+ "mask": {
+  "w": 214,
+  "h": 115,
+  "folds": 1,
+  "text": "?\nMask\n▾\n⋯\nmask\nabout this module\n▾",
+  "openH": 197,
+  "openW": 274,
+  "openText": "?\nMask\n▾\n⋯\nmask\nabout this module\n▾\nLets the pattern through only where the mask says 1 and silences it where it says 0: mask(\"1 0 1 1\") plays three of four steps, mask(\"<0 0 1 1>/16\") brings it in after 32 cycles. Written as mini-notation, so < > and / work."
+ },
+ "chop": {
+  "w": 214,
+  "h": 199,
+  "folds": 1,
+  "text": "?\nChop\n▾\n⋯\nhow\nchop: slices in order\nstriate: slices interleaved\n8\n▼\n▲\nPIECES\nabout this module\n▾",
+  "openH": 266,
+  "openW": 274,
+  "openText": "?\nChop\n▾\n⋯\nhow\nchop: slices in order\nstriate: slices interleaved\n8\n▼\n▲\nPIECES\nabout this module\n▾\nCuts every sound into pieces, for breaks and loops: chop(8) plays each sample as 8 short slices in a row; striate(8) interleaves the slices instead. For recorded samples."
+ },
+ "slice": {
+  "w": 346,
+  "h": 363,
+  "folds": 1,
+  "text": "?\nSlice\n▾\n⋯\nPlug in a Source with a GitHub file to see the parts on its picture.\norder\nhow\nslice: parts as they are\nsplice: each part fills its step\n4\n▼\n▲\nPARTS\nabout this module\n▾",
+  "openH": 594,
+  "openW": 346,
+  "openText": "?\nSlice\n▾\n⋯\nPlug in a Source with a GitHub file to see the parts on its picture.\norder\nhow\nslice: parts as they are\nsplice: each part fills its step\n4\n▼\n▲\nPARTS\nabout this module\n▾\nCuts a recorded sound into equal parts and plays them in the order you write: slice(4, \"0 2 1 3\") plays the 1st, 3rd, 2nd and 4th quarter of the file (counting from 0). The order is mini-notation, so ~ (rest), <a b>, [a b] and *2 work. Splice also speeds or slows each part so it exactly fills its step, which keeps a break in time. The order decides which part is heard at each moment; a rhythm plugged into the Sample just switches moments on or off, so a rest in it skips whichever part falls there. The numbers count the whole file: a start or end set on the Sample Source is replaced by the slice. With a Sample Source plugged in, the picture shows where the parts lie."
+ },
+ "loopat": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nLoop at\n▾\n⋯\n2\n▼\n▲\nCYCLES\nabout this module\n▾",
+  "openH": 235,
+  "openW": 274,
+  "openText": "?\nLoop at\n▾\n⋯\n2\n▼\n▲\nCYCLES\nabout this module\n▾\nFits a recorded loop (a break) to a number of cycles: loopAt(2) plays the whole sample over two cycles, changing its speed to fit. For samples."
+ },
+ "when": {
+  "w": 214,
+  "h": 146,
+  "folds": 1,
+  "text": "?\nWhen\n▾\n⋯\ncycles\nthen\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nabout this module\n▾",
+  "openH": 228,
+  "openW": 274,
+  "openText": "?\nWhen\n▾\n⋯\ncycles\nthen\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nabout this module\n▾\nDoes something different to the pattern in the cycles where a 1 comes up: when(\"<0 0 0 1>\", rev) reverses every fourth cycle. Like Every N, but you choose the cycles yourself, with < > and ! in the mask."
+ },
+ "superimpose": {
+  "w": 214,
+  "h": 115,
+  "folds": 1,
+  "text": "?\nSuperimpose\n▾\n⋯\ncopy\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nabout this module\n▾",
+  "openH": 168,
+  "openW": 274,
+  "openText": "?\nSuperimpose\n▾\n⋯\ncopy\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nabout this module\n▾\nPlays the pattern and, on top of it, a changed copy: superimpose(x => x.transpose(12)) adds the same notes an octave higher."
+ },
+ "off": {
+  "w": 214,
+  "h": 199,
+  "folds": 1,
+  "text": "?\nOff\n▾\n⋯\ncopy\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\n0.125\n▼\n▲\nLATER BY\nabout this module\n▾",
+  "openH": 266,
+  "openW": 274,
+  "openText": "?\nOff\n▾\n⋯\ncopy\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\n0.125\n▼\n▲\nLATER BY\nabout this module\n▾\nPlays the pattern and a copy of it shifted in time and changed: off(1/8, x => x.transpose(7)) adds an echo an eighth of a cycle later, a fifth higher."
+ },
+ "jux": {
+  "w": 214,
+  "h": 206,
+  "folds": 1,
+  "text": "?\nJux\n▾\n⋯\nright side\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\n1\n▼\n▲\nWIDTH\nabout this module\n▾",
+  "openH": 303,
+  "openW": 274,
+  "openText": "?\nJux\n▾\n⋯\nright side\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\n1\n▼\n▲\nWIDTH\nabout this module\n▾\nStereo trick: the pattern plays on the left and a changed copy plays on the right, jux(rev) puts it forwards on one side and backwards on the other. Width below 1 keeps the sides closer together. It sets the pan, so it replaces a Pan module on the same part."
+ },
+ "echo": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nEcho\n▾\n⋯\n3\n▼\n▲\nTIMES\n0.125\n▼\n▲\nAPART\n0.5\n▼\n▲\nVOLUME\nabout this module\n▾",
+  "openH": 280,
+  "openW": 274,
+  "openText": "?\nEcho\n▾\n⋯\n3\n▼\n▲\nTIMES\n0.125\n▼\n▲\nAPART\n0.5\n▼\n▲\nVOLUME\nabout this module\n▾\nRepeats every event a few times, each repeat quieter: echo(3, 1/8, 0.5) plays it three more times, an eighth of a cycle apart, each at half the volume of the one before. It works on the pattern, so it also echoes the notes, not just the sound. It sets the volume, so it replaces a gain on the same part."
+ },
+ "iter": {
+  "w": 214,
+  "h": 199,
+  "folds": 1,
+  "text": "?\nIter\n▾\n⋯\ndirection\nforward\nback\n4\n▼\n▲\nSTEPS\nabout this module\n▾",
+  "openH": 266,
+  "openW": 274,
+  "openText": "?\nIter\n▾\n⋯\ndirection\nforward\nback\n4\n▼\n▲\nSTEPS\nabout this module\n▾\nStarts the pattern one step further along each cycle, so a melody slowly rotates: iter(4) comes back to the start after four cycles. Back reverses the direction."
+ },
+ "palindrome": {
+  "w": 214,
+  "h": 84,
+  "folds": 1,
+  "text": "?\nPalindrome\n▾\n⋯\nabout this module\n▾",
+  "openH": 151,
+  "openW": 274,
+  "openText": "?\nPalindrome\n▾\n⋯\nabout this module\n▾\nPlays the pattern forwards, then backwards, and so on: one cycle forwards, the next one reversed. Over two cycles it makes a melody go there and back."
+ },
+ "segment": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nSegment\n▾\n⋯\n8\n▼\n▲\nPER CYCLE\nabout this module\n▾",
+  "openH": 324,
+  "openW": 274,
+  "openText": "?\nSegment\n▾\n⋯\n8\n▼\n▲\nPER CYCLE\nabout this module\n▾\nLooks at the pattern a fixed number of times per cycle and plays what it finds there: segment(8) looks eight evenly spaced places in each cycle (a pattern with gaps there gives fewer than eight, a chord gives its notes at each). It is how a smooth, changing value (a wave or a random number) becomes steps. It samples the pattern: a pattern that is already busier than that loses events, and a very large number is refused."
+ },
+ "linger": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nLinger\n▾\n⋯\n0.25\n▼\n▲\nPART KEPT\nabout this module\n▾",
+  "openH": 221,
+  "openW": 274,
+  "openText": "?\nLinger\n▾\n⋯\n0.25\n▼\n▲\nPART KEPT\nabout this module\n▾\nKeeps only the first part of each cycle and repeats it to fill the cycle: linger(0.25) loops the first quarter four times, a stutter."
+ },
+ "hurry": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nHurry\n▾\n⋯\n2\n▼\n▲\nRATE\nabout this module\n▾",
+  "openH": 280,
+  "openW": 274,
+  "openText": "?\nHurry\n▾\n⋯\n2\n▼\n▲\nRATE\nabout this module\n▾\nSpeeds the pattern up and plays the samples faster too, so they rise in pitch with it: hurry(2) is twice as fast and an octave higher. Below 1 it slows everything down. It multiplies the sample speed (hurry(2) on a sample already at speed 3 plays it at 6), so it stays as written on a line that also sets speed."
+ },
+ "chunk": {
+  "w": 214,
+  "h": 230,
+  "folds": 1,
+  "text": "?\nChunk\n▾\n⋯\nchange\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\ndirection\nforward\nback\n4\n▼\n▲\nPARTS\nabout this module\n▾",
+  "openH": 312,
+  "openW": 274,
+  "openText": "?\nChunk\n▾\n⋯\nchange\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\ndirection\nforward\nback\n4\n▼\n▲\nPARTS\nabout this module\n▾\nSplits each cycle into parts and changes one part per cycle, moving along: chunk(4, …) changes the first quarter in cycle one, the second in cycle two, and so on. Back runs the other way."
+ },
+ "inside": {
+  "w": 214,
+  "h": 230,
+  "folds": 1,
+  "text": "?\nInside\n▾\n⋯\nchange\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nworks\ninside each cycle\nacross several cycles\n2\n▼\n▲\nBY\nabout this module\n▾",
+  "openH": 312,
+  "openW": 274,
+  "openText": "?\nInside\n▾\n⋯\nchange\nreverse\nfast ×2\nslow ÷2\nrepeat ×2\nup an octave\ndown an octave\nup a fifth\na hair later\nworks\ninside each cycle\nacross several cycles\n2\n▼\n▲\nBY\nabout this module\n▾\nChanges the pattern as if it were stretched over several cycles, then squeezes it back: inside(2, rev) reverses each half-cycle on its own instead of the whole cycle. Outside is the opposite, working over several cycles at once."
+ },
+ "press": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nPress\n▾\n⋯\n0.5\n▼\n▲\nHOW LATE\nabout this module\n▾",
+  "openH": 250,
+  "openW": 274,
+  "openText": "?\nPress\n▾\n⋯\n0.5\n▼\n▲\nHOW LATE\nabout this module\n▾\nMoves each event later within its own slot, so it is played late and short: press at 0.5 starts every event halfway through its step. At 0 nothing moves. A way to put a groove on a straight pattern."
+ },
+ "addnotes": {
+  "w": 214,
+  "h": 115,
+  "folds": 1,
+  "text": "?\nAdd notes\n▾\n⋯\nsemitones\nabout this module\n▾",
+  "openH": 212,
+  "openW": 274,
+  "openText": "?\nAdd notes\n▾\n⋯\nsemitones\nabout this module\n▾\nAdds semitones to the notes, following a pattern: add(note(\"<0 3 7>\")) moves every note up by 0, then 3, then 7 semitones, one value per cycle. A way to move a riff through a chord progression. Notes come out as numbers, which sound the same."
+ },
+ "stack": {
+  "w": 214,
+  "h": 165,
+  "folds": 1,
+  "text": "Stack\n▾\n⋯\n?\nin 1\n?\nin 2\nout\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾",
+  "openH": 203,
+  "openW": 274,
+  "openText": "Stack\n▾\n⋯\n?\nin 1\n?\nin 2\nout\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾\nPlays several patterns at the same time: stack(a, b)."
+ },
+ "mixer": {
+  "w": 420,
+  "h": 353,
+  "folds": 1,
+  "text": "Mixer\n▾\n⋯\n1\n2\n3\n1.00\nM\nS\n1.00\nM\nS\n1.00\nM\nS\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾",
+  "openH": 465,
+  "openW": 420,
+  "openText": "Mixer\n▾\n⋯\n1\n2\n3\n1.00\nM\nS\n1.00\nM\nS\n1.00\nM\nS\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾\nPlays several parts at the same time, like Stack, with a fader, pan, mute and solo for each. Volume scales the part after its effects (postgain), so it keeps its own balance. The moving bars show when each input plays and how hard (drawn from the played notes, before the fader), not a measured level."
+ },
+ "cat": {
+  "w": 214,
+  "h": 165,
+  "folds": 1,
+  "text": "Sequence\n▾\n⋯\n?\nin 1\n?\nin 2\nout\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾",
+  "openH": 203,
+  "openW": 274,
+  "openText": "Sequence\n▾\n⋯\n?\nin 1\n?\nin 2\nout\ninputs\n2\n3\n4\n5\n6\nabout this module\n▾\nPlays patterns one after another, one cycle each: cat(a, b)."
+ },
+ "arrange": {
+  "w": 214,
+  "h": 264,
+  "folds": 2,
+  "text": "Arrange\n▾\n⋯\n?\nin 1\n?\nin 2\n?\nin 3\n?\norder\nout\n4\n4\n4\n3 sections · 12 cycles\n▾\nabout this module\n▾",
+  "openH": 439,
+  "openW": 274,
+  "openText": "Arrange\n▾\n⋯\n?\nin 1\n?\nin 2\n?\nin 3\n?\norder\nout\n4\n4\n4\n3 sections · 12 cycles\n▾\nsections\n2\n3\n4\n5\n6\ncycles\nabout this module\n▾\nLays out a song: each input plays for its own number of cycles, one after another, then it starts over: arrange([4, a], [8, b]). Plug a Number Pattern into \"order\" to say which section plays when and for how long, like 1@4 2@8 1@4 (section 1 for 4 cycles, section 2 for 8, section 1 again for 4)."
+ },
+ "filter": {
+  "w": 326,
+  "h": 454,
+  "folds": 2,
+  "text": "?\nFilter\nlow-pass 800 Hz\n▾\n⋯\nenvelope off: drag the top corner up to open the filter\ntype\n800\n▼\n▲\nLPF\n1\n▼\n▲\nLPQ\n12db · envelope off\n▾\nabout this module\n▾",
+  "openH": 607,
+  "openW": 326,
+  "openText": "?\nFilter\nlow-pass 800 Hz\n▾\n⋯\nenvelope off: drag the top corner up to open the filter\ntype\n800\n▼\n▲\nLPF\n1\n▼\n▲\nLPQ\n12db · envelope off\n▾\nslope\n12 dB (gentle)\n24 dB (steeper)\nladder (aggressive)\n0\n▼\n▲\nENV\n0.01\n▼\n▲\nATTACK\n0.15\n▼\n▲\nDECAY\n0.2\n▼\n▲\nSUSTAIN\nabout this module\n▾\nRemoves highs (lpf), lows (hpf) or everything but a band (bpf)."
+ },
+ "delay": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nDelay\n▾\n⋯\nhit\nnext cycle\n0.4\n▼\n▲\nDELAY\n0.25\n▼\n▲\nDELAYTIME\n0.5\n▼\n▲\nDELAYFEEDBACK\nabout this module\n▾",
+  "openH": 351,
+  "openW": 326,
+  "openText": "?\nDelay\n▾\n⋯\nhit\nnext cycle\n0.4\n▼\n▲\nDELAY\n0.25\n▼\n▲\nDELAYTIME\n0.5\n▼\n▲\nDELAYFEEDBACK\nabout this module\n▾\nEchoes: delay is how loud, delaytime how far apart, delayfeedback how many repeats."
+ },
+ "harmonics": {
+  "w": 420,
+  "h": 345,
+  "folds": 1,
+  "text": "?\nHarmonics\n▾\n⋯\nAll notes\nOnly some notes\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n1 · the note · 1.00\nSaw\nSquare\nTriangle\nHollow\nSoft\nBell\nSine\nClear\nwave\nmade from the bars (hear exactly what you draw)\nfilter the Instrument's wave (bars multiply its harmonics)\nabout this module\n▾",
+  "openH": 665,
+  "openW": 420,
+  "openText": "?\nHarmonics\n▾\n⋯\nAll notes\nOnly some notes\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n1 · the note · 1.00\nSaw\nSquare\nTriangle\nHollow\nSoft\nBell\nSine\nClear\nwave\nmade from the bars (hear exactly what you draw)\nfilter the Instrument's wave (bars multiply its harmonics)\nabout this module\n▾\nBuilds the sound from its harmonics. Switch to \"Only some notes\" to shape just certain notes (for example a bright 5th harmonic only on C and G): pick the notes on the little keyboard and draw their bars. Only the picked notes use the bars; every other note keeps the Instrument's own sound, untouched. That works when the Instrument is plugged straight into a Melody Sequencer or a Note Pattern. A note is a stack of harmonics: 1 is the note itself, 2 the octave above, 3 the octave and a fifth, 4 two octaves, and so on. Each bar is how loud that harmonic is: raise bar 3 and the fifth above the octave rings out; pull a bar to zero and it disappears. By default the wave is made from the bars alone, so what you hear is what you draw (the Instrument's own wave is replaced). The other choice filters the Instrument's wave: each bar then multiplies that wave's own harmonics, which only works on sawtooth, square and triangle. It writes .partials([...])."
+ },
+ "reverb": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nReverb\n▾\n⋯\n0.5\n▼\n▲\nROOM\n2\n▼\n▲\nROOMSIZE\nabout this module\n▾",
+  "openH": 351,
+  "openW": 326,
+  "openText": "?\nReverb\n▾\n⋯\n0.5\n▼\n▲\nROOM\n2\n▼\n▲\nROOMSIZE\nabout this module\n▾\nAdds a room around the sound: room is how much, roomsize how big."
+ },
+ "distortion": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nDistortion\n▾\n⋯\npurple: distort 2.0\n2\n▼\n▲\nDISTORT\n16\n▼\n▲\nCRUSH\n0\n▼\n▲\nSHAPE\nabout this module\n▾",
+  "openH": 395,
+  "openW": 326,
+  "openText": "?\nDistortion\n▾\n⋯\npurple: distort 2.0\n2\n▼\n▲\nDISTORT\n16\n▼\n▲\nCRUSH\n0\n▼\n▲\nSHAPE\nabout this module\n▾\nCrunch: distort overdrives the sound, crush lowers its bit depth. Shape bends the wave the same way as distort but more gently: its top setting is about the same as distort 3.7, while distort keeps going up to a hard clip."
+ },
+ "vibrato": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nVibrato\n▾\n⋯\n+ half the depth\n− half the depth\npitch over 1 s: 5.0 wobbles, ±0.50 semitones\n5\n▼\n▲\nVIB\n0.5\n▼\n▲\nVIBMOD\nabout this module\n▾",
+  "openH": 351,
+  "openW": 326,
+  "openText": "?\nVibrato\n▾\n⋯\n+ half the depth\n− half the depth\npitch over 1 s: 5.0 wobbles, ±0.50 semitones\n5\n▼\n▲\nVIB\n0.5\n▼\n▲\nVIBMOD\nabout this module\n▾\nWobbles the pitch up and down, like a singer or a violinist."
+ },
+ "pulsewidth": {
+  "w": 326,
+  "h": 296,
+  "folds": 1,
+  "text": "?\nPulse width\n▾\n⋯\n0.5\n▼\n▲\nPW\n1\n▼\n▲\nPWRATE\n0.3\n▼\n▲\nPWSWEEP\nabout this module\n▾",
+  "openH": 393,
+  "openW": 326,
+  "openText": "?\nPulse width\n▾\n⋯\n0.5\n▼\n▲\nPW\n1\n▼\n▲\nPWRATE\n0.3\n▼\n▲\nPWSWEEP\nabout this module\n▾\nShapes the Pulse wave: how wide each pulse is, and how much that width swings back and forth. A swinging width gives the swirling, nasal buzz of old home-computer chips (the SID in the Commodore 64). It only works on an Instrument set to the pulse wave."
+ },
+ "vowel": {
+  "w": 214,
+  "h": 115,
+  "folds": 1,
+  "text": "?\nVowel\n▾\n⋯\nvowel\na\ne\ni\no\nu\nae\naa\noe\nue\ny\nuh\nun\nen\nan\non\nabout this module\n▾",
+  "openH": 153,
+  "openW": 274,
+  "openText": "?\nVowel\n▾\n⋯\nvowel\na\ne\ni\no\nu\nae\naa\noe\nue\ny\nuh\nun\nen\nan\non\nabout this module\n▾\nA formant filter that makes the sound talk: it shapes it into a vowel like \"ah\" or \"oo\"."
+ },
+ "djf": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nDJ filter\n▾\n⋯\n0.5\n▼\n▲\nDJF\nabout this module\n▾",
+  "openH": 280,
+  "openW": 274,
+  "openText": "?\nDJ filter\n▾\n⋯\n0.5\n▼\n▲\nDJF\nabout this module\n▾\nOne knob, like a DJ mixer: turn left of the middle for a low-pass, right of it for a high-pass. In Strudel this filter works on the whole orbit (mix bus) the sound plays on, so it also filters every other sound on the same orbit. To filter only one part, put an Orbit module in front of it."
+ },
+ "lofi": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nLo-fi\n▾\n⋯\ncoarse 1: no change\n1\n▼\n▲\nCOARSE\nabout this module\n▾",
+  "openH": 380,
+  "openW": 326,
+  "openText": "?\nLo-fi\n▾\n⋯\ncoarse 1: no change\n1\n▼\n▲\nCOARSE\nabout this module\n▾\nFake-resampling for a gritty, low-sample-rate sound (coarse): it keeps one sample in every few and holds it. Add bit-crushing with Distortion."
+ },
+ "pitchenv": {
+  "w": 326,
+  "h": 313,
+  "folds": 1,
+  "text": "?\nPitch env\n▾\n⋯\n+12 st\n−12 st\n+12 st at the start, settled in 0.21 s\n12\n▼\n▲\nPENV\n0.01\n▼\n▲\nPATTACK\n0.2\n▼\n▲\nPDECAY\nabout this module\n▾",
+  "openH": 366,
+  "openW": 326,
+  "openText": "?\nPitch env\n▾\n⋯\n+12 st\n−12 st\n+12 st at the start, settled in 0.21 s\n12\n▼\n▲\nPENV\n0.01\n▼\n▲\nPATTACK\n0.2\n▼\n▲\nPDECAY\nabout this module\n▾\nBends the pitch of every note and settles back: a downward bend makes kick-drum thumps and laser zaps."
+ },
+ "fm": {
+  "w": 420,
+  "h": 784,
+  "folds": 2,
+  "text": "?\nFM\n▾\n⋯\nPresets: pick a sound…\nElectric piano\nBell\nBass\nBrass\nMarimba\nMetal clang\nAlgorithm…\nbars\ntune\nroutes\n1\n2\n3\n4\npick a shaker, then drag its rings\n1 ×1\nfb 0\nnote\n1.5\nattack 0.00 s · decay 0.40 s · sustain 40%\nwave of 1\nBars: one per shaker, the note you hear at the bottom. Drag a ring on a bar sideways for that shaker's pitch (longer is higher). Drag the ring on an arm sideways for how hard it shakes the one below. The orange ring is feedback: the shaker shakes itself, which brightens and roughens the tone (it is not the Distortion effect). The numbers sit in the left edge (pitch and feedback) and the right edge (how hard). The coloured line is the wave, pinched through each bar and coloured like the shaker it belongs to (green is the note you hear). Under a shaker it is what that shaker sends down, so a bigger index makes it wider. Below it, the envelope of the picked shaker: drag the first dot for attack, the second for decay and sustain.\n1.5\n▼\n▲\nFM\n1\n▼\n▲\nFMH\ndecay 0.4 · sustain 0.4 · 1 modulator\n▾\nabout this module\n▾",
+  "openH": 1122,
+  "openW": 420,
+  "openText": "?\nFM\n▾\n⋯\nPresets: pick a sound…\nElectric piano\nBell\nBass\nBrass\nMarimba\nMetal clang\nAlgorithm…\nbars\ntune\nroutes\n1\n2\n3\n4\npick a shaker, then drag its rings\n1 ×1\nfb 0\nnote\n1.5\nattack 0.00 s · decay 0.40 s · sustain 40%\nwave of 1\nBars: one per shaker, the note you hear at the bottom. Drag a ring on a bar sideways for that shaker's pitch (longer is higher). Drag the ring on an arm sideways for how hard it shakes the one below. The orange ring is feedback: the shaker shakes itself, which brightens and roughens the tone (it is not the Distortion effect). The numbers sit in the left edge (pitch and feedback) and the right edge (how hard). The coloured line is the wave, pinched through each bar and coloured like the shaker it belongs to (green is the note you hear). Under a shaker it is what that shaker sends down, so a bigger index makes it wider. Below it, the envelope of the picked shaker: drag the first dot for attack, the second for decay and sustain.\n1.5\n▼\n▲\nFM\n1\n▼\n▲\nFMH\ndecay 0.4 · sustain 0.4 · 1 modulator\n▾\n0.4\n▼\n▲\nFMDECAY\n0.4\n▼\n▲\nFMSUSTAIN\n0\n▼\n▲\nFM2\n0\n▼\n▲\nFM11\n0\n▼\n▲\nFM22\n1\n▼\n▲\nFMH2\n0\n▼\n▲\nFM3\n1\n▼\n▲\nFMH3\n0\n▼\n▲\nFM4\n1\n▼\n▲\nFMH4\n0\n▼\n▲\nFM33\n0\n▼\n▲\nFM44\nabout this module\n▾\nFM synthesis: one oscillator (the modulator) shakes the pitch of another (the note you hear) so fast that it adds new overtones, turning a plain sine into bells, electric pianos and growly basses. Index is how hard it shakes, harmonic is its pitch compared with the note, and decay and sustain say how long the brightness lasts. Use it after a synth wave, and start from a preset.\nRead more about FM ▸"
+ },
+ "pan": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nPan\n▾\n⋯\n0.5\n▼\n▲\nPAN\nabout this module\n▾",
+  "openH": 221,
+  "openW": 274,
+  "openText": "?\nPan\n▾\n⋯\n0.5\n▼\n▲\nPAN\nabout this module\n▾\nPlaces the sound in the stereo field: 0 is hard left, 0.5 the middle, 1 hard right. Plug a Wave into it for an auto-pan."
+ },
+ "fx": {
+  "w": 214,
+  "h": 260,
+  "folds": 1,
+  "text": "?\nEffects\n▾\n⋯\nreverb\n0.40\ndelay\n0.35\ndistortion\n2.0\nphaser\n1.00 Hz\ntremolo\n4.0 Hz\nabout this module\n▾",
+  "openH": 343,
+  "openW": 274,
+  "openText": "?\nEffects\n▾\n⋯\nreverb\n0.40\ndelay\n0.35\ndistortion\n2.0\nphaser\n1.00 Hz\ntremolo\n4.0 Hz\nabout this module\n▾\nA rack of effects in one module: reverb, delay, distortion, phaser and tremolo. Tap a tile to switch it on or off, drag across it to set how much. Only the tiles that are on appear in the code."
+ },
+ "orbit": {
+  "w": 214,
+  "h": 115,
+  "folds": 1,
+  "text": "?\nOrbit\n▾\n⋯\norbit\n1\n2\n3\n4\n5\n6\n7\n8\nabout this module\n▾",
+  "openH": 182,
+  "openW": 274,
+  "openText": "?\nOrbit\n▾\n⋯\norbit\n1\n2\n3\n4\n5\n6\n7\n8\nabout this module\n▾\nPicks the mix bus (orbit) a sound plays on. Reverb and delay are shared by everything on the same orbit, so give a part its own orbit to keep its reverb and delay separate: .orbit(2)."
+ },
+ "tremolo": {
+  "w": 326,
+  "h": 384,
+  "folds": 1,
+  "text": "?\nTremolo\n▾\n⋯\nvolume over 1 s: 4.0 wobbles, down to 0%\nspeed in\nHz\nwobbles per cycle\nshape\nauto\n4\n▼\n▲\nSPEED\n1\n▼\n▲\nTREMOLODEPTH\nabout this module\n▾",
+  "openH": 436,
+  "openW": 326,
+  "openText": "?\nTremolo\n▾\n⋯\nvolume over 1 s: 4.0 wobbles, down to 0%\nspeed in\nHz\nwobbles per cycle\nshape\nauto\n4\n▼\n▲\nSPEED\n1\n▼\n▲\nTREMOLODEPTH\nabout this module\n▾\nAmplitude modulation: the volume wobbles up and down. Set the speed in Hz, or lock it to the tempo."
+ },
+ "phaser": {
+  "w": 326,
+  "h": 394,
+  "folds": 1,
+  "text": "?\nPhaser\n▾\n⋯\n100\n1k\n8k\nwhat gets through, by frequency\nnotch swings around 1000 Hz, 1.00 sweeps a second\n1\n▼\n▲\nSPEED\n0.75\n▼\n▲\nPHASERDEPTH\n1k\n▼\n▲\nPHASERCENTER\n2000\n▼\n▲\nPHASERSWEEP\nabout this module\n▾",
+  "openH": 432,
+  "openW": 326,
+  "openText": "?\nPhaser\n▾\n⋯\n100\n1k\n8k\nwhat gets through, by frequency\nnotch swings around 1000 Hz, 1.00 sweeps a second\n1\n▼\n▲\nSPEED\n0.75\n▼\n▲\nPHASERDEPTH\n1k\n▼\n▲\nPHASERCENTER\n2000\n▼\n▲\nPHASERSWEEP\nabout this module\n▾\nA swirling, sweeping sound made by moving notches through the frequencies."
+ },
+ "compressor": {
+  "w": 326,
+  "h": 348,
+  "folds": 2,
+  "text": "?\nCompressor\n▾\n⋯\nlevel in → out\nlevel over time\nthreshold -20 dB · ratio 4.0:1\n-20\n▼\n▲\nTHRESHOLD\n4\n▼\n▲\nRATIO\nknee 10 · attack 0.003 · release 0.1\n▾\nabout this module\n▾",
+  "openH": 500,
+  "openW": 326,
+  "openText": "?\nCompressor\n▾\n⋯\nlevel in → out\nlevel over time\nthreshold -20 dB · ratio 4.0:1\n-20\n▼\n▲\nTHRESHOLD\n4\n▼\n▲\nRATIO\nknee 10 · attack 0.003 · release 0.1\n▾\n10\n▼\n▲\nKNEE\n0.003\n▼\n▲\nATTACK\n0.1\n▼\n▲\nRELEASE\nabout this module\n▾\nEvens out the volume: anything louder than the threshold is turned down by the ratio. Written as compressor(\"threshold:ratio:knee:attack:release\")."
+ },
+ "acid": {
+  "w": 214,
+  "h": 168,
+  "folds": 1,
+  "text": "?\nAcid\n▾\n⋯\n0.5\n▼\n▲\nACIDENV\nabout this module\n▾",
+  "openH": 250,
+  "openW": 274,
+  "openText": "?\nAcid\n▾\n⋯\n0.5\n▼\n▲\nACIDENV\nabout this module\n▾\nA 303-style squelch: a low filter that opens on every note and snaps shut again. Written as a small acidenv() helper at the top of the code, then .acidenv(amount). Plug a Slider into amount to play it live."
+ },
+ "duck": {
+  "w": 214,
+  "h": 249,
+  "folds": 1,
+  "text": "Duck\n▾\n⋯\n?\ntrigger\n?\nducked\nout\norbit\n2\n3\n4\n5\n6\n7\n8\n0.8\n▼\n▲\nDUCKDEPTH\n0.16\n▼\n▲\nDUCKATTACK\nabout this module\n▾",
+  "openH": 361,
+  "openW": 274,
+  "openText": "Duck\n▾\n⋯\n?\ntrigger\n?\nducked\nout\norbit\n2\n3\n4\n5\n6\n7\n8\n0.8\n▼\n▲\nDUCKDEPTH\n0.16\n▼\n▲\nDUCKATTACK\nabout this module\n▾\nSidechain: every hit of a trigger sound (usually the kick, but any sound works) dips the ducked sounds and lets them swell back. Plug one or several sounds into trigger and into ducked. The ducked sounds share one orbit (mix bus), which the triggers duck. Everything comes out together, so plug the output into Output."
+ },
+ "pianoroll": {
+  "w": 264,
+  "h": 193,
+  "folds": 1,
+  "text": "?\nPiano Roll\n▾\n⋯\nabout this module\n▾",
+  "openH": 275,
+  "openW": 274,
+  "openText": "?\nPiano Roll\n▾\n⋯\nabout this module\n▾\nShows the notes (or drum hits) coming from the modules before it, scrolling past a playhead. View only: it passes the sound through untouched and adds nothing to the code."
+ },
+ "punchcard": {
+  "w": 264,
+  "h": 193,
+  "folds": 1,
+  "text": "?\nPunchcard\n▾\n⋯\nabout this module\n▾",
+  "openH": 275,
+  "openW": 274,
+  "openText": "?\nPunchcard\n▾\n⋯\nabout this module\n▾\nA grid of the events from the modules before it: one row per pitch or sound, time left to right, two cycles at a time. View only: it passes the sound through untouched and adds nothing to the code."
+ },
+ "spiral": {
+  "w": 264,
+  "h": 193,
+  "folds": 1,
+  "text": "?\nSpiral\n▾\n⋯\nabout this module\n▾",
+  "openH": 275,
+  "openW": 274,
+  "openText": "?\nSpiral\n▾\n⋯\nabout this module\n▾\nThe events from the modules before it winding outwards, one turn per cycle, with a sweeping playhead. View only: it passes the sound through untouched and adds nothing to the code."
+ },
+ "pitchwheel": {
+  "w": 264,
+  "h": 193,
+  "folds": 1,
+  "text": "?\nPitch Wheel\n▾\n⋯\nabout this module\n▾",
+  "openH": 260,
+  "openW": 274,
+  "openText": "?\nPitch Wheel\n▾\n⋯\nabout this module\n▾\nThe twelve pitch classes on a circle; the notes sounding right now light up and join into a shape. View only: it passes the sound through untouched and adds nothing to the code."
+ },
+ "scope": {
+  "w": 264,
+  "h": 224,
+  "folds": 1,
+  "text": "?\nScope\n▾\n⋯\nshow\nwaveform\nspectrum\nabout this module\n▾",
+  "openH": 277,
+  "openW": 274,
+  "openText": "?\nScope\n▾\n⋯\nshow\nwaveform\nspectrum\nabout this module\n▾\nAn oscilloscope for this one sound. It writes .analyze(1), which tells Strudel to send a copy of the sound to analyser 1, and draws it."
+ },
+ "slider": {
+  "w": 214,
+  "h": 222,
+  "folds": 1,
+  "text": "Slider\n▾\n⋯\nmin\nmax\n800\n▼\n▲\nSLIDER\nabout this module\n▾",
+  "openH": 260,
+  "openW": 274,
+  "openText": "Slider\n▾\n⋯\nmin\nmax\n800\n▼\n▲\nSLIDER\nabout this module\n▾\nA number you can move while it plays: slider(value, min, max)."
+ },
+ "macro": {
+  "w": 214,
+  "h": 191,
+  "folds": 1,
+  "text": "Macro\n▾\n⋯\nmode\nsweep each knob's range\nmultiply each knob's setting\n0.5\n▼\n▲\nAMOUNT\nabout this module\n▾",
+  "openH": 318,
+  "openW": 274,
+  "openText": "Macro\n▾\n⋯\nmode\nsweep each knob's range\nmultiply each knob's setting\n0.5\n▼\n▲\nAMOUNT\nabout this module\n▾\nOne control for many knobs. Plug it into several knobs: in \"sweep\" mode it moves each knob across its own whole range (so one move opens a filter and brightens an FM sound together); in \"multiply\" mode it scales whatever each knob is set to (so one move changes the volume of several parts and keeps their balance)."
+ },
+ "wave": {
+  "w": 266,
+  "h": 343,
+  "folds": 1,
+  "text": "Wave\n▾\n⋯\nshape\nlow\nhigh\n4\n▼\n▲\nCYCLES\nabout this module\n▾",
+  "openH": 383,
+  "openW": 274,
+  "openText": "Wave\n▾\n⋯\nshape\nlow\nhigh\n4\n▼\n▲\nCYCLES\nabout this module\n▾\nA number that moves by itself: sine.range(200, 2000).slow(4) sweeps up and down."
+ },
+ "random": {
+  "w": 214,
+  "h": 292,
+  "folds": 1,
+  "text": "Random\n▾\n⋯\nchanges\nevery step\nevery cycle\nglide smoothly\nlow\nhigh\nnumbers\nany number\nwhole numbers only\n4\n▼\n▲\nSTEPS\n2\n▼\n▲\nGLIDE\n0\n▼\n▲\nFREEZE\nabout this module\n▾",
+  "openH": 389,
+  "openW": 274,
+  "openText": "Random\n▾\n⋯\nchanges\nevery step\nevery cycle\nglide smoothly\nlow\nhigh\nnumbers\nany number\nwhole numbers only\n4\n▼\n▲\nSTEPS\n2\n▼\n▲\nGLIDE\n0\n▼\n▲\nFREEZE\nabout this module\n▾\nA random number for any dial. It picks a new number every step by default; switch it to a new number every cycle, or to glide smoothly from one random value to the next. Plugged into a dial it takes that dial's range, and it can never go outside it."
+ },
+ "numpat": {
+  "w": 247,
+  "h": 115,
+  "folds": 1,
+  "text": "Number Pattern\n<400 1200>\n▾\n⋯\nnumbers\nabout this module\n▾",
+  "openH": 153,
+  "openW": 274,
+  "openText": "Number Pattern\n<400 1200>\n▾\n⋯\nnumbers\nabout this module\n▾\nA pattern of numbers in mini-notation, like <200 800> (one per cycle)."
+ },
+ "output": {
+  "w": 250,
+  "h": 203,
+  "folds": 2,
+  "text": "?\nOutput\n▾\n⋯\n120\n▼\n▲\nTEMPO\n1\n▼\n▲\nVOLUME\n4 beats · master effects off\n▾\nabout this module\n▾",
+  "openH": 393,
+  "openW": 274,
+  "openText": "?\nOutput\n▾\n⋯\n120\n▼\n▲\nTEMPO\n1\n▼\n▲\nVOLUME\n4 beats · master effects off\n▾\nbeats / cycle\n2\n3\n4\n5\n6\n8\n0\n▼\n▲\nPHASER\n0\n▼\n▲\nTREMOLO\nabout this module\n▾\nThe speakers. Every sound wired in becomes its own $: line, all playing together. The master knobs add one effect to everything at once: all(x => x.phaser(...))."
+ }
+}

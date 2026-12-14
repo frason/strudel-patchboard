@@ -16,7 +16,7 @@ const pseudo = (i) => { const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; retu
 
 // the delay's bars: the dry hit, then echo k at k times the delay time (in seconds), mix * feedback^(k-1) as tall. The picture is one cycle wide, `cycleSec` seconds long.
 export function delayBars(p, cycleSec = 1, maxEchoes = 24) {
-  const mix = clamp(Number(p.mix) || 0, 0, 1), time = clamp(Number(p.time) || 0.25, 0.01, 1), fb = clamp(Number(p.feedback) || 0, 0, 0.95);
+  const mix = clamp(Number(p.mix) || 0, 0, 1), time = clamp(p.time < 0 ? (3 / 16) * cycleSec : Number(p.time) || 0.25, 0.01, 1), fb = clamp(Number(p.feedback) || 0, 0, 0.95);
   const bars = [{ x: X0, h: 1, dry: true }];
   for (let k = 1; k <= maxEchoes; k++) {
     const x = X0 + ((X1 - X0) * time * k) / cycleSec, h = mix * fb ** (k - 1);

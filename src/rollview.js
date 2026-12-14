@@ -120,7 +120,7 @@ function view(node, ctl, { store, hooks, h }, kind) {
   const foot = h('div', { class: 'rollfoot' }, info, fitBtn);
   const wrap = h('div', { class: 'rollwrap' }, scroll, foot);
   let fit = false, events = null, cycles = 1, scale = 1, key = '', timer = 0, seq = 0, error = '', lastLay = null, selfEdit = false;
-  const editState = () => { const P = paramsOf(); return cycles === 1 && lastLay && hooks ? (kind === 'hits' ? (parseHitTree(P.text) ? { tree: true } : null) : parseEditable(P.text, P.vel, kind)) : null; };
+  const editState = () => { const P = paramsOf(); return !cable() && cycles === 1 && lastLay && hooks ? (kind === 'hits' ? (parseHitTree(P.text) ? { tree: true } : null) : parseEditable(P.text, P.vel, kind)) : null; };
   // ---- velocity bars (notes): drag a bar up or down to set how hard that note is played ----
   const VH = 18, velWord = (v) => String(Math.round(Math.min(1, Math.max(0.05, v)) * 20) / 20);
   let velDrag = false;   // while a bar is held the bars are not rebuilt (that would drop the pointer: the drag would stop after the first change)
@@ -169,7 +169,7 @@ function view(node, ctl, { store, hooks, h }, kind) {
     if (kind === 'notes') {
       const lay = rollLayout(events, { cycles, ppc, scale }); lastLay = lay; drawRoll(canvas, lay);
       const ms = lay.notes.map((n) => n.m);
-      info.textContent = events.length ? `${events.length} note${events.length === 1 ? '' : 's'} · ${span} · ${noteName(Math.min(...ms))} to ${noteName(Math.max(...ms))}` : error || 'no notes';
+      info.textContent = events.length ? `${events.length} note${events.length === 1 ? '' : 's'} · ${span} · ${noteName(Math.round(Math.min(...ms)))} to ${noteName(Math.round(Math.max(...ms)))}` : error || 'no notes';
     } else {
       lastLay = hitLayout(events, { cycles, ppc, scale });
       const tree = cycles === 1 ? parseHitTree(paramsOf().text) : null;
@@ -177,7 +177,7 @@ function view(node, ctl, { store, hooks, h }, kind) {
       drawHits(canvas, lastLay);
       info.textContent = events.length ? `${events.length} hit${events.length === 1 ? '' : 's'} · ${span}` : error || 'no hits';
     }
-    const can = !!editState(); if (!can && events && events.length && hooks) info.textContent += kind === 'notes' ? ' · read-only: edit the text (click editing reads plain notes, chords like [c3,e3], ~ and @ only)' : ' · read-only: edit the text (click editing reads x, ~, [ ] groups, * and @ only)';
+    const can = !!editState(); if (!can && !cable() && events && events.length && hooks) info.textContent += kind === 'notes' ? ' · read-only: edit the text (click editing reads plain notes, chords like [c3,e3], ~ and @ only)' : ' · read-only: edit the text (click editing reads x, ~, [ ] groups, * and @ only)';
     canvas.style.cursor = can ? 'crosshair' : 'default';
     canvas.title = can ? (kind === 'notes' ? 'Click an empty spot to add a note, click a note to remove it, click another pitch inside a note to make a chord, drag a note up or down to change its pitch, drag its right edge to change its length' : 'Click a rest to add a hit, click a hit to remove it. Shift-click a step to cut it in two, Alt-click to fold a group back into one step') : '';
     fitBtn.style.display = canvas.offsetWidth > boxW + 2 || fit ? '' : 'none';
@@ -243,22 +243,33 @@ function view(node, ctl, { store, hooks, h }, kind) {
     };
     canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   });
+  // the module whose number plays the notes, when a cable takes the place of the text
+  const cable = () => { if (kind !== 'notes') return null; const w = store.graph.wires.find((x) => x.to.node === node.id && x.to.port === 'p:text'); return w ? store.graph.nodes.find((x) => x.id === w.from.node) : null; };
   const code = (p) => {
     const text = JSON.stringify(String(p.text || '').trim() || '~');
+    if (kind === 'notes' && cable()) {
+      const src = cable(), w = src.params;
+      const scaled = p.scale && p.scale !== 'off', fn = scaled ? 'n' : 'note', scale = scaled ? `.scale(${JSON.stringify(`${p.root}${p.octave}:${String(p.scale).replace(/ /g, ':')}`)})` : '';
+      if (src.type === 'wave') return `$: ${fn}(${w.shape}.range(${Number(w.min)}, ${Number(w.max)}).slow(${Number(w.slow) || 1}).segment(${Number(p.segment) || 8}))${scale}`;
+      return src.type === 'numpat' ? `$: ${fn}(${JSON.stringify(String(w.text || '0'))})${scale}` : '';
+    }
     if (kind === 'notes') { const vel = String(p.vel || '').trim(); return `$: note(${text})${vel ? `.velocity(${JSON.stringify(vel)})` : ''}`; }
     return `$: note("c3").struct(${text})`;
   };
   const compute = async (p) => {
-    const mine = ++seq; cycles = periodOf(p.text);
+    const mine = ++seq, src = cable();
+    cycles = !src ? periodOf(p.text) : src.type === 'wave' ? Math.max(1, Math.min(64, Math.ceil(Number(src.params.slow) || 1))) : periodOf(src.params.text);
     try {
-      const ev = await queryPatch(code(p), cycles);
+      const text = code(p);
+      if (!text) { events = []; error = 'these notes are chosen while it plays'; return paint(); }
+      const ev = await queryPatch(text, cycles);
       if (mine !== seq) return;
       events = ev.length > 6000 ? ev.slice(0, 6000) : ev; error = ev.length > 6000 ? 'showing the first 6000' : '';
     } catch (e) { if (mine !== seq) return; events = []; const why = String((e && e.message) || e || '').replace(/\s+/g, ' ').slice(0, 140); error = "can't read this pattern yet" + (why ? ': ' + why : ''); console.warn('[patchboard] picture could not be drawn:', e); }
     paint();
   };
   const draw = (p) => {
-    const k = `${p.text}|${p.vel || ''}|${timeScaleOf(store.graph, node.id)}`;
+    const k = `${p.text}|${p.vel || ''}|${p.segment}|${p.scale}|${p.root}|${p.octave}|${JSON.stringify(cable()?.params || null)}|${timeScaleOf(store.graph, node.id)}`;
     if (k === key) return;
     key = k; clearTimeout(timer);
     timer = setTimeout(() => compute(p), events && !selfEdit ? 250 : 0);   // while you type, wait for a pause

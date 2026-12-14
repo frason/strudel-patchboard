@@ -79,6 +79,6 @@ export function hitsToRhythm(node) {
 export const CONVERTERS = {
   melody: { label: '→ Note Pattern', title: 'Turn this into a Note Pattern: the same notes written as text, with no limit of 16 steps. You can turn it back while it stays a plain list of notes.', run: (g, n) => melodyToNotes(g, n) },
   rhythm: { label: '→ Hit Pattern', title: 'Turn this into a Hit Pattern: the same hits written as text, with no limit of 16 steps. You can turn it back while it stays a plain list of hits.', run: (g, n) => hitsToText(n) },
-  notetext: { label: '→ Melody Sequencer', title: 'Turn this into a Melody Sequencer: a step grid you can click. Only possible while the text is a plain list of up to 16 steps.', run: (g, n) => notesToMelody(n) },
+  notetext: { label: '→ Melody Sequencer', title: 'Turn this into a Melody Sequencer: a step grid you can click. Only possible while the text is a plain list of up to 16 steps.', run: (g, n) => (g.wires.some((w) => w.to.node === n.id && w.to.port === 'p:text') ? { error: 'The notes come from a cable, so there is no list to turn into a grid.' } : notesToMelody(n)) },
   hitpattern: { label: '→ Rhythm Sequencer', title: 'Turn this into a Rhythm Sequencer: a step grid you can click. Only possible while the text is a plain list of up to 16 steps.', run: (g, n) => hitsToRhythm(n) },
 };

@@ -1,6 +1,6 @@
 // The one serialisable graph. Everything else (compiler, code panel, undo, saves, export) reads this.
 //   { v:1, nodes:[{id,type,x,y,params,collapsed?}], wires:[{id,from:{node,port},to:{node,port}}] }
-import { MODULES, MUTE_KIND, PATTERN_TYPES, defaultParams, portsOf, resizeCells, resizeTracks } from './modules.js';
+import { ENV_KEYS, MODULES, MUTE_KIND, PATTERN_TYPES, defaultParams, heardEnv, portsOf, resizeCells, resizeTracks } from './modules.js';
 import { cleanGraph } from './validate.js';
 
 let counter = 0;
@@ -15,7 +15,9 @@ export const clone = (g) => JSON.parse(JSON.stringify(g));
 export function makeNode(type, x, y, params = {}) {
   const p = { ...defaultParams(type), ...params };
   // a Source or Bank Sample made with attack, decay or release values (a lesson, an import, a test) has its envelope on: the values are there to be written
-  if ((type === 'sample' || type === 'samplesource') && !('env' in params) && ['attack', 'decay', 'release'].some((k) => Number(params[k]) > 0)) p.env = 'on';
+  if ((type === 'sample' || type === 'samplesource') && !('env' in params) && (['attack', 'decay', 'release'].some((k) => Number(params[k]) > 0) || (params.sustain !== undefined && Number(params.sustain) >= 0))) p.env = 'on';
+  // an Instrument made with only some envelope stages (the importer, a lesson) gets the others as Strudel would play them
+  if (type === 'synth' && !('heard' in params)) Object.assign(p, heardEnv(Object.fromEntries(ENV_KEYS.filter((k) => k in params).map((k) => [k, params[k]])), p.wave));
   return { id: uid('n'), type, x, y, params: p };
 }
 

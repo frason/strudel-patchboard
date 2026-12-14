@@ -1,5 +1,7 @@
 // Which sounds exist, per drum-machine bank. Read from the same sample maps Strudel loads, so the suggestions are
 // exactly what will play. Falls back to a short list until (or unless) the maps can be fetched.
+import { SAMPLE_INFO } from './sampleinfo.js';
+
 const DS = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
 const FALLBACK = ['bd', 'sd', 'hh', 'oh', 'cp', 'rim', 'lt', 'mt', 'ht', 'cb', 'cr', 'rd', 'sh', 'ma', 'cl'];
 let data = { banks: {}, plain: {} };
@@ -25,8 +27,10 @@ export function ingestCatalog(drumMachines = {}, dirt = {}, extra = {}) {
 export const catalogReady = () => ready;
 export const onCatalog = (f) => subs.add(f);
 export const bankNames = () => Object.keys(data.banks).sort();
-export const soundsFor = (bank) => (bank && data.banks[bank] ? Object.keys(data.banks[bank]).sort() : ready ? Object.keys(data.plain).sort() : FALLBACK);
-export const countFor = (bank, name) => (bank && data.banks[bank] ? data.banks[bank][name] : data.plain[name]) ?? (ready ? 0 : 1);
+// noise made by Strudel itself (no file to load), so it exists only with no bank: a bank would turn crackle into RolandTR909_crackle, which is nothing
+const NOISES = ['white', 'pink', 'brown', 'crackle'];
+export const soundsFor = (bank) => (bank && data.banks[bank] ? Object.keys(data.banks[bank]).sort() : [...new Set([...(ready ? Object.keys(data.plain) : FALLBACK), ...(bank ? [] : NOISES)])].sort());
+export const countFor = (bank, name) => (bank && data.banks[bank] ? data.banks[bank][name] : data.plain[name]) ?? (NOISES.includes(name) && !bank ? 1 : ready ? 0 : 1);
 // "bd" or "bd:3" (the 4th variant); only sounds that exist in this bank
 export function isValidSound(bank, text) {
   const [name, idx, ...rest] = String(text).trim().split(':');
@@ -66,20 +70,21 @@ const WORDS = {
   gtr: 'Guitar', piano: 'Piano', voice: 'Voice', noise: 'Noise', click: 'Click', tabla: 'Tabla', bongo: 'Bongo', conga: 'Conga',
 };
 // libraries by Switch Angel that the app loads (public domain): exact names only, so older sounds are not credited to them
-const EXACT = { breaks: 'Break loops, public domain by Switch Angel (turn fit on to stretch one over its step)', swpad: 'Pad, public domain by Switch Angel' };
+const EXACT = { white: 'White noise (bright hiss)', pink: 'Pink noise (softer hiss)', brown: 'Brown noise (low rumble)', crackle: 'Crackle (vinyl-style clicks; set how many with density)', breaks: 'Break loops, public domain by Switch Angel (turn fit on to stretch one over its step)', swpad: 'Pad, public domain by Switch Angel' };
 export function describe(text) {
   const name = String(text).split(':')[0];
-  return EXACT[name] || WORDS[name] || WORDS[name.replace(/\d+$/, '')] || '';
+  return EXACT[name] || (Object.hasOwn(SAMPLE_INFO, name) ? SAMPLE_INFO[name][0] : '') || WORDS[name] || WORDS[name.replace(/\d+$/, '')] || '';
 }
 
-export const SAMPLE_CATS = ['Drums', 'Cymbals', 'Percussion', 'Loops', 'Pitched', 'Other'];
+export const SAMPLE_CATS = ['Drums', 'Cymbals', 'Percussion', 'Loops', 'Pitched', 'Voice', 'Animals', 'Things', 'Games', 'Noise', 'Other'];
 const SAMPLE_RULES = [
+  [/^(white|pink|brown|crackle)$/, 'Noise'],
   [/^(bd|sd|sn|cp|rim|kick|snare|clap|drum|bd\d|sd\d)/, 'Drums'],
   [/^(hh|oh|cr|rd|cy|hat|ride|crash)/, 'Cymbals'],
   [/^(lt|mt|ht|tom|perc|cb|cl|sh|ma|lc|mc|hc|tb|ag|cabasa|tabla|bongo|conga|east)/, 'Percussion'],
   [/break|loop|amen|jungle|tech|techno|breaks/, 'Loops'],
   [/bass|arpy|casio|sax|piano|pad|stab|gtr|voice/, 'Pitched'],
 ];
-export const sampleCategoryOf = (id) => SAMPLE_RULES.find(([re]) => re.test(id))?.[1] ?? 'Other';
+export const sampleCategoryOf = (id) => (Object.hasOwn(SAMPLE_INFO, id) ? SAMPLE_INFO[id][1] : undefined) ?? SAMPLE_RULES.find(([re]) => re.test(id))?.[1] ?? 'Other';
 // the picker's rows for the Sample module: what exists in this bank, with plain-English names
-export const sampleItems = (bank) => soundsFor(bank).map((id) => ({ id, label: describe(id) || id, cat: sampleCategoryOf(id), kind: 'sample', pitched: false, bank }));
+export const sampleItems = (bank) => soundsFor(bank).map((id) => ({ id, label: describe(id) || id, cat: sampleCategoryOf(id), kind: !bank && NOISES.includes(id) ? 'synth' : 'sample', pitched: false, bank }));

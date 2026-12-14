@@ -677,3 +677,141 @@ Not chosen: adding an Output automatically (changes what the board does on its o
 
 **From handoff 0026:** level 2's seven faults are fixed (see its Disposition).
 
+
+## D106. FM faults fixed (handoff 0028, 2026-12-14)
+
+**Context:** Codex's FM review, checked by Claude Code: pasted code gained or lost FM, feedback played out of tune, one drag took 20 Undos, the picture ignored number cables, and the default view had no keyboard controls.
+
+**Decision:**
+- Imported FM starts from Strudel's defaults (no `fm` means index 0; a partial envelope gets superdough's stage defaults), not the module's friendly ones.
+- Feedback stays, described as grit and noise that is not in tune, and is out of the Bass preset. Rendered in Chrome, a 220 Hz note with feedback 0.1 had partials at 198, 418, 244 and 906 Hz. A custom worklet was not built: the board would stop sounding like strudel.cc.
+- A pointer drag is one undo step (`store.gesture`), in the FM picture and the other envelope drawings.
+- The FM picture shows what a Slider or Macro sends, says so, and does not edit a wired setting. It draws exponential envelopes, as the engine plays them.
+
+**Not done:** the simpler FM screen (docs/ux/proposed/) waits for the owner. A decay under 0.01 s imports as 0.01 s. Feedback was not tested in Safari or Firefox.
+
+## D107. lastOf, firstOf and crackle density (2026-12-14)
+
+**Context:** of the 437 examples in the Breath of Strudel course, `lastOf`/`firstOf` and `density` were the two biggest fixable reasons an example did not import.
+
+**Decision:**
+- Every N has an "on the" choice: first cycle (`every`, the default, what saved boards already write) or last cycle (`lastOf`). `firstOf` imports as `every`. `x => x.rev()` is read as Reverse, like `rev`.
+- Instrument and Source have a density dial, shown and written only when the sound is crackle. A pattern of amounts stays in a Strudel Code box.
+- Guard: `density`, `firstOf` and `lastOf` are allowed; the last two count events like `every`.
+- Fixed with it: the Every N picture marked the last cycle, while `every` changes the first.
+
+## D108. Muted lines and hush() come in as muted modules (2026-12-14)
+
+**Context:** the importer dropped `_$:` lines and ignored `hush()`, so pasted code lost parts or played parts that Strudel would not.
+
+**Decision:**
+- A `_name:` or `name_:` line imports as normal modules with its sound makers muted. They are never merged with playing lines.
+- `hush()` mutes the sound makers of every line above it. Lines below play. The app's Stop button stays the live equivalent.
+- Typing `_$:` (or removing the `_`) in the code panel mutes (or unmutes) the module.
+- Fixed with it: muting one side of a Duck silenced the whole Duck. The other side now keeps playing.
+- The code still writes muted modules as comment lines, not as `_$:`.
+- Also: white, pink, brown and crackle (made by Strudel itself) are listed in the Source picker under Noise when no bank is chosen, and no longer marked "not in this bank".
+
+## D109. Fewer Strudel Code boxes: waves, number patterns, Source sustain, distortion level (2026-12-14)
+
+**Context:** 159 of the 437 course examples kept part of a line in a Code box. The largest cause was a bug: a second `SIGNALS` variable inside the importer hid the list of waves, so no moving wave had been readable since handoff 0008.
+
+**Decision:**
+- Waves import as Wave modules again. A pattern of plain numbers in a dial's call imports as a Number Pattern module.
+- Both only when nothing on the line moves, adds or re-times notes (`STAYS_PUT`), because a dial is written before pattern changes and the value is read per note. Otherwise the call stays as code, in its own order. A lone `roomsize` or `delaytime` with a changing value also stays as code: the module would switch the effect on.
+- Source has a sustain dial with an "auto" setting (not written), because no sustain and `sustain(0)` sound different.
+- Distortion has a `distortvol` dial (the volume after it); `distort("2:.5")` imports into distort and distortvol.
+
+**Result:** 98 examples keep a Code box.
+**Not done:** `cut`, `roomlp`, `n()` and the calls that follow a moving call. `perlin` is not a Wave shape. `lpq` on Instrument and `decay`, `begin`, `end` on Source take no cable.
+
+## D110. Dials are named as Strudel code writes them; cut, n, roomlp, roomdim and perlin (2026-12-14)
+
+**Owner:** dial names should read as they do in Strudel code.
+**Decision:**
+- A dial that writes a call is named with that call (`fm`, `fmh`, `degradeBy`, `begin`, `postgain`, `pattack` …). Where the module writes the call but the dial had a plain word, it now uses Strudel's word (`irand`, `euclidLegato`, `sometimesBy` …). The Filter's dials follow its type (`lpf`/`hpf`/`bpf`, `lpq`/`hpq`/`bpq`). The FM views use `fm`, `fmh`, `fm11`. A test fails if a new dial is named differently from its call.
+- Settings that are not Strudel calls (`steps`, `play`, `bank`-style menus, Compressor's parts) keep their words.
+- Source: `n` (auto = not written; takes a Number Pattern) and `cut`. Reverb: `roomlp`, `roomdim`. Wave: `perlin`.
+- `note("…".fast(2))` and `.slow` import as `note("…").fast(2)`; `.add`/`.sub` as `transpose`: nothing has been set yet, so the order cannot matter.
+
+**Result:** 85 course examples keep a Code box (was 98).
+**Not done:** `note()` or `n()` given a wave or random signal; `n()` on a pitched Instrument (wavetables).
+**Supersedes** the plain names (Amount, Ratio, Feedback) in the FM screen proposal (docs/ux/MODULE-AUDIT.md).
+
+## D111. Click a dial's name for the plain-English one (2026-12-14)
+A click (or Enter) on a dial's name swaps the Strudel word for plain English and back (`fmh` and "ratio"). The Strudel word is the default (D110). The choice is remembered per kind of dial in this browser; it is not saved in a board or song. Names that are already plain do not swap.
+
+## D112. A Wave can be the notes of a Note Pattern (2026-12-14)
+**Owner:** rather than a new module, let the Note Pattern's notes accept a Wave, the way a dial does.
+**Decision:** the notes box has a number input. With a cable in it, the module writes `note(<the wave>.segment(n))`; `segment` is a dial shown only then. A Number Pattern plugged in is read by its own steps. `note(wave…segment(n))` in pasted code imports this way. A newly plugged Wave starts at 48 to 72.
+**Not done:** `n(wave).scale(…)` (scale steps from a wave) stays as code; a wave with no `segment` stays as code.
+\nAdded the same day: a `scale` setting on the Note Pattern (shown with a cable in) writes `n(<wave>.segment(n)).scale(\"C4:minor\")`, so a wave can pick steps of a scale. This replaces the `n(wave).scale(…)` line under Not done.\n
+## D113. Interface icons come from Lucide (2026-12-14)
+**Owner:** replace the home-made icons with Lucide.
+**Decision:** the `lucide` package (ISC), only the icons used, behind `icon(name)` in src/icons.js; text characters that stood for icons are replaced. Play, stop, record and a starred star are filled. Wave and filter shapes, effect tiles and sound family drawings stay ours. The notice is served as /licenses.txt and linked from Settings.
+
+## D114. The envelope and delay dials hold what is heard (2026-12-14)
+**Context:** Strudel fills in unwritten envelope stages by rules of its own (setting only `decay` silences the held note; a recorded sound holds at full level), and an unwritten `delaytime` is 3/16 of a cycle, not the 0.25 s the dial showed. Found from Codex's notes while auditing (handoff 0027).
+**Decision:** an Instrument's four dials always show the heard envelope, and the code writes the fewest stages that produce it, so pasted `.decay(.5)` stays as written. A new Delay writes the time it shows; code without a `delaytime` shows `auto`. Boards saved before are brought up to date on loading without changing their sound (a hidden `heard` value marks newer ones). Changing an untouched Instrument's sound moves the dials to that sound's own shape.
+**Also (owner):** menus and labelled buttons carry a Lucide icon beside the word. Cancel, Back and lesson titles stay plain.
+
+## D115. Instrument icons from open sets (2026-12-14)
+**Owner:** picked the proposed mix, keeping our own Clap.
+**Decision:** the sound family drawings in src/soundicons.js come mostly from the IconOven free set, with Lucide (Voice, Loops), Phosphor (Pads), UIX (Kick) and Qlementine (closed hat); Clap and the open hat stay ours. The IconOven "clap" drawing, two sticks meeting, marks claves (`cl`) and rimshots (`rim`). The shapes are copied in, not fetched at run time. All licences MIT or ISC, listed in public/licenses.txt. Replaces the "sound family drawings stay ours" part of D113.
+
+## D116. The sample names under "Other" are named and sorted (2026-12-14)
+**Owner:** match the name to the sound and give each an icon; approved the sheet (docs/ux/icons/other-sounds.jpg).
+**Decision:** src/sampleinfo.js gives 137 sample names a label, a filter and a drawing; new filters Voice, Animals, Things and Games, and a filter shows only when the list has something for it. Names worked out from thin file names say "a guess from its file names". The other 28 stay under Other. Nothing was listened to. Drawings are Lucide, plus IconOven (sheep) and Tabler (mouth).
+
+Added the same day (owner): the General MIDI sounds under the Instrument's "Other" (telephone, helicopter, gunshot and the rest) each have their own drawing too; Shakuhachi moved to Winds and Tinkle bell to Mallets.
+
+Also the same day (owner): the Supersaw drawing is two sawtooths half a cycle apart, in solid lines (no see-through layers); the back one breaks where the front one crosses it.
+
+## D117. Sound previews are fetched ahead and show when they are loading (2026-12-14)
+**Owner:** hovering a sound often waits; predownload, or show progress.
+**Decision:** the sound picker fetches the sounds on screen, three at a time (not when the browser's data saver is on), so most play at once. A hovered sound that is not there yet shows a moving bar on its card, plays only if the pointer is still on it, and says "could not load" if the fetch fails. The bar shows work, not a percentage: Strudel's loader gives no byte count. Preview files measured up to about 1 MB each.
+
+## D118. The noises are in the Instrument picker too (2026-12-14)
+**Owner:** could not find the noise sounds added from the lesson audit.
+**Decision:** white, pink, brown and crackle are listed in the Instrument picker under Noise as well as in the Source picker (no bank), and are tagged "synth", not "recorded". Still not built from that audit: the `noise` amount that mixes noise into a synth.
+
+## D119. A noise dial on the Instrument (2026-12-14)
+**Owner:** yes, add it (the one thing left from the lesson audit's noise items).
+**Decision:** the Instrument has a `noise` dial (0 to 1, folded), shown and written only for sine, sawtooth, square and triangle, which are the sounds Strudel mixes pink noise into. `.noise()` on those imports as the dial; on any other sound it stays as written. Guard: `noise` allowed.
+
+## D120. High-pass and band-pass filter envelopes (2026-12-14)
+**Owner:** add them.
+**Found on the way:** the Filter module already wrote `hpenv`/`hpa`… for a high-pass or band-pass envelope, and the guard refused most of those, so such a board did not play. An imported `lpf().lpenv()` got a second, default cutoff, and a line with two kinds of filter kept only one.
+**Decision:** the guard allows `hpa hpd hps hpenv bpa bpd bps bpenv`. Import makes a Filter module for each kind of filter on a line; a low-pass with an envelope or a slope moves wholly into its Filter module; an hp/bp envelope with no such filter on the line stays as written.
+
+## D121. What an import leaves out goes under the code as comments (2026-12-14)
+**Owner:** can skipped lines be commented out?
+**Decision:** after Import, each skipped statement is written under the code with its reason, every line starting `//`. Comments after the code no longer switch off highlights and notes. Undoing the import removes them. They are the code panel's text, kept in this browser: a saved patch, an export or a share link does not carry them.
+
+## D122 · The lessons are a learning path in six parts (2026-12-14)
+
+The 34 lessons are regrouped into Make a beat, Play notes, Shape a sound, Space and mix, Make it move and Finish a track, then FM as an extra and the Feature test as a demo board at the end. Seven lessons are new (waveforms, envelopes, kick and bass, reverb and distortion, waves as slow movement, arrange a song, play it live). Each lesson has a one-line goal, a "Try this" task and a "Show me" button that makes the change as one undoable step (`src/lessonguide.js`). The order draws on "Breath of Strudel" by vakofmaya (CC BY 4.0). The seven new lessons adapt that course's exercises (modules 3, 6, 7, 9, 10, 11, 12), rebuilt as boards with our own wording; each says so in its lesson box, and `public/licenses.txt` records the changes. Some course values were not copied: its reverb sizes assume 0 to 1 (Strudel's roomsize is 0 to 10) and its larger pitch drops are past the Pitch envelope's 24. Lesson links use ids, so renumbering breaks none. Not checked by ear.
+
+## D123 · Show me is something you watch (2026-12-14)
+
+"Show me" glides to the module, pauses with it ringed, makes the change, then rings the control that changed, says what changed ("lpf: 700 → 250") and lights its line of code, for four seconds (`src/showme.js`). Still one undo step. With Animations off or reduced motion it jumps and applies at once, and keeps the rings and the label.
+
+## D124 · A muted section keeps its turn; Echo help counts the first hit (2026-12-14)
+
+Muting a part that feeds a Sequence or Arrange used to drop it from `cat()`/`arrange()`, which shortened the song. It is now written as `s("~") /* muted */`, so the length stays. A part with nothing plugged in is still left out. Echo's `times` counts the first hit (times 3 = the hit and two repeats); the help and code note now say so. The sound of Echo is unchanged.
+
+## D125 · Four lessons for the course topics that were missing (2026-12-14)
+
+Other filters (high-pass, band-pass, vowel; module 4), Chop up a break (module 5, the built-in public-domain `breaks`), Swing and chance (module 10), Build up to the drop (module 11). The path now has 45 entries. Not checked by ear.
+
+## D126 · FM screen: the middle ground (2026-12-14)
+
+The bars and routes pictures stay. The tune tab goes; the knobs under the picture do its job and belong to the picked modulator (fm, fmh, feedback, as Strudel writes them). One modulator picker above the picture, in both views. The explanation folds away. One 8px inset inside the card. The from/to/amount row from the other mockup was not built.
+
+## D127 · FM bars: strength sliders instead of elbows (2026-12-14)
+
+The side arms read as a shape, not a control, and 0.1 and 2 looked alike. Each route is now a short slider beside the gap under its modulator, with an arrow label when it shakes something other than the next bar down. The bar-end rings (fmh) and the feedback ring are unchanged.
+
+## D128 · FM bars are a map; the knobs edit (2026-12-14)
+
+Sliders, knobs and numbers showed the same values three times and the feedback ring hid the wave (its whole range was a 16px drag). The bars are now only a map: tap one to pick a modulator. The knobs sit right under it (fm, fmh, fm11), then the envelope. Feedback is a mark on the bar, changed with its knob. The bottom bar says "note", not "output" (there is an Output module). Supersedes the sliders of D127.

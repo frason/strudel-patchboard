@@ -219,7 +219,7 @@ export function createCodePanel(parent, { onHover, onEdit, onNudge, choicesOf, o
     lastEdit = { node: p.seg.node, key: p.seg.key, step: p.seg.step };
     queued = null;
     onEdit?.({ seg: p.seg, call: p.call, value: v });
-    if (view.state.doc.toString() !== current.code) revert();   // nothing changed in the patch (same value, or clamped back): show the real code again
+    if (!aligned()) revert();   // nothing changed in the patch (same value, or clamped back): show the real code again
   }
 
   freeMode = isFree();
@@ -230,12 +230,14 @@ export function createCodePanel(parent, { onHover, onEdit, onNudge, choicesOf, o
     e.preventDefault(); view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
   });
   const stale = () => view.state.doc.toString() !== current.code;
+  // the board's code with only comment lines after it (what an import left out, or a note of the person's own): every position still holds
+  const aligned = () => { const t = view.state.doc.toString(); return t.startsWith(current.code) && /^(?:\s*\/\/[^\n\r\u2028\u2029]*)*\s*$/.test(t.slice(current.code.length)); };
   return {
     view,
     // the board's code changed but the person's own text stays: only the highlight model is refreshed (and switched off while the texts differ)
     sync(res, showNotes) {
       current = res; currentShow = showNotes;
-      const same = !stale();
+      const same = aligned();
       view.dispatch({ effects: setModel.of(same ? { lines: res.lines, segments: res.segments, showNotes, editable: editableNumbers(res), choices: choicesOf ? choicesOf(res) : [] } : { ...STALE, showNotes }), annotations: programmatic.of(true) });
     },
     // put a new text in the editor as one small change, so the caret and the scroll position stay where they are
@@ -248,6 +250,7 @@ export function createCodePanel(parent, { onHover, onEdit, onNudge, choicesOf, o
       view.dispatch({ changes: { from: a, to: cur.length - z, insert: text.slice(a, text.length - z) }, annotations: programmatic.of(true) });
     },
     get diverged() { return stale(); },
+    get aligned() { return aligned(); },
     setFree(on) { freeMode = on; parent.classList.toggle('free', on); view.contentDOM.setAttribute('inputmode', on ? 'text' : 'decimal'); },
     flushText,
     setCompiled(res, showNotes) {

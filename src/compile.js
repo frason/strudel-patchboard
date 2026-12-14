@@ -1,7 +1,7 @@
 // Graph -> idiomatic Strudel code. Pure. The returned `code` string is exactly what gets evaluated.
 // Alongside the code we return `segments`: which character ranges belong to which module (and which knob / step),
 // which is how highlighting, hover and "who made this event" work without any second representation of the sound.
-import { parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank } from './modules.js';
+import { paramName, soundHas, parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank, ENV_KEYS, envToWrite } from './modules.js';
 import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
 import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
@@ -193,13 +193,13 @@ function compileBoard(g, reserved) {
   // The number plugged into a knob's cable jack. A Macro is mapped to the knob it drives: "sweep" stretches it across the knob's whole
   // range (.range(lo, hi), with a curve for knobs that are logarithmic), "multiply" scales the knob's own setting (.mul(setting)).
   // A Random: rand (a new number each step or cycle) or perlin (a smooth wander), bent to the dial's own curve and always inside the dial's range.
-  function randomTokens(src, spec) {
+  function randomTokens(src, spec, target = {}) {
     const p = src.params, m = { node: src.id, role: 'fn' };
     let lo = Number(p.min), hi = Number(p.max);
     if (lo > hi) [lo, hi] = [hi, lo];
     const bounded = spec && !spec.dyn && Number.isFinite(spec.min) && Number.isFinite(spec.max);
     if (bounded) {
-      if (lo < spec.min || hi > spec.max) issues.push({ node: src.id, msg: `Random goes from ${fmt(lo)} to ${fmt(hi)}, but "${spec.label}" only goes from ${fmt(spec.min)} to ${fmt(spec.max)}: it is kept inside that range.` });
+      if (lo < spec.min || hi > spec.max) issues.push({ node: src.id, msg: `Random goes from ${fmt(lo)} to ${fmt(hi)}, but "${paramName(spec, target)}" only goes from ${fmt(spec.min)} to ${fmt(spec.max)}: it is kept inside that range.` });
       const a = Math.max(lo, spec.min), b = Math.min(hi, spec.max);
       if (a <= b) { lo = a; hi = b; } else { lo = spec.min; hi = spec.max; }
     }
@@ -208,7 +208,7 @@ function compileBoard(g, reserved) {
     let whole = p.whole === 'whole';
     if (whole) {
       const first = Math.ceil(lo - 1e-9), last = Math.floor(hi + 1e-9);
-      if (first > last) { whole = false; issues.push({ node: src.id, msg: `Random is set to whole numbers, but there is no whole number between ${fmt(lo)} and ${fmt(hi)}${bounded ? ' (the range of "' + spec.label + '")' : ''}, so it gives numbers with decimals.` }); }
+      if (first > last) { whole = false; issues.push({ node: src.id, msg: `Random is set to whole numbers, but there is no whole number between ${fmt(lo)} and ${fmt(hi)}${bounded ? ' (the range of "' + paramName(spec, target) + '")' : ''}, so it gives numbers with decimals.` }); }
       else { lo = first - 0.5; hi = last + 0.5; }
     }
     const glide = p.rate === 'glide', log = !!(bounded && spec.log);
@@ -232,12 +232,13 @@ function compileBoard(g, reserved) {
       if (!base) return null;
       const mm = { node: src.id, role: 'fn' };
       if (src.params.mode === 'multiply') return [...base, S(`.mul(${fmt(value)})`, { ...mm, note: `.mul(${fmt(value)}) multiplies the macro by this knob's own setting (${fmt(value)}), so the knob keeps its balance and the macro scales it.` })];
-      return [...base, S(`${spec.log ? '.pow(3)' : ''}.range(${fmt(spec.min)}, ${fmt(spec.max)})`, { ...mm, note: `.range(${fmt(spec.min)}, ${fmt(spec.max)}) stretches the macro (0 to 1) across this knob's whole range${spec.log ? '; .pow(3) bends it so the low end gets more room, like the knob does' : ''}.` })];
+      const [lo, hi] = spec.fresh || [spec.min, spec.max];   // notes sweep two octaves, not the whole keyboard
+      return [...base, S(`${spec.log ? '.pow(3)' : ''}.range(${fmt(lo)}, ${fmt(hi)})`, { ...mm, note: `.range(${fmt(lo)}, ${fmt(hi)}) stretches the macro (0 to 1) across this knob's whole range${spec.log ? '; .pow(3) bends it so the low end gets more room, like the knob does' : ''}.` })];
     }
-    if (src && src.type === 'random') return randomTokens(src, spec);
+    if (src && src.type === 'random') return randomTokens(src, spec, n.params);
     if (src && src.type === 'numpat' && Number.isFinite(spec.min) && Number.isFinite(spec.max) && !spec.dyn) {   // a pattern whose numbers do not fit the dial it drives
       const bad = [...new Set(String(src.params.text || '').split(/[\s\[\]<>,|()]+/).map((t) => /^-?\d*\.?\d+/.exec(t)?.[0]).filter((x) => x !== undefined).map(Number).filter((v) => v < spec.min || v > spec.max))];
-      if (bad.length) issues.push({ node: src.id, msg: `Number Pattern has ${bad.join(', ')}, but "${spec.label}" only goes from ${fmt(spec.min)} to ${fmt(spec.max)}` });
+      if (bad.length) issues.push({ node: src.id, msg: `Number Pattern has ${bad.join(', ')}, but "${paramName(spec, n.params)}" only goes from ${fmt(spec.min)} to ${fmt(spec.max)}` });
     }
     return input(n, 'p:' + spec.key, depth, true);
   }
@@ -249,8 +250,8 @@ function compileBoard(g, reserved) {
     const value = p[spec.key];
     const wired = spec.wire ? numInput(n, spec, value, depth) : null;
     const say = wired
-      ? `${name}(…) — the "${spec.label}" knob is driven by a number cable, so it changes while playing.`
-      : opts.say || `${name}(${fmt(value)}) — the "${spec.label}" knob.`;
+      ? `${name}(…) — the "${paramName(spec, n.params)}" knob is driven by a number cable, so it changes while playing.`
+      : opts.say || `${name}(${fmt(value)}) — the "${paramName(spec, n.params)}" knob.`;
     if (wired) return [S(`.${name}(`, { ...meta, note: say }), ...wired.map((x) => ({ ...x, role: x.role })), S(')', meta)];
     if (!(spec.always || value !== spec.def)) return null;
     if (n.type === 'distortion' && spec.key === 'amount' && value === 0) return null;   // distort(0) is not "no distortion" (it turns the sound down): 0 means the knob is not used, so nothing is written
@@ -258,15 +259,17 @@ function compileBoard(g, reserved) {
     return [S(`.${name}(${txt})`, { ...meta, note: say })];
   }
 
-  function paramCalls(n, depth, skip = []) {
+  function paramCalls(n, depth, skip = [], force = []) {
     const def = MODULES[n.type];
     const calls = [];
     for (const spec of def.params) {
       if (!spec.call || skip.includes(spec.key)) continue;
       if (spec.onlyWave && n.params.wave !== spec.onlyWave) continue;
+      if (spec.onlySound && !soundHas(n, spec.onlySound)) continue;
+      if (spec.autoBelow0 && !(n.params[spec.key] >= 0) && !wiresInto(g, n.id, 'p:' + spec.key).length) continue;   // auto: not written, so Strudel chooses
       if (spec.key === 'name') continue;
       if (n.type === 'fm' && /^(attack|decay|sustain)[2-4]?$/.test(spec.key)) continue;   // the brightness envelopes are written together, below
-      const c = knobCall(n, spec, spec.call, depth, { say: SAY[spec.call]?.(n.params[spec.key], spec) });
+      const c = knobCall(n, force.includes(spec.key) ? { ...spec, always: true } : spec, spec.call, depth, { say: SAY[spec.call]?.(n.params[spec.key], spec) });
       if (c) calls.push(c);
     }
     if (n.type === 'fm') {
@@ -382,6 +385,13 @@ function compileBoard(g, reserved) {
     return out;
   }
 
+  // A section of a Sequence or Arrange whose sound is muted still takes its turn, silently: dropping it would shorten the song.
+  function mutedSection(n, port) {
+    const ws = wiresInto(g, n.id, port);
+    if (!ws.length || !ws.every((w) => mutedOut.has(w.from.node))) return null;
+    return [S('s("~") /* muted */', { node: ws[0].from.node, role: 'off', note: 's("~") is a rest: the muted part keeps its turn, so the song stays the same length.' })];
+  }
+
   function compileInner(n, depth, inline) {
     if (n.muted && MUTE_KIND[n.type]) {
       if (MUTE_KIND[n.type] === 'bypass') return commentedOut(n, input(n, 'in', depth, inline), depth, inline);
@@ -416,6 +426,18 @@ function compileBoard(g, reserved) {
       case 'hitpattern': return [S('/* Hit Pattern */ ', { ...m, role: 'comment', note: 'A comment that says this rhythm came from a Hit Pattern module, so pasting the code back brings the module back.' }), S(q(String(p.text || 'x').trim() || 'x'), { ...m, role: 'mini', note: 'a rhythm in mini-notation: x is a hit, ~ a rest, @3 holds for 3 steps, *2 repeats, [x x] squeezes two hits into one step.' })];
       case 'notetext': {   // a melody written as text: note("…") with an optional matching .velocity("…")
         const m2 = { ...m, role: 'mini' };
+        const cable = wiresInto(g, n.id, 'p:text')[0];
+        if (cable) {   // the notes come from a number: a Wave is read `segment` times a cycle, a pattern of numbers already has its own steps
+          const nums = numInput(n, def.params[0], 60, depth);
+          if (!nums) return silent(n, 'notes');
+          const from = nodeById(g, cable.from.node), stepped = from?.type === 'numpat' || (from?.type === 'random' && from.params.rate !== 'glide');   // a gliding Random never stops moving: it has to be read `segment` times, like a Wave
+          const scaled = p.scale && p.scale !== 'off', scale = scaled ? `${p.root}${p.octave}:${String(p.scale).replace(/ /g, ':')}` : '';
+          const head = [S(scaled ? 'n(' : 'note(', { ...m, role: 'fn', note: scaled ? 'n(…) takes steps of a scale from the number plugged in: 0 is the first note of the scale, 1 the next.' : 'note(…) takes its notes from the number plugged in: 60 is middle C, and each step up of 1 is one key higher.' }), ...nums,
+            ...(stepped ? [] : [S(`.segment(${fmt(p.segment)})`, { ...m, role: 'knob', key: 'segment', note: `segment(${fmt(p.segment)}) reads the number ${fmt(p.segment)} times in each cycle, one note each time.` })]), S(')', m),
+            ...(scaled ? [S(`.scale(${q(scale)})`, { ...m, role: 'knob', key: 'scale', note: `scale("${scale}") turns those steps into notes of the scale.` })] : [])];
+          const vel = String(p.vel || '').trim();
+          return chain(head, vel ? [[S('.velocity(', { ...m, role: 'fn', note: 'velocity("…") sets how hard each step is played (0 to 1).' }), S(q(vel), m2), S(')', m)]] : [], depth, inline);
+        }
         const base = [S('note(', { ...m, role: 'fn', note: 'note("…") is the melody written out as text. Each word is a step; @3 holds a note for 3 steps; ~ is a rest; [c3,e3,g3] plays several notes at once.' }), S('/* Note Pattern */ ', { ...m, role: 'comment', note: 'A comment that says this melody came from a Note Pattern module, so pasting the code back brings the module back.' }), S(q(String(p.text || '~').trim() || '~'), m2), S(')', m)];
         const calls = [];
         if (String(p.vel || '').trim()) calls.push([S('.velocity(', { ...m, role: 'fn', note: 'velocity("…") sets how hard each step is played (0 to 1). It needs the same steps as the notes.' }), S(q(String(p.vel).trim()), m2), S(')', m)]);
@@ -504,8 +526,10 @@ function compileBoard(g, reserved) {
       case 'duck': {
         const compileAll = (port) => wiresInto(g, n.id, port).map((w) => through(n, nodeById(g, w.from.node), depth + 1, false)).filter(Boolean);
         const triggers = compileAll('kick'), leads = compileAll('lead');
-        if (!triggers.length) return silent(n, 'trigger');
-        if (!leads.length) return silent(n, 'ducked');
+        // one side switched off on purpose: the other side still plays, as it would in Strudel with that line muted
+        const off = (port) => { const ws = wiresInto(g, n.id, port); return ws.length > 0 && ws.every((w) => mutedOut.has(w.from.node)); };
+        if (!triggers.length && !(leads.length && off('kick'))) return silent(n, 'trigger');
+        if (!leads.length && !(triggers.length && off('lead'))) return silent(n, 'ducked');
         const orbit = String(p.orbit);
         const trigCalls = [
           [S(`.duck(${q(orbit)})`, { ...m, role: 'knob', key: 'orbit', note: `duck("${orbit}") makes this sound push down whatever plays on orbit ${orbit}.` })],
@@ -514,7 +538,7 @@ function compileBoard(g, reserved) {
         ];
         const leadCall = [[S(`.orbit(${orbit})`, { ...m, role: 'knob', key: 'orbit', note: `orbit(${orbit}) puts this sound on mix bus ${orbit}, the one the triggers duck.` })]];
         // the ducked sounds come first: an orbit only exists once something has played on it, and a trigger that fires before that logs "duck target orbit N does not exist"
-        const items = [...leads.map((l) => chain(l, leadCall, depth + 1, false)), ...triggers.map((t) => chain(tagParts(t, 'trig', n.id), trigCalls, depth + 1, false))];
+        const items = [...leads.map((l) => chain(l, leadCall, depth + 1, false)), ...triggers.map((t) => chain(tagParts(t, 'trig', n.id), leads.length ? trigCalls : [], depth + 1, false))];
         const parts = [S('stack(', { ...m, role: 'fn', note: 'stack(a, b) plays the trigger and ducked sounds together; each trigger dips the sounds on the ducked orbit.' })];
         items.forEach((it, i) => { parts.push(NL(depth + 1), ...it); if (i < items.length - 1) parts.push(S(',', m)); });
         parts.push(NL(depth), S(')', m));
@@ -538,7 +562,10 @@ function compileBoard(g, reserved) {
         if (!trig && wiresInto(g, n.id, 'rhythm').length) return silent(n, 'rhythm');
         const calls = [];
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") puts the rhythm from the wire on the notes: x = hit, ~ = silence. Each hit plays the note that sits at that point of the cycle.' }), ...trig, S(')', m)]);
-        calls.push(...paramCalls(n, depth, p.env === 'off' ? ['attack', 'decay', 'sustain', 'release'] : []));   // the envelope switch: off writes none of the four
+        {   // writing one stage changes what Strudel does with the others, so which ones are written follows from all four dials
+          const write = p.env === 'off' ? [] : envToWrite(p);
+          calls.push(...paramCalls(n, depth, ENV_KEYS.filter((k) => !write.includes(k)), write));
+        }
         return chain(up, calls, depth, inline);
       }
       case 'codesource': {   // a whole pattern written as code, kept as written (see the Strudel Code (pattern) module)
@@ -560,7 +587,7 @@ function compileBoard(g, reserved) {
         }
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence. Each hit plays whichever sound sits at that point of the cycle.' }), ...trig, S(')', m)]);
         if (p.fit === 'on') calls.push([S('.fit()', { ...m, role: 'knob', key: 'fit', note: 'fit() stretches the sample so it lasts exactly as long as its step: a loop then fills the whole cycle.' })]);
-        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['name', 'begin', 'end'] : ['name']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'release'])]));   // the envelope is written only when its switch is on, and then only the stages above 0
+        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['name', 'begin', 'end'] : ['name']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'sustain', 'release'])]));   // the envelope is written only when its switch is on, and then only the stages above 0
         return chain(base, calls, depth, inline);
       }
       case 'samplesource': {   // the code holds only the generated sound name, never an address: the address lives in the module, and the player only has the sound once it was allowed and loaded
@@ -573,7 +600,7 @@ function compileBoard(g, reserved) {
         const sname = sampleNameSync(spec), alias = aliasFor(ps), calls = [];
         const base = [S('s(', { ...m, role: 'fn', note: `s("${alias}") plays the file ${ps.canonical}, named in the samples({…}) line at the top: in Strudel that line loads it from GitHub, so this code plays on strudel.cc too. Inside Patchboard the file only plays once it has been allowed and downloaded in this module.` }), S(q(alias), { ...m, role: 'mini', run: q(sname) }), S(')', m)];
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence.' }), ...trig, S(')', m)]);
-        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['src', 'begin', 'end'] : ['src']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'release'])]));
+        calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['src', 'begin', 'end'] : ['src']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'sustain', 'release'])]));
         return chain(base, calls, depth, inline);
       }
       case 'fast': case 'slow': case 'ply': case 'late': case 'clip': case 'degrade': case 'transpose': {
@@ -597,8 +624,8 @@ function compileBoard(g, reserved) {
         const pk = new Set((Array.isArray(p.pcs) ? p.pcs : []).map((v, i) => (v ? i : -1)).filter((i) => i >= 0));
         if (!pk.size) { issues.push({ node: n.id, msg: 'Note filter: no notes are picked, so every note passes. Pick the notes on the little keyboard.' }); return up; }
         const w0 = wiresInto(g, n.id, 'in')[0], src0 = w0 && nodeById(g, w0.from.node);
-        const txt = src0 && (src0.type === 'melody' || src0.type === 'notetext') ? (p.mode === 'except' ? noteMask(src0, pk, 0, 1) : noteMask(src0, pk, 1, 0)) : null;
-        if (!txt) { issues.push({ node: n.id, msg: `Note filter: it needs to be plugged straight into a Melody Sequencer or a Note Pattern with plain note names${src0 && !['melody', 'notetext'].includes(src0.type) ? ` (${MODULES[src0.type]?.title || 'this module'} is in the way)` : ''}, so every note passes.` }); return up; }
+        const txt = src0 && (src0.type === 'melody' || (src0.type === 'notetext' && !wiresInto(g, src0.id, 'p:text').length)) ? (p.mode === 'except' ? noteMask(src0, pk, 0, 1) : noteMask(src0, pk, 1, 0)) : null;
+        if (!txt) { issues.push({ node: n.id, msg: src0?.type === 'notetext' && wiresInto(g, src0.id, 'p:text').length ? 'Note filter: the notes come from a cable, so there is no list to pick from. Every note passes.' : `Note filter: it needs to be plugged straight into a Melody Sequencer or a Note Pattern with plain note names${src0 && !['melody', 'notetext'].includes(src0.type) ? ` (${MODULES[src0.type]?.title || 'this module'} is in the way)` : ''}, so every note passes.` }); return up; }
         return chain(up, [[S('.mask(', { ...m, role: 'fn', note: 'mask("1 0 1") keeps the notes where it says 1 and silences the others. Here it is 1 on the picked notes.' }), S(q(txt), { ...m, role: 'mini' }), S(')', m)]], depth, inline);
       }
       case 'rev': {
@@ -695,15 +722,18 @@ function compileBoard(g, reserved) {
         if (!up) return silent(n, 'input');
         const f = EVERY_FNS[p.fn] || EVERY_FNS.rev;
         if (f.notesOnly && outType(g, n.id) !== 'notes') issues.push({ node: n.id, msg: 'transpose in Every N only makes sense for notes' });
-        return chain(up, [[S(`.every(${p.n}, ${f.code})`, { ...m, role: 'knob', key: 'n', note: `every(${p.n}, …) every ${p.n}th cycle ${f.say}; other cycles play unchanged.` })]], depth, inline);
+        const call = p.when === 'last' ? 'lastOf' : 'every', which = p.when === 'last' ? `the last of every ${p.n} cycles` : `the first of every ${p.n} cycles`;
+        return chain(up, [[S(`.${call}(${p.n}, ${f.code})`, { ...m, role: 'knob', key: 'n', note: `${call}(${p.n}, …): on ${which} it ${f.say}; other cycles play unchanged.` })]], depth, inline);
       }
       case 'stack': case 'cat': {
-        const args = [];
+        const args = [], rests = [];
+        let heard = 0;
         for (let i = 1; i <= p.n; i++) {
           const a = input(n, 'in' + i, depth + 1, false);
-          if (a) args.push(a);
+          if (a) { args.push(a); heard++; }
+          else if (n.type === 'cat') { const r = mutedSection(n, 'in' + i); if (r) args.push(r); }
         }
-        if (!args.length) return silent(n, 'inputs');
+        if (!heard) return silent(n, 'inputs');
         const fn = n.type;
         const say = n.type === 'stack' ? 'stack(a, b) plays the patterns at the same time.' : 'cat(a, b) plays one pattern per cycle, in order, then starts over.';
         const parts = [S(fn + '(', { ...m, role: 'fn', note: say })];
@@ -745,18 +775,20 @@ function compileBoard(g, reserved) {
           plan.problems.forEach((msg) => issues.push({ node: osrc.id, msg: 'Arrange order: ' + msg }));
           const empty = new Set();
           for (const { sec, len } of plan.items) {
-            const a = input(n, 'in' + sec, depth + 1, false);   // written out again for each time the section plays
-            if (a) args.push({ a, len });
+            const heardPart = input(n, 'in' + sec, depth + 1, false);   // written out again for each time the section plays
+            const a = heardPart || mutedSection(n, 'in' + sec);
+            if (a) args.push({ a, len, rest: !heardPart });
             else if (!empty.has(sec)) { empty.add(sec); issues.push({ node: n.id, msg: `Arrange order: section ${sec} has nothing plugged into it, so it is left out` }); }
           }
         } else {
           if (osrc) issues.push({ node: osrc.id, msg: 'Arrange order needs a Number Pattern (for example 1@4 2@8 1@4); other number sources are not used here' });
           for (let i = 1; i <= p.n; i++) {
-            const a = input(n, 'in' + i, depth + 1, false);
-            if (a) args.push({ a, len: Math.max(1, Math.round(Number(p.lens?.[i - 1]) || 4)) });
+            const heardPart = input(n, 'in' + i, depth + 1, false);
+            const a = heardPart || mutedSection(n, 'in' + i);
+            if (a) args.push({ a, len: Math.max(1, Math.round(Number(p.lens?.[i - 1]) || 4)), rest: !heardPart });
           }
         }
-        if (!args.length) return silent(n, 'inputs');
+        if (args.every((x) => x.rest)) return silent(n, 'inputs');
         const parts = [S('arrange(', { ...m, role: 'fn', note: 'arrange([4, a], [8, b]) plays a for 4 cycles, then b for 8, then starts over: the sections of a song.' })];
         args.forEach(({ a, len }, i) => {
           parts.push(NL(depth + 1), S('[' + len + ', ', { ...m, role: 'knob', key: 'lens', note: `${len} is how many cycles this section lasts before the next one starts.` }), ...a, S(']', m));
@@ -1070,7 +1102,7 @@ const CALLS = {
   superimpose: (p) => [`.superimpose(${layerFn(p).code})`, 'fn', `superimpose(…) plays the pattern and, on top of it, a copy that ${layerFn(p).say}.`],
   off: (p) => [`.off(${fmt(p.t)}, ${layerFn(p).code})`, 't', `off(${fmt(p.t)}, …) plays the pattern and a copy ${fmt(p.t)} of a cycle later that ${layerFn(p).say}.`],
   jux: (p) => [p.width === 1 ? `.jux(${layerFn(p).code})` : `.juxBy(${fmt(p.width)}, ${layerFn(p).code})`, 'width', `${p.width === 1 ? 'jux' : 'juxBy'}(…) plays the pattern on the left and a copy that ${layerFn(p).say} on the right.`],
-  echo: (p) => [`.echo(${fmt(p.times)}, ${fmt(p.time)}, ${fmt(p.fb)})`, 'times', `echo(${fmt(p.times)}, ${fmt(p.time)}, ${fmt(p.fb)}) repeats each event ${fmt(p.times)} more times, ${fmt(p.time)} of a cycle apart, each at ${fmt(p.fb)} of the volume of the one before.`],
+  echo: (p) => [`.echo(${fmt(p.times)}, ${fmt(p.time)}, ${fmt(p.fb)})`, 'times', `echo(${fmt(p.times)}, ${fmt(p.time)}, ${fmt(p.fb)}) plays each event ${fmt(p.times)} ${p.times === 1 ? 'time' : 'times'} in all: once as written, then ${fmt(p.times - 1)} ${p.times === 2 ? 'repeat' : 'repeats'} ${fmt(p.time)} of a cycle apart, each at ${fmt(p.fb)} of the volume of the one before.`],
   iter: (p) => [`.${p.mode === 'iterBack' ? 'iterBack' : 'iter'}(${fmt(p.n)})`, 'n', `${p.mode === 'iterBack' ? 'iterBack' : 'iter'}(${fmt(p.n)}) starts the pattern one step ${p.mode === 'iterBack' ? 'earlier' : 'later'} each cycle, back at the start after ${fmt(p.n)} cycles.`],
   palindrome: () => ['.palindrome()', null, 'palindrome() plays the pattern forwards in one cycle and backwards in the next, over and over.'],
   segment: (p) => [`.segment(${fmt(p.n)})`, 'n', `segment(${fmt(p.n)}) looks at the pattern ${fmt(p.n)} times a cycle and plays what it finds each time.`],
@@ -1102,6 +1134,7 @@ const SAY = {
   lpf: (v) => `lpf(${fmt(v)}) is a low-pass filter: it cuts frequencies above ${fmt(v)} Hz.`,
   lpq: (v) => `lpq(${fmt(v)}) is the filter's resonance.`,
   detune: (v) => `detune(${fmt(v)}) spreads the supersaw voices apart.`,
+  noise: (v) => `noise(${fmt(v)}) mixes hiss into the wave.`,
   gain: (v) => `gain(${fmt(v)}) sets the volume (1 is normal).`,
   vib: (v) => `vib(${fmt(v)}) wobbles the pitch ${fmt(v)} times per second.`,
   pw: (v) => `pw(${fmt(v)}) is how wide each pulse is (0.5 is a square wave; smaller sounds thinner and more nasal). It only affects the pulse wave.`,

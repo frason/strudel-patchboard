@@ -27,6 +27,7 @@ export const storage = {
 export function createStore(initial) {
   let graph = initial;
   let undo = [], redo = [];   // { json, tag }
+  let dragging = null;   // set while a pointer is dragging something: the whole drag is one undo step, however many settings it moves
   let tag = null;   // a name that belongs to the board on screen and travels with it through undo and redo (the id of the lesson it is)
   let lastKey = null, lastAt = 0;
   let fresh = false;   // true from a replace() until the next change: the automatic tidy after a load can join that one undo step
@@ -70,16 +71,24 @@ export function createStore(initial) {
       if (JSON.stringify(draft) === JSON.stringify(graph)) return removed;
       const now = Date.now();
       fresh = false;
-      if (!(coalesce && coalesce === lastKey && now - lastAt < 700)) {
+      if (dragging ? !dragging.stepped : !(coalesce && coalesce === lastKey && now - lastAt < 700)) {
         undo.push({ json: JSON.stringify(graph), tag });
         if (undo.length > 200) undo.shift();
       }
-      lastKey = coalesce; lastAt = now;
+      if (dragging) dragging.stepped = true;
+      lastKey = dragging ? null : coalesce; lastAt = now;
       redo = [];
       graph = draft;
       emit({ label, removed, coalesce });
       scheduleSave();
       return removed;
+    },
+    // call on pointerdown of a handle that changes more than one setting; it ends by itself when the pointer is let go (the handle may be redrawn mid-drag, so this does not rely on it)
+    gesture() {
+      const mine = dragging = { stepped: false };
+      const end = () => { if (dragging === mine) dragging = null; for (const t of ['pointerup', 'pointercancel', 'blur']) globalThis.removeEventListener?.(t, end); };
+      for (const t of ['pointerup', 'pointercancel', 'blur']) globalThis.addEventListener?.(t, end);
+      return end;
     },
     // change the patch as part of the step just taken (e.g. the automatic tidy right after a load): no extra undo step.
     // Anything else in between, and it falls back to an ordinary update.

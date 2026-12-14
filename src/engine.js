@@ -6,7 +6,7 @@ import { REC_MAX_SECONDS } from './wav.js';
 import { exclusive } from './evallock.js';
 import { getPrefs, onPrefs } from './prefs.js';
 import { makeSliderWithID, sliderValues } from './slider.js';
-import { registerSoundfonts } from './soundfonts.js';
+import { registerSoundfonts, getFontPitch } from './soundfonts.js';
 import { sweepSourceNames, ownedNames } from './sampleengine.js';
 import { guardCode, isTooDense } from './guard.js';
 import { bindPlayerClock } from './snapshot.js';
@@ -384,6 +384,13 @@ export function createEngine() {
     },
     underruns() { try { const n = getAudioContext().playbackStats?.underrunEvents; return Number.isFinite(n) ? n : null; } catch { return null; } },
     isReady: () => !!repl,
+    // Fetch and decode what a preview of this sound needs, without playing it. Synth waves need nothing.
+    async load({ id, bank, pitched }) {
+      await ensure();
+      const font = soundMap.get()[String(id).toLowerCase()]?.data;
+      if (font?.type === 'soundfont') { await getFontPitch(font.fonts[0], 60, getAudioContext()); return; }   // 60 = the c4 a preview plays
+      for (const need of this.soundNeeds([{ s: id, bank, ...(pitched ? { note: 'c3' } : {}) }])) await getSampleBuffer(need.hap, need.samples);
+    },
     async preview({ id, kind, bank, pitched, begin, end, dur }) {   // begin, end (0 to 1 of the file) and dur (seconds): hear one part of a recorded sound
       if (!repl) return false;
       try {

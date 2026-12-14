@@ -2,6 +2,7 @@
 //   piano roll with a bar ruler and a piano on the left, a velocity lane, selecting (click, shift-click, drag a box), moving, resizing, copying,
 //   quantize with strength, legato, transpose, stretch, reverse, zoom, the key it was played in, and the playhead while the music plays.
 // The notes live in the Take module's params (events); every change goes through `edit`, which the app stores as one undo step per gesture.
+import { icon } from './icons.js';
 import { MODULES, ROOTS, SCALES, TAKE_GRIDS } from './modules.js';
 import { effectiveKey, nodeById } from './graph.js';
 import * as E from './takeedit.js';
@@ -53,11 +54,12 @@ export function createTakeDock(opts) {
 
   const nameIn = stop(h('input', { type: 'text', class: 'txt td-name', maxlength: 40, 'aria-label': 'Name of this take' }));
   nameIn.addEventListener('change', () => id && opts.setParams(id, { name: nameIn.value.trim() || 'Take' }));
-  const closeBtn = h('button', { type: 'button', class: 'btn sm td-close', title: 'Close the editor', 'aria-label': 'Close the take editor' }, '✕');
+  const closeBtn = h('button', { type: 'button', class: 'btn sm td-close', title: 'Close the editor', 'aria-label': 'Close the take editor' }, icon('close', 13));
   closeBtn.addEventListener('click', () => close());
-  const toolDraw = btn('✎ Draw', 'Click empty space to add a note. Drag a note to move it. Hold Shift and drag to select several.', () => setTool('draw'));
-  const toolSel = btn('▭ Select', 'Drag a box to select notes. Drag a selected note to move all of them.', () => setTool('select'));
-  const undoB = btn('↶', 'Undo', () => opts.undo()), redoB = btn('↷', 'Redo', () => opts.redo());
+  const toolDraw = btn([icon('draw', 13), ' Draw'], 'Click empty space to add a note. Drag a note to move it. Hold Shift and drag to select several.', () => setTool('draw'));
+  const toolSel = btn([icon('marquee', 13), ' Select'], 'Drag a box to select notes. Drag a selected note to move all of them.', () => setTool('select'));
+  const undoB = btn(icon('undo', 14), 'Undo', () => opts.undo()), redoB = btn(icon('redo', 14), 'Redo', () => opts.redo());
+  undoB.setAttribute('aria-label', 'Undo'); redoB.setAttribute('aria-label', 'Redo');
   const oldSel = stop(h('select', { class: 'sel td-sel', 'aria-label': 'Earlier takes' }));
   oldSel.addEventListener('change', () => { const i = Number(oldSel.value); oldSel.value = ''; if (Number.isInteger(i) && id) opts.restore(id, i); });
   const bpmIn = num_('Tempo of the take in beats per minute', 20, 300, 1, (v) => id && opts.setParams(id, { bpm: v }), 56);
@@ -103,7 +105,7 @@ export function createTakeDock(opts) {
     cell('Played in', refRoot, refScale, btn('Detect', 'Read the key from your notes and write it into these two boxes', () => detect()), keyInfo),
     cell('Earlier takes', oldSel));
   const moreBtn = h('button', { type: 'button', class: 'btn sm td-morebtn', 'aria-expanded': 'false', 'aria-controls': 'td-more', title: 'Tempo, quantize options, transpose, stretch, loudness and the key' }, 'More ▾');
-  const setMore = (on) => { more.hidden = !on; moreBtn.textContent = on ? 'More ▴' : 'More ▾'; moreBtn.setAttribute('aria-expanded', String(on)); keep('more', on ? 1 : 0); redraw(); };
+  const setMore = (on) => { more.hidden = !on; moreBtn.replaceChildren('More ', icon(on ? 'up' : 'down', 12)); moreBtn.setAttribute('aria-expanded', String(on)); keep('more', on ? 1 : 0); redraw(); };
   moreBtn.addEventListener('click', () => setMore(more.hidden));
   const zl = (t, el) => h('label', { class: 'td-zoom' }, t, el);
   const row1 = h('div', { class: 'td-row td-main' }, nameIn,
@@ -111,7 +113,7 @@ export function createTakeDock(opts) {
     grp('snap', snapSel), h('span', { class: 'td-pair' }, btn('Quantize', 'Move the selected notes (or all of them) toward the grid. Options are under More. Undo puts them back.', doQuantize, 'td-go'), btn('Legato', 'Each selected note lasts until the next one starts', () => change(E.legato(evs(), sel), 'legato')), btn('Delete', 'Remove the selected notes (Delete)', () => del())),
     lenGrp,
     grp('zoom', zl('↔', zoomX), zl('↕', zoomY), btn('Fit', 'Show the whole take', () => fit())),
-    h('span', { class: 'sp' }), status, btn('● Re-record', 'Play this take again. The one you replace is kept under Earlier takes (under More).', () => id && opts.rerecord(id), 'td-rec'), moreBtn, closeBtn);
+    h('span', { class: 'sp' }), status, btn([icon('record', 11), ' Re-record'], 'Play this take again. The one you replace is kept under Earlier takes (under More).', () => id && opts.rerecord(id), 'td-rec'), moreBtn, closeBtn);
   bar.append(row1, more);
   setMore(store_('more', 0) === 1);
 

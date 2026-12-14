@@ -23,6 +23,7 @@ export function signal(shape, t) {
     case 'saw': return t;
     case 'tri': return t < 0.5 ? t * 2 : 2 - t * 2;
     case 'square': return t < 0.5 ? 0 : 1;
+    case 'perlin': { const x = t * 8, i = Math.floor(x), f = x - i, a = NOISE[i % NOISE.length], b = NOISE[(i + 1) % NOISE.length]; return a + (b - a) * f * f * (3 - 2 * f); }   // smooth wander, for the picture only
     default: return 0.5;
   }
 }
@@ -112,10 +113,10 @@ export function drawPreview(kind, canvas, p, ctxInfo = {}) {
     ctx.fillStyle = COLORS.text; ctx.font = '10px ui-monospace, monospace'; ctx.textAlign = 'left';
     ctx.fillText('cycles', 8, 14);
     for (let i = 0; i < n; i++) {
-      const x = 8 + i * (cell + 3), last = i === n - 1;
+      const x = 8 + i * (cell + 3), last = i === (p.when === 'last' ? n - 1 : 0);
       ctx.fillStyle = last ? A : '#1b232c'; ctx.fillRect(x, 22, cell, 22);
       ctx.fillStyle = last ? '#1a1208' : COLORS.text; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), x + cell / 2, 37);
     }
-    ctx.fillStyle = A; ctx.textAlign = 'left'; ctx.fillText(`changes on cycle ${n}, then repeats`, 8, 62);
+    ctx.fillStyle = A; ctx.textAlign = 'left'; ctx.fillText(`changes on cycle ${p.when === 'last' ? n : 1} of ${n}, then repeats`, 8, 62);
   }
 }

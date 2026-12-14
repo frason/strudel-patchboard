@@ -97,10 +97,12 @@ export function applyEdit(real, oldImp, newImp, represented) {
   for (const [nid, oid] of m1) {
     const o = impOld.get(oid), n = impNew.get(nid), rId = realOfOld(oid);
     const keys = [...new Set([...Object.keys(o.params), ...Object.keys(n.params)])].filter((k) => !same(o.params[k], n.params[k]));
-    if (!keys.length) continue;
+    const flipped = !!o.muted !== !!n.muted;   // $: changed to _$: (or back), or a hush() typed or removed
+    if (!keys.length && !flipped) continue;
     if (!rId) { changes.unapplied.push({ what: describe(n), why: 'the board shows this part as one module that the code reads as several, so it cannot be edited from the code yet' }); continue; }
     const r = nodes.get(rId);
     for (const k of keys) { if (n.params[k] === undefined) delete r.params[k]; else r.params[k] = n.params[k]; }
+    if (flipped) r.muted = !!n.muted;
     changes.updated.push(rId);
   }
   // code that vanished

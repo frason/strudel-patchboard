@@ -7,9 +7,9 @@ import { parse } from 'acorn';
 
 const FUNCS = new Set(['setcpm', 'n', 'note', 's', 'chord', 'stack', 'cat', 'arrange', 'slider', 'irand', 'all', 'postgain']);   // all(x => x.postgain(..)) is how the Output module writes its master volume and effects
 const IDENTS = new Set(['rand', 'perlin', 'sine', 'saw', 'tri', 'square', 'isaw', 'cosine', 'silence', 'rev']);
-const METHODS = new Set(`acidenv analyze arp attack bank bpf bpq chord chorus coarse compressor crush decay degrade degradeBy delay delayfeedback delaytime detune distort djf duck duckattack duckdepth
-clip euclid every fast fit late legato swingBy fm fm11 fm12 fm13 fm14 fm2 fm20 fm22 fm23 fm24 fm3 fm30 fm31 fm33 fm34 fm4 fm40 fm41 fm42 fm44 fmattack fmattack2 fmattack3 fmattack4 fmdecay fmdecay2 fmdecay3 fmdecay4
-fmh fmh2 fmh3 fmh4 fmsustain fmsustain2 fmsustain3 fmsustain4 fmwave fmwave2 fmwave3 fmwave4 ftype gain hpf hpq leslie lpa lpd lpe lpenv lpf lpq lps lrate lsize mode mul orbit pan phaser phasercenter
+const METHODS = new Set(`acidenv analyze arp attack bank bpf bpq chord chorus coarse compressor crush decay degrade degradeBy noise delay delayfeedback delaytime detune distort distortvol djf duck duckattack duckdepth
+clip density euclid every firstOf lastOf fast fit late legato swingBy fm fm11 fm12 fm13 fm14 fm2 fm20 fm22 fm23 fm24 fm3 fm30 fm31 fm33 fm34 fm4 fm40 fm41 fm42 fm44 fmattack fmattack2 fmattack3 fmattack4 fmdecay fmdecay2 fmdecay3 fmdecay4
+fmh fmh2 fmh3 fmh4 fmsustain fmsustain2 fmsustain3 fmsustain4 fmwave fmwave2 fmwave3 fmwave4 ftype gain hpf hpq leslie lpa lpd lpe lpenv hpa hpd hps hpenv bpa bpd bps bpenv lpf lpq lps lrate lsize mode mul orbit pan phaser phasercenter
 phaserdepth phasersweep ply postgain pow pattack pdecay penv range release repeat rev ribbon ring ringf room roomsize round s scale scramble segment shape shuffle slow sometimesBy speed squiz
 struct sustain pw pwrate pwsweep tremolo tremolosync tremolodepth tremoloshape transpose velocity vib vibmod voicing vowel _scope _pianoroll _punchcard _spiral _pitchwheel
 add sub div mask seg palindrome adsr someCycles someCyclesBy sometimes often rarely almostNever almostAlways always never superimpose off jux juxBy chunk chunkBack linger iter iterBack hurry inside outside
@@ -29,7 +29,7 @@ const COUNT_ARGS = { echo: [0], stut: [0], euclid: [0, 1], euclidRot: [0, 1], eu
 // these multiply how many events a pattern makes (a chain of them multiplies: .fast(4096).fast(4096) is 16 million)
 const MULTIPLIES = new Set(['fast', 'fastGap', 'ply', 'chop', 'striate', 'segment', 'seg', 'echo', 'stut', 'hurry', 'echoWith']);   // plyWith is not here: it applies its function again for each copy (see below)
 // these swap events for the function's (every, sometimes, chunk ...): the function's events replace the pattern's, so they are not added on top (0010 F3: seven every(2,x=>x.slow(2)) is not 2,048 events)
-const REPLACES = new Set(['every', 'sometimes', 'sometimesBy', 'often', 'rarely', 'almostNever', 'almostAlways', 'always', 'never', 'someCycles', 'someCyclesBy', 'when', 'chunk', 'chunkBack', 'fastchunk', 'slowchunk', 'inside', 'outside', 'iter', 'iterBack', 'toggle']);
+const REPLACES = new Set(['every', 'firstOf', 'lastOf', 'sometimes', 'sometimesBy', 'often', 'rarely', 'almostNever', 'almostAlways', 'always', 'never', 'someCycles', 'someCyclesBy', 'when', 'chunk', 'chunkBack', 'fastchunk', 'slowchunk', 'inside', 'outside', 'iter', 'iterBack', 'toggle']);
 const NUM_RE = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
 // the exact value of a calculation on plain numbers (1000*1000, 1/(1-.999999)), or null when it depends on anything else
 function constVal(node) {
