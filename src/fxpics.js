@@ -26,7 +26,8 @@ export function delayBars(p, cycleSec = 1, maxEchoes = 24) {
   return bars;
 }
 // the reverb's tail: how many pixels long, how tall it starts
-export const reverbShape = (p) => ({ len: clamp(14 + 20 * (Number(p.size) || 0), 14, X1 - X0 - 12), top: 0.12 + 0.88 * clamp(Number(p.room) || 0, 0, 1) });
+const numOr = (v, d) => (v === '' || v == null || !Number.isFinite(Number(v)) ? d : Number(v));   // 0 is a setting, not a missing one
+export const reverbShape = (p) => ({ len: clamp(14 + 20 * (Number(p.size) || 0), 14, X1 - X0 - 12), top: Number(p.room) > 0 ? 0.12 + 0.88 * clamp(Number(p.room), 0, 1) : 0 });
 
 // one live picture: `init` builds the shapes once, `paint` places them for the current knobs and the sweep position (0 to 1)
 function live(node, ctl, { store, h }, key, label, init, paint, opts = {}) {
@@ -105,7 +106,7 @@ export function buildReverbPic(node, ctl, deps) {
       st.lines.forEach((ln, i) => {
         const u = i / (N - 1), x = x0 + len * u, hh = Math.max(1.5, MAXH * top * Math.exp(-3.2 * u) * (0.55 + 0.45 * pseudo(i)));
         put(ln, 'x1', x); put(ln, 'x2', x); put(ln, 'y1', Y - hh); put(ln, 'y2', Y);
-        putStyle(ln, 'opacity', String(lit(x, pos)));
+        putStyle(ln, 'opacity', String(top ? lit(x, pos) : 0));   // no room, no tail
       });
       put(st.sweep, 'x1', X0 + (X1 - X0) * Math.min(pos, 1)); put(st.sweep, 'x2', X0 + (X1 - X0) * Math.min(pos, 1)); putStyle(st.sweep, 'display', pos > 1 ? 'none' : '');
     });
@@ -146,7 +147,7 @@ export function compressDb(inDb, threshold, ratio, knee) {
 export const kickDb = (t) => -60 + 57 * Math.exp(-(t % (LOOP / 4)) / 0.14);
 // run the compressor over the loop up to time `upTo`: returns [{ t, inDb, outDb }]. The gain reduction follows the attack and release times.
 export function compressRun(p, upTo, dt = 0.01) {
-  const th = Number(p.threshold) || -20, ratio = Number(p.ratio) || 4, knee = Number(p.knee) || 0;
+  const th = numOr(p.threshold, -20), ratio = Number(p.ratio) || 4, knee = Number(p.knee) || 0;
   const att = Math.max(0.001, Number(p.attack) || 0.003), rel = Math.max(0.01, Number(p.release) || 0.1);
   let g = 0; const out = [];
   for (let t = 0; t <= upTo + 1e-9; t += dt) {
@@ -212,7 +213,7 @@ export function buildCompressorPic(node, ctl, deps) {
       return { curve, dot, lin, lout, sweep, thV, thH, thT, c3 };
     },
     (svg, st, p, pos) => {
-      const th = Number(p.threshold) || -20, ratio = Number(p.ratio) || 4, knee = Number(p.knee) || 0, now = pos > 1 ? 1 : pos;
+      const th = numOr(p.threshold, -20), ratio = Number(p.ratio) || 4, knee = Number(p.knee) || 0, now = pos > 1 ? 1 : pos;
       let d = '';
       for (let k = 0; k <= 60; k++) { const inDb = -60 + k; d += (k ? 'L' : 'M') + dbX(inDb).toFixed(1) + ' ' + dbY(compressDb(inDb, th, ratio, knee)).toFixed(1) + ' '; }
       put(st.curve, 'd', d);
@@ -329,7 +330,7 @@ export function buildPhaserPic(node, ctl, deps) {
       return { curve, glow, cap: caption(svg, GX0, H - 6) };
     },
     (svg, st, p, pos) => {
-      const ph = pos > 1 ? 0.25 : pos, f0 = phaserNotchHz(p, Math.sin(2 * Math.PI * ph)), depth = clamp(Number(p.depth) || 0.75, 0, 1);
+      const ph = pos > 1 ? 0.25 : pos, f0 = phaserNotchHz(p, Math.sin(2 * Math.PI * ph)), depth = clamp(numOr(p.depth, 0.75), 0, 1);
       let d = '';
       for (let k = 0; k <= 160; k++) { const f = FX0 * (FX1 / FX0) ** (k / 160), g = notchGain(f, f0, depth); d += (k ? 'L' : 'M') + xOfHz(f).toFixed(1) + ' ' + (GY1 - g * (GY1 - GY0 - 4)).toFixed(1) + ' '; }
       put(st.curve, 'd', d); put(st.glow, 'd', d);

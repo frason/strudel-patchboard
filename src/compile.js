@@ -8,6 +8,8 @@ import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
 import { takeToPattern } from './takecode.js';
 import { inKey } from './takekey.js';
 import { nodeById, wiresInto, wiresFrom, singleNoteSource, outType, effectiveKey, scopeId, expansionCost, MAX_EXPANSION } from './graph.js';
+const DRAWABLE = new Set(['sine', 'sawtooth', 'square', 'triangle']);   // the Instrument sounds Harmonics can redraw from bars
+const LEFTHAND = new Set(['m7', '7', '^7', '69', 'm7b5', '7b9', '7b13', 'o7', '7#11', '7#9', 'mM7', 'm6']);   // the chord kinds in Strudel's "lefthand" voicing list
 const FM_WAVES = new Set(['sine', 'sawtooth', 'square', 'triangle', 'supersaw', 'pulse', 'sin', 'saw', 'sqr', 'tri', 'z_sine', 'z_sawtooth', 'z_square', 'z_triangle']);   // oscillators FM can modulate
 
 let spent = 0, cap = Infinity;   // characters written so far in this compile, and the most the guard would accept: writing stops there instead of building megabytes the guard then refuses
@@ -318,6 +320,7 @@ function compileBoard(g, reserved) {
         if (wiresInto(g, src.id, 'rhythm').length) return { ok: false, why: 'a rhythm cable moves the notes' };
         const w2 = wiresInto(g, src.id, 'in')[0], s2 = w2 && nodeById(g, w2.from.node);
         if (!s2) return { ok: false, why: 'the Instrument has no notes' };
+        if (s2.type === 'notetext' && wiresInto(g, s2.id, 'notes').length) return { ok: false, why: 'the Note Pattern gets its notes by cable' };   // its typed text is not what plays
         if (s2.type === 'melody' || s2.type === 'notetext') return { ok: true, node: s2 };
         return { ok: false, why: `${MODULES[s2.type].title} sits between the notes and the Instrument` };
       }
@@ -471,6 +474,10 @@ function compileBoard(g, reserved) {
         if (off) calls.push([S(`.offset(${off})`, { ...m, role: 'knob', key: 'offset', note: `offset(${off}) uses the chord shape ${Math.abs(off)} ${off > 0 ? 'above' : 'below'} the usual one in the voicing list.` })]);
         if (vmode) calls.push([S(`.mode(${q(vmode)})`, { ...m, role: 'knob', key: VMODE.test(String(p.voice || '')) ? 'voice' : 'register', note: `mode("${vmode}") places the chords ${vmode.startsWith('root') ? 'with their root note at' : vmode.startsWith('below') ? 'below' : vmode.startsWith('duck') ? 'out of the way of' : 'above'} ${vmode.split(':')[1]}.` })]);
         if (false && p.register) calls.push([S(`.mode(${q(p.register)})`, { ...m, role: 'knob', key: 'register', note: `mode("${p.register}") places the chords ${p.register.endsWith('c3') ? 'low' : p.register.endsWith('c4') ? 'in the middle' : 'high'}: the notes start above ${p.register.slice(6)}.` })]);
+        if (dictName === 'lefthand') {   // the left hand list holds only some chord kinds; the others play nothing at all, without an error
+          const missing = [...new Set(toks.map((t) => t.text.replace(/@.*/, '')).filter((t) => t !== '~' && !LEFTHAND.has(parseChord(t)?.q)))];
+          if (missing.length) issues.push({ node: n.id, msg: `${nodeLabel(n)}: the left hand voicing list has no ${missing.join(', ')}, so ${missing.length === 1 ? 'it plays' : 'they play'} nothing. It holds seventh chords (Cm7, G7, C^7): change the chords, or choose another "dict".` });
+        }
         calls.push([S('.voicing()', { ...m, role: 'fn', note: 'voicing() turns each chord name into real notes, spaced so one chord flows smoothly into the next.' })]);
         return chain(base, calls, depth, inline);
       }
@@ -715,6 +722,7 @@ function compileBoard(g, reserved) {
         const [text, key, say] = CALLS[n.type](p);
         if (['when', 'superimpose', 'off', 'jux', 'chunk', 'inside'].includes(n.type) && layerFn(p).notesOnly && outType(g, n.id) !== 'notes') issues.push({ node: n.id, msg: `${MODULES[n.type].title}: "${layerFn(p).label}" only makes sense for notes` });
         if ((n.type === 'chop' || n.type === 'loopat') && outType(g, n.id) === 'notes') issues.push({ node: n.id, msg: `${MODULES[n.type].title} cuts recorded samples: it does nothing to a synth or piano melody.` });
+        if (TRIGGER_ONLY[n.type] && outType(g, n.id) === 'trigger') issues.push({ node: n.id, msg: `${MODULES[n.type].title} is on a rhythm cable, so it ${TRIGGER_ONLY[n.type]}` });
         return chain(up, [[S(text, { ...m, role: 'knob', key, note: say })]], depth, inline);
       }
       case 'every': {
@@ -762,6 +770,7 @@ function compileBoard(g, reserved) {
           args.push(chain(tagParts(a, 'mix', n.id + ':in' + i), calls, depth + 1, false));
         }
         if (!args.length) { if (wired.length) mutedOut.add(n.id); else issues.push({ node: n.id, msg: 'Mixer has nothing plugged into it — silent' }); return null; }
+        if (outType(g, n.id) === 'trigger' && wired.some((i) => (strips[i - 1]?.vol ?? 1) !== 1 || (strips[i - 1]?.pan ?? 0.5) !== 0.5)) issues.push({ node: n.id, msg: 'Mixer is on a rhythm cable, so only mute and solo work: the faders and pans are lost. Mix after the sounds to set levels.' });
         const parts = [S('stack(', { ...m, role: 'fn', note: 'stack(a, b) plays the parts at the same time; each strip adds its own .postgain() (fader) and .pan(). Muted strips, and strips silenced by a solo, are left out.' })];
         args.forEach((a, i) => { parts.push(NL(depth + 1), ...a); if (i < args.length - 1) parts.push(S(',', m)); });
         parts.push(NL(depth), S(')', m));
@@ -877,6 +886,7 @@ function compileBoard(g, reserved) {
         if (some) {
           const src = accentSource(n);
           maskOf = src && src.ok ? (hi, lo) => noteMask(src.node, picked, hi, lo) : null;
+          if (maskOf && p.base === 'user' && instWave && !DRAWABLE.has(instWave)) issues.push({ node: n.id, msg: `Harmonics: the ${instWave} sound cannot be kept on the other notes. In this mode every note is a wave drawn from bars, so the notes you did not pick play as a plain tone. Use a sine, sawtooth, square or triangle Instrument to keep their sound.` });
           if (!maskOf || maskOf(1, 0) === null) { issues.push({ node: n.id, msg: `Harmonics: "only some notes" needs the Instrument plugged straight into a Melody Sequencer or a Note Pattern with plain note names${src && !src.ok ? ' (' + src.why + ')' : ''}, so the extra harmonics are left out.` }); maskOf = null; }
         }
         {   // a low-pass filter in front takes the high harmonics away: say so, because then the bars seem to do nothing
@@ -1006,10 +1016,10 @@ function compileBoard(g, reserved) {
     const masterCalls = [];
     const mk = (key, name, say) => { if (o.params[key] > 0) masterCalls.push(S(`.${name}(${fmt(o.params[key])})`, { node: o.id, role: 'knob', key, note: say(o.params[key]) })); };
     const volWired = numInput(o, MODULES.output.params.find((s) => s.key === 'mvol'), o.params.mvol, 0);
-    // a Mixer sets .postgain() on each strip, and a second .postgain() would replace it, not multiply: with a Mixer the master volume is written as .mul(postgain(v))
-    const viaMul = g.nodes.some((x) => x.type === 'mixer'), pgOpen = viaMul ? '.mul(postgain(' : '.postgain(', pgClose = viaMul ? '))' : ')';
-    if (volWired) masterCalls.push(S(pgOpen, { node: o.id, role: 'knob', key: 'mvol', note: 'postgain(…) is the master volume, driven by a number cable, so it changes while playing.' }), ...volWired, S(pgClose, { node: o.id, role: 'knob', key: 'mvol' }));
-    else if (o.params.mvol !== 1) masterCalls.push(S(`${pgOpen}${fmt(o.params.mvol)}${pgClose}`, { node: o.id, role: 'knob', key: 'mvol', note: `${viaMul ? 'mul(postgain(' + fmt(o.params.mvol) + '))' : 'postgain(' + fmt(o.params.mvol) + ')'} is the master volume: it scales everything after all effects, so every part keeps its balance (1 = unchanged).${viaMul ? ' It multiplies, so the Mixer faders still count.' : ''}` }));
+    // a second .postgain() would replace a part's own level (a Mixer strip, typed code), not scale it, so the master volume is always written as .mul(postgain(v))
+    const pgOpen = '.mul(postgain(', pgClose = '))';
+    if (volWired) masterCalls.push(S(pgOpen, { node: o.id, role: 'knob', key: 'mvol', note: 'mul(postgain(…)) is the master volume, driven by a number cable, so it changes while playing.' }), ...volWired, S(pgClose, { node: o.id, role: 'knob', key: 'mvol' }));
+    else if (o.params.mvol !== 1) masterCalls.push(S(`${pgOpen}${fmt(o.params.mvol)}${pgClose}`, { node: o.id, role: 'knob', key: 'mvol', note: `mul(postgain(${fmt(o.params.mvol)})) is the master volume: it multiplies every part's level after its effects, so the balance between parts stays (1 = unchanged).` }));
     mk('mphaser', 'phaser', (v) => `phaser(${fmt(v)}) on everything: all() applies it to every pattern.`);
     mk('mtrem', 'tremolo', (v) => `tremolo(${fmt(v)}) on everything.`);
     if (acidNode && !parts.some((x) => x.acidHeader)) parts.push(NL(0), NL(0), { ...S("register('acidenv', (x, pat) => pat.lpf(100).lpenv(x * 9).lps(.2).lpd(.12))", { node: acidNode.id, role: 'fn', note: 'register() teaches Strudel a new method: acidenv(x) = a 100 Hz low-pass whose cutoff opens by x × 9 on each note (lpenv), holds at 20% (lps) and falls over 0.12 s (lpd).' }), acidHeader: true });
@@ -1094,6 +1104,12 @@ for (const i of [1, 2, 3, 4]) for (const j of [0, 1, 2, 3, 4]) if (j !== i && i 
 // The ten transform modules that write one method call each: [text, which knob the code panel nudges, what it does in plain words].
 const maskText = (t) => String(t || '').replace(/[\r\n"\\]+/g, ' ').trim().slice(0, 500) || '1';
 const layerFn = (p) => LAYER_FNS[p.fn] || LAYER_FNS.rev;
+// what a module still does when the cable it sits on carries only hits: the rest of its job is done to the sound, which is not there yet
+const TRIGGER_ONLY = {
+  echo: 'only adds hits, at full volume: the fade is lost. Put Echo after the sound to hear it fade.',
+  loopat: 'only changes when the hits land: it does not fit the sample to the cycles. Put Loop at after the sound.',
+  hurry: 'only changes when the hits land: the sample does not speed up. Put Hurry after the sound.',
+};
 const CALLS = {
   mask: (p) => [`.mask(${q(maskText(p.pat))})`, 'pat', `mask("${maskText(p.pat)}") plays the pattern only where the mask is 1 and is silent where it is 0.`],
   chop: (p) => [`.${p.mode === 'striate' ? 'striate' : 'chop'}(${fmt(p.n)})`, 'n', p.mode === 'striate' ? `striate(${fmt(p.n)}) cuts each sound into ${fmt(p.n)} slices and interleaves them.` : `chop(${fmt(p.n)}) cuts each sound into ${fmt(p.n)} slices that play one after the other.`],

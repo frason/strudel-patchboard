@@ -304,3 +304,9 @@ A Sample Source from a local WAV or a GitHub audio-file link: replay, waveform, 
 - **Ideas from the Reddit thread (2026-12-11, proposed, none started):** (1) the importer could recognise a few well-known community helper scripts (for example Switch Angel's) by name and bring them in as modules; this sits next to K (macros). (2) a "why is it silent?" panel that says which cable, mute or missing sound is the reason nothing plays. (3) a headroom and dropout indicator next to the Output meter, using the counters the perf harness already reads.
 - **Changes from review (2026-12-13, handoff 0024):** eight faults in what was built since 0023, all fixed the same day (D101): helper write-out name capture, song parts locked by an Instrument, Solo silencing a sequencer, Take editor Fit, lesson address after Undo, playhead with Reverse and with bypassed modules, loudness drag on a chord. Still owed by Claude Code: local tests of helper write-out against the guard and of damaged saved-module data.
 - **Changes from review (2026-12-14, handoff 0028, FM):** FM import faults, out-of-tune feedback, 20-step Undo, stale pictures with cables and no keyboard access in the default view. Faults fixed (D106); the simpler FM screen waits for the owner. See docs/ux/MODULE-AUDIT.md.
+
+## Module audit, proposed order (2026-12-14, handoff 0027; waits for the owner)
+
+1. First batch, faults: F3, F8, F11, F13, F17, F24. **Built 2026-12-14.**
+2. Owner decisions: Harmonics on recorded instruments (F4) and master volume (F5) are decided and built (D130); new controls (F31) still open.
+3. Second batch: F14, F16, F18, F19, F29. Then one wording pass (F7, F10, F12, F15, F22, F23, F25, F27, F30).

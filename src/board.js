@@ -626,6 +626,7 @@ const soundNames = (t) => [...new Set(String(t || '').split(/[\s\[\]<>*!@?,~(){}
 const waveSvg = (d) => { const el = svg('svg', { viewBox: '0 0 24 14', width: 24, height: 14 }); el.append(svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); return el; };
 const speakerSvg = (muted) => icon(muted ? 'mute' : 'unmute', 14);
 const powerSvg = () => icon('power', 14);
+const muteTitle = (kind, muted) => (kind === 'bypass' ? (muted ? 'Bypassed: click to switch it on' : 'Bypass this effect') : muted ? 'Muted: click to unmute' : 'Mute this module');
 
 let nodeMenu = null;
 function openNodeMenu(anchor, id) {
@@ -1344,7 +1345,7 @@ export function createBoard(root, store, hooks) {
     rz.addEventListener('dblclick', (e) => { e.stopPropagation(); hooks.setNodeWidth(node.id, null); if (node.type === 'melody') hooks.setNodeRows(node.id, null); });
     el.append(rz);
     const mk = MUTE_KIND[node.type];
-    const muteBtn = mk ? h('button', { class: 'n-btn n-mute' + (node.muted ? ' on' : ''), title: node.muted ? (mk === 'bypass' ? 'Bypassed: click to switch it on' : 'Muted: click to unmute') : (mk === 'bypass' ? 'Bypass this effect' : 'Mute this module'), onclick: (e) => { e.stopPropagation(); hooks.toggleMute(node.id); } }, mk === 'bypass' ? powerSvg() : speakerSvg(!!node.muted)) : null;
+    const muteBtn = mk ? h('button', { class: 'n-btn n-mute' + (node.muted ? ' on' : ''), title: muteTitle(mk, node.muted), 'aria-pressed': String(!!node.muted), onclick: (e) => { e.stopPropagation(); hooks.toggleMute(node.id); } }, mk === 'bypass' ? powerSvg() : speakerSvg(!!node.muted)) : null;
     const soloBtn = mk === 'silence' ? h('button', { class: 'n-btn n-solo' + (soundHooks.isSolo?.(node.id) ? ' on' : ''), title: 'Solo: hear only this sound maker and what feeds it (not saved, not sent to a room)', 'aria-label': 'Solo', 'aria-pressed': String(!!soundHooks.isSolo?.(node.id)), onclick: (e) => { e.stopPropagation(); soundHooks.toggleSolo(node.id); } }, icon('solo', 14)) : null;
     const menuBtn = h('button', { class: 'n-btn', title: 'More', onclick: (e) => { e.stopPropagation(); openNodeMenu(menuBtn, node.id); } }, icon('more', 16));
     const makeJack = (p) => {
@@ -1993,7 +1994,10 @@ export function createBoard(root, store, hooks) {
         const others = lens0.slice(0, n).reduce((a, x) => a + x, 0) - lens0[i];
         const box = strip.getBoundingClientRect();
         grip.setPointerCapture(e.pointerId);
+        const x0 = e.clientX;
         const move = (ev) => {
+          // the last block's right edge is the strip's own edge and cannot follow the pointer: it grows and shrinks by the distance dragged instead
+          if (i === n - 1) { setLen(i, lens0[i] + ((ev.clientX - x0) / box.width) * (before + lens0[i])); return; }
           const f = Math.min(0.9995, Math.max(0, (ev.clientX - box.left) / box.width)); // where the pointer is along the strip
           // the block's right edge sits at (before + L) / (others + L) of the width; solve for the L that puts it under the pointer
           setLen(i, (f * others - before) / (1 - f));
@@ -2043,7 +2047,10 @@ export function createBoard(root, store, hooks) {
           e.stopPropagation(); e.preventDefault();
           const before = items.slice(0, i).reduce((a, x) => a + x.len, 0), others = total - it.len, box = orderStrip.getBoundingClientRect();
           grip.setPointerCapture(e.pointerId);
-          const move = (ev) => { const f = Math.min(0.9995, Math.max(0, (ev.clientX - box.left) / box.width)); setTokLen(it.tok, Math.round((f * others - before) / (1 - f))); };
+          const x0 = e.clientX, move = (ev) => {
+            if (i === items.length - 1) { setTokLen(it.tok, Math.round(it.len + ((ev.clientX - x0) / box.width) * total)); return; }   // the last step, as in the strip above
+            const f = Math.min(0.9995, Math.max(0, (ev.clientX - box.left) / box.width)); setTokLen(it.tok, Math.round((f * others - before) / (1 - f)));
+          };
           const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
           grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
         });
@@ -2341,7 +2348,11 @@ export function createBoard(root, store, hooks) {
     if (node.type === 'slice' || node.type === 'chop') renderSlicePicture(v, node);
     v.el.style.minWidth = node.w ? node.w + 'px' : '';   // the saved width is a minimum: more steps still widen the module
     const mb = v.el.querySelector('.n-mute');
-    if (mb) mb.classList.toggle('on', !!node.muted);
+    if (mb && mb.getAttribute('aria-pressed') !== String(!!node.muted)) {
+      const kind = MUTE_KIND[node.type];
+      mb.classList.toggle('on', !!node.muted); mb.setAttribute('aria-pressed', String(!!node.muted)); mb.title = muteTitle(kind, node.muted);
+      if (kind !== 'bypass') mb.replaceChildren(speakerSvg(!!node.muted));
+    }
     const sb = v.el.querySelector('.n-solo');
     if (sb) { const on = !!soundHooks.isSolo?.(node.id); sb.classList.toggle('on', on); sb.setAttribute('aria-pressed', String(on)); }
     v.el.classList.toggle('soloed', !!soundHooks.isSolo?.(node.id));

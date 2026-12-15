@@ -820,3 +820,8 @@ Sliders, knobs and numbers showed the same values three times and the feedback r
 Context: roadmap K. The plan was to write `register(...)` in the code panel and teach the guard to admit it.
 Decision: a "Copy short" button, shown when two or more copies of a saved module write the same chain of two or more calls. It copies the code with `register('myName', x => x...)` once and `.myName()` at each copy. The app never evaluates that form, so the guard, the compiler and the panel are unchanged; pasting it back is expanded by step M1. `my` at the front keeps names off Strudel's own methods.
 Consequences: the code panel and "Open in strudel.cc" still show the long form. Writing it in the panel itself would need the guard to admit register, which stays a separate decision. A copy whose settings differ stays written out. Not offered while the panel holds hand edits.
+
+## D130 (2026-12-14): the master volume always scales; Harmonics says what it cannot keep (handoff 0027, F4 and F5)
+Context: without a Mixer the master volume was written as `.postgain(v)`, which replaces a part's own level. "Only some notes" said unpicked notes keep the Instrument's sound, which cannot be true of a recording.
+Decision (owner): the master volume is always `.mul(postgain(v))`. Harmonics keeps its sound; its help is corrected and it warns when the Instrument is not a sine, sawtooth, square or triangle.
+Consequences: a board with a part that has its own postgain, no Mixer and a master other than 1 now plays that part quieter, as the knob says. A pasted song with `all(x => x.postgain(v))` reads back as the same knob; if it also sets postgain on a part, that part is now scaled rather than replaced.

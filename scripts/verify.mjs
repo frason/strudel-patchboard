@@ -4133,4 +4133,34 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Short code: nothing is offered for a single copy, or a board with no saved modules', shortCode(compile(one), one) === null && shortCode(compile({ ...g, groups: [] }), { ...g, groups: [] }) === null);
 }
 
+// Module audit, first batch (handoff 0027: F3, F8, F11, F13)
+{
+  const { compressRun, reverbShape } = await import('../src/fxpics.js');
+  const build = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; chainOf(add, (a, b, port = 'in') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } })); return compile(g); };
+  const said = (r, re) => r.issues.some((x) => re.test(x.msg));
+  const harm = (cabled) => build((add, w) => { const n = add('notetext', { text: 'c3 e3' }), s = add('synth', { wave: 'sine' }), h = add('harmonics', { scope: 'some', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); if (cabled) w(add('numpat', { text: '49 53' }), n, 'notes'); w(n, s); w(s, h); w(h, o); });
+  check('Harmonics: it does not read the typed text of a Note Pattern whose notes come by cable, and says why', said(harm(true), /by cable/) && !harm(true).code.includes('"0.5 0"') && harm(false).code.includes('"0.5 0"'), harm(true).code);
+  const chords = (dict) => build((add, w) => { const k = add('key'), c = add('chords', { dict }), s = add('synth'), o = add('output'); w(k, c, 'key'); w(c, s); w(s, o); });
+  check('Chords: the left hand list warns about chords it does not hold, and the other lists do not', said(chords('lefthand'), /left hand voicing list has no Cm/) && !said(chords(''), /left hand/) && !said(chords('legacy'), /left hand/), chords('lefthand').issues);
+  const trig = (type, p, rhythm) => build((add, w) => { const src = rhythm ? add('hitpattern') : add('notetext', { text: 'c3' }), t = add(type, p), sink = add(rhythm ? 'sample' : 'synth'), o = add('output'); w(src, t, type === 'mixer' ? 'in1' : 'in'); w(t, sink); w(sink, o); });
+  const strips = [{ vol: 0.3, pan: 0.5, mute: false, solo: false }];
+  check('Rhythm cables: Echo, Loop at, Hurry and a Mixer fader say what is lost, and stay quiet on notes', ['echo', 'loopat', 'hurry'].every((t) => said(trig(t, {}, true), /on a rhythm cable/) && !said(trig(t, {}, false), /on a rhythm cable/)) && said(trig('mixer', { strips }, true), /faders and pans are lost/) && !said(trig('mixer', {}, true), /rhythm cable/) && !said(trig('mixer', { strips }, false), /rhythm cable/));
+  const out = (p) => compressRun({ ratio: 4, knee: 0, attack: 0.001, release: 0.1, ...p }, 0.5);
+  check('Pictures: a threshold of 0 dB and a room of 0 are drawn as set', out({ threshold: 0 }).every((x) => Math.abs(x.outDb - x.inDb) < 1e-9) && out({ threshold: -20 }).some((x) => x.inDb - x.outDb > 1) && reverbShape({ room: 0, size: 2 }).top === 0 && reverbShape({ room: 0.5, size: 2 }).top > 0.5);
+}
+
+// Module audit F4 and F5 (handoff 0027): the master volume scales, and Harmonics says when a sound cannot be kept
+{
+  const build = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; chainOf(add, (a, b, port = 'in') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } })); return compile(g); };
+  const levels = async (code) => Object.fromEntries((await evaluate(code, false)).queryArc(0, 1).filter((h) => h.hasOnset()).map((h) => [h.value.s, h.value.postgain]));
+  const r = build((add, w) => { const a = add('sample', { name: 'bd' }), b = add('sample', { name: 'hh' }), c = add('code', { code: '.postgain(0.2)' }), o = add('output', { mvol: 0.5 }); w(a, o); w(b, c); w(c, o); });
+  const lv = await levels(r.code);
+  check('Master volume: with no Mixer it still scales a part that has its own level', lv.bd === 0.5 && Math.abs(lv.hh - 0.1) < 1e-9, [lv, r.code]);
+  const { importStrudel } = await import('../src/importer.js');
+  const song = '$: s("bd*2")\nall(x => x.postgain(0.5))', back = importStrudel(song);
+  check('Master volume: a pasted song with all(postgain) plays at the same level', !back.error && (await levels(song)).bd === 0.5 && JSON.stringify(await levels(compile(back.graph).code)) === JSON.stringify(await levels(song)), [back.error, compile(back.graph).code]);
+  const harm = (wave) => build((add, w) => { const n = add('notetext', { text: 'c3 e3' }), s = add('synth', { wave }), h = add('harmonics', { scope: 'some', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); w(n, s); w(s, h); w(h, o); }).issues.some((x) => /cannot be kept/.test(x.msg));
+  check('Harmonics: "only some notes" warns for a piano and not for a basic wave', harm('piano') && !harm('sine') && !harm('sawtooth'));
+}
+
 process.exit(failures ? 1 : 0);
