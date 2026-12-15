@@ -825,3 +825,21 @@ Consequences: the code panel and "Open in strudel.cc" still show the long form. 
 Context: without a Mixer the master volume was written as `.postgain(v)`, which replaces a part's own level. "Only some notes" said unpicked notes keep the Instrument's sound, which cannot be true of a recording.
 Decision (owner): the master volume is always `.mul(postgain(v))`. Harmonics keeps its sound; its help is corrected and it warns when the Instrument is not a sine, sawtooth, square or triangle.
 Consequences: a board with a part that has its own postgain, no Mixer and a master other than 1 now plays that part quieter, as the knob says. A pasted song with `all(x => x.postgain(v))` reads back as the same knob; if it also sets postgain on a part, that part is now scaled rather than replaced.
+
+## D131: Module audit, second batch (2026-12-14)
+
+- **Pictures** read the same values as the dials: a Slider or Macro on a knob changes the picture too. A Wave or Random keeps changing, so the picture is captioned as an example.
+- **Slice** follows every sound that feeds it, through Filters and combiners. With more than one file it shows no waveform and says why.
+- **Cleared text** no longer starts a hit: an empty Hit Pattern is a rest and an empty sound name plays nothing, each with a message. A board saved with one of these fields blank now plays nothing there.
+- **Note filter** and **Arpeggiate** cards say when a setting cannot act.
+- **Captions** that are full sentences are written under the picture, where they wrap.
+- **Fix to D130:** the F3 check looked for a cable on a port named `notes`; the Note Pattern's port is `p:text`, so it never fired on a real board. Its test used the same wrong name. Both now use `p:text`.
+
+## D132: Module audit, wording pass (2026-12-14)
+
+- **Help on the card is short.** Long explanations moved behind "Read more"; every effect carries one note there about two settings replacing each other.
+- **Choices** use one wording for one action (rate ×2, repeat events ×2, pitch +12 st) and keep Strudel's word where the choice names a call.
+- **Names** stay Strudel's (D110). Every N's dial reads lastOf when that is what it writes; a few modules are also found by a plain second name (stereo copy, offset copy).
+- **Readouts** show units, `4:1` and L/C/R. Headers say rate ×2, duration ×2 and first or last of N.
+- **Freeze** on Shuffle and Sometimes is "freeze cycle": it repeats a cycle of the whole result.
+- **Scope** warns when a later Scope takes the sound over.

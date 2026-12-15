@@ -3841,7 +3841,7 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   const g = { v: 1, nodes: [node('s', 'sample', { name: 'bd hh sd:2*2 hh' }), node('m', 'melody', { root: 'C', scale: 'major', cells: [] }), node('a', 'synth', { wave: 'sawtooth' }), node('e', 'euclid', { pulses: 5, steps: 8 }), node('ev', 'every', { fn: 'rev', n: 4 }), node('r', 'reverb'), node('o', 'output')],
     wires: [wire('m', 'ev'), wire('ev', 'a'), wire('a', 'r'), wire('r', 'o'), wire('s', 'e'), wire('e', 'o')] };
   const of = (id) => N.summaryOf(g, g.nodes.find((n) => n.id === id));
-  check('Names: sounds, a sequencer and a transform each say what they play', of('s') === 'kick · hat · snare' && of('a') === 'Sawtooth' && of('e') === '5 of 8' && of('ev') === 'reverse every 4' && of('m') === 'for Sawtooth' && of('r') === '', [of('s'), of('a'), of('e'), of('ev'), of('m')].join(' | '));
+  check('Names: sounds, a sequencer and a transform each say what they play', of('s') === 'kick · hat · snare' && of('a') === 'Sawtooth' && of('e') === '5 of 8' && of('ev') === 'reverse · first of 4' && of('m') === 'for Sawtooth' && of('r') === '', [of('s'), of('a'), of('e'), of('ev'), of('m')].join(' | '));
   const two = { ...g, nodes: [...g.nodes, node('b', 'synth', { wave: 'square' })], wires: [...g.wires, wire('m', 'b')] };
   check('Names: a sequencer that feeds two sounds names neither (it says its key)', N.summaryOf(two, two.nodes.find((n) => n.id === 'm')) === 'C major');
   const wiredG = { ...g, wires: [...g.wires, wire('a', 'e', 'p:pulses')] };
@@ -3853,7 +3853,7 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   const split = node('d', 'drums', { tracks: [{ name: 'bd', cells: [{ on: false, x: 'sub2', sub: [{ on: true }] }] }] });
   check('Names: a drum hit inside a split step counts', N.summaryOf({ v: 1, nodes: [split], wires: [] }, split) === 'kick', N.summaryOf({ v: 1, nodes: [split], wires: [] }, split));
   const swapped = (mid) => N.voiceName({ v: 1, nodes: [node('a', 'synth', { wave: 'sawtooth' }), mid], wires: [wire('a', mid.id)] }, mid.id);
-  check('Names: a lane does not claim the Instrument sound when code or Harmonics can swap it', swapped(node('c', 'code', { code: '.s("square")' })) === 'Strudel Code' && swapped(node('h', 'harmonics', { base: 'user' })) === 'Harmonics' && swapped(node('h', 'harmonics', { base: 'keep' })) === 'Sawtooth');
+  check('Names: a lane does not claim the Instrument sound when code or Harmonics can swap it', swapped(node('c', 'code', { code: '.s("square")' })) === 'Strudel Code (transform)' && swapped(node('h', 'harmonics', { base: 'user' })) === 'Harmonics' && swapped(node('h', 'harmonics', { base: 'keep' })) === 'Sawtooth');
   const { shortTitle } = await import('../src/formmap.js');
   check('Names: a cut lane name keeps its number', shortTitle('Electric guitar muted 2', 12) === 'Electric… 2' && shortTitle('Sawtooth', 12) === 'Sawtooth', shortTitle('Electric guitar muted 2', 12));
   check('Names: every module type gets a summary or none, without an error, on its default settings', Object.entries(M).every(([type, d]) => { const n = node('x', type, Object.fromEntries((d.params || []).map((p) => [p.key, p.def]))); try { return typeof N.summaryOf({ v: 1, nodes: [n], wires: [] }, n) === 'string'; } catch { return false; } }));
@@ -4138,7 +4138,7 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   const { compressRun, reverbShape } = await import('../src/fxpics.js');
   const build = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; chainOf(add, (a, b, port = 'in') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } })); return compile(g); };
   const said = (r, re) => r.issues.some((x) => re.test(x.msg));
-  const harm = (cabled) => build((add, w) => { const n = add('notetext', { text: 'c3 e3' }), s = add('synth', { wave: 'sine' }), h = add('harmonics', { scope: 'some', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); if (cabled) w(add('numpat', { text: '49 53' }), n, 'notes'); w(n, s); w(s, h); w(h, o); });
+  const harm = (cabled) => build((add, w) => { const n = add('notetext', { text: 'c3 e3' }), s = add('synth', { wave: 'sine' }), h = add('harmonics', { scope: 'some', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); if (cabled) w(add('numpat', { text: '49 53' }), n, 'p:text'); w(n, s); w(s, h); w(h, o); });
   check('Harmonics: it does not read the typed text of a Note Pattern whose notes come by cable, and says why', said(harm(true), /by cable/) && !harm(true).code.includes('"0.5 0"') && harm(false).code.includes('"0.5 0"'), harm(true).code);
   const chords = (dict) => build((add, w) => { const k = add('key'), c = add('chords', { dict }), s = add('synth'), o = add('output'); w(k, c, 'key'); w(c, s); w(s, o); });
   check('Chords: the left hand list warns about chords it does not hold, and the other lists do not', said(chords('lefthand'), /left hand voicing list has no Cm/) && !said(chords(''), /left hand/) && !said(chords('legacy'), /left hand/), chords('lefthand').issues);
@@ -4161,6 +4161,40 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Master volume: a pasted song with all(postgain) plays at the same level', !back.error && (await levels(song)).bd === 0.5 && JSON.stringify(await levels(compile(back.graph).code)) === JSON.stringify(await levels(song)), [back.error, compile(back.graph).code]);
   const harm = (wave) => build((add, w) => { const n = add('notetext', { text: 'c3 e3' }), s = add('synth', { wave }), h = add('harmonics', { scope: 'some', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); w(n, s); w(s, h); w(h, o); }).issues.some((x) => /cannot be kept/.test(x.msg));
   check('Harmonics: "only some notes" warns for a piano and not for a basic wave', harm('piano') && !harm('sine') && !harm('sawtooth'));
+}
+
+// Module audit, second batch (handoff 0027: F16, F18, F19)
+{
+  const { noteFilterSource, arpFollows, soundsUpstream } = await import('../src/compile.js');
+  const board = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; const ids = chainOf(add, (a, b, port = 'in') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } })); return { g, ids, r: compile(g) }; };
+  const onsets = async (code) => (await evaluate(code, false)).queryArc(0, 2).filter((h) => h.hasOnset()).length;
+  const hp = board((add, w) => { const p = add('hitpattern', { text: '  ' }), s = add('sample', { name: 'bd' }), o = add('output'); w(p, s); w(s, o); });
+  check('Cleared Hit Pattern is a rest, and says so', (await onsets(hp.r.code)) === 0 && hp.r.issues.some((x) => /Hit Pattern is empty/.test(x.msg)), hp.r.code);
+  const blank = board((add, w) => { const s = add('sample', { name: '' }), o = add('output'); w(s, o); });
+  check('Cleared sound name plays nothing, and says so', !/s\("bd"\)/.test(blank.r.code) && blank.r.issues.some((x) => /No sound is picked/.test(x.msg)), blank.r.code);
+  const empty = board((add, w) => { const t = add('take'), s = add('synth'), a = add('samplesource'), o = add('output'); w(t, s); w(s, o); w(a, o); });
+  check('Empty Take and Source say what to do on the card', empty.r.issues.some((x) => /Press Re-record/.test(x.msg)) && empty.r.issues.some((x) => /Paste the address/.test(x.msg)), empty.r.issues);
+  const nf = (cabled) => board((add, w) => { const n = add('notetext', { text: 'c3 e3' }), f = add('notefilter', { pcs: [true] }); if (cabled) { const q = add('numpat', { text: '60 64' }); w(q, n, 'p:text'); } w(n, f); return { f }; });
+  check('Note filter: its card can tell when the notes arrive by cable', [false, true].map((cabled) => { const c = nf(cabled); return noteFilterSource(c.g, c.ids.f).state; }).join() === 'ok,cable');
+  const arp = (style) => board((add, w) => { const c = add('chords', { mode: 'turns' }), a = add('arp', { style }); w(c, a); return { a }; });
+  check('Arpeggiate: its card can tell when the chord count comes from the chords', (() => { const x = arp('0 1 2'), y = arp('custom'); return arpFollows(x.g, x.ids.a) && !arpFollows(y.g, y.ids.a); })());
+  const two = board((add, w) => { const a = add('samplesource', { src: 'x' }), b = add('samplesource', { src: 'y' }), f = add('filter'), m = add('stack'), sl = add('slice'); w(a, f); w(f, m, 'a'); w(b, m, 'b'); w(m, sl); return { sl }; });
+  check('Slice: the picture lookup finds every sound through a Filter and a combiner', soundsUpstream(two.g, two.ids.sl.id).length === 2, soundsUpstream(two.g, two.ids.sl.id));
+}
+
+// Module audit, wording pass (handoff 0027: F12, F15, F23, F25)
+{
+  const N = await import('../src/naming.js');
+  const { MODULES: M, paramName, plainName } = await import('../src/modules.js');
+  const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; const w = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+  const s = add('synth'), a = add('scope'), b = add('scope'), o = add('output'); w(add('notetext', { text: 'c3' }), s); w(s, a); w(a, b); w(b, o);
+  const said = compile(g).issues.filter((x) => /another Scope further along/.test(x.msg));
+  check('Scope: only the one that is taken over says so', said.length === 1 && said[0].node === a.id, said);
+  const sum = (t, p) => { const n = makeNode(t, 0, 0, p); return N.summaryOf({ v: 1, nodes: [n], wires: [] }, n); };
+  check('Headers: Fast, Slow, Every N and Euclid say what they do', sum('fast', { n: 2 }) === 'rate ×2' && sum('slow', { n: 2 }) === 'duration ×2' && sum('every', { fn: 'rev', n: 4, when: 'last' }) === 'reverse · last of 4' && sum('euclid', { pulses: 12, steps: 8 }) === '8 of 8');
+  const ev = M.every.params.find((p) => p.key === 'n');
+  check('Every N: the dial is named lastOf when that is what it writes', paramName(ev, { when: 'first' }) === 'every' && paramName(ev, { when: 'last' }) === 'lastOf' && plainName('delay', M.delay.params.find((p) => p.key === 'feedback'), {}) === 'feedback');
+  check('Search: a module is found by its other name', N.moduleRank('jux', M.jux, 'stereo copy') === 1 && N.moduleRank('off', M.off, 'offset') === 1);
 }
 
 process.exit(failures ? 1 : 0);

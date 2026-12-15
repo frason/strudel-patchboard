@@ -113,6 +113,40 @@ export function sliceCut(g, node) {
   return { mode: 'dropped', range: [0, 1], trimmed, fn, why: fn === 'splice' ? 'splice' : 'different' };
 }
 
+function chordCycles(g, cn) {
+  const p = cn.params || {}, key = effectiveKey(g, cn), out = [];
+  for (let i = 0; i < p.steps; i++) {
+    const c = (p.cells || [])[i] || {}, sym = key ? chordSymbol(key, c.d) : c.sym, len = sym ? Math.max(1, Math.min(c.len || 1, p.steps - i)) : 1;
+    for (let k = 0; k < len; k++) out.push(sym || null);
+    i += len - 1;
+  }
+  return out;
+}
+// "The chord only": an Arpeggiate right after a Chord Sequencer, every chord of which is in the legacy voicing list (that list has no sus, 6, 9 chords: they would be silent).
+function ownArpChords(g, cn, an) {
+  if (!cn || cn.type !== 'chords' || (cn.params || {}).dict || !an || an.type !== 'arp' || (an.params || {}).tones === 'voicing') return null;
+  const syms = chordCycles(g, cn).filter(Boolean);
+  return syms.length && syms.every((sym) => { const c = parseChord(sym); return c && LEGACY_NOTES[c.q] }) ? chordCycles(g, cn) : null;
+}
+// whether an Arpeggiate takes its count of notes from each chord, so its "chord notes" dial does nothing
+export function arpFollows(g, node) {
+  const w = wiresInto(g, node.id, 'in')[0], cn = w && nodeById(g, w.from.node);
+  return (node.params.style !== 'custom' && !!ownArpChords(g, cn, node) && cn.params.mode === 'turns');
+}
+// text a Note filter or Harmonics can read: plain note names and chords of them, not numbers or other words
+function plainNoteText(text) {
+  if (/(^|[\s\[<,])-?\d/.test(text) || /[a-z]{2,}/i.test(text.replace(/[a-g][#b]?-?\d/gi, ''))) return false;   // numbers or other words: not plain note names
+  if (/,/.test(text.replace(/\[[a-g][#b]?-?\d(?:\s*,\s*[a-g][#b]?-?\d)+\]/gi, ''))) return false;   // stacks that are not a plain chord
+  return true;
+}
+// whether a Note filter has a list of notes it can read: 'ok', 'cable' (the notes arrive by cable) or 'other' (something is in the way)
+export function noteFilterSource(g, node) {
+  const w = wiresInto(g, node.id, 'in')[0], src = w && nodeById(g, w.from.node);
+  const cabled = src?.type === 'notetext' && wiresInto(g, src.id, 'p:text').length > 0;
+  const readable = !!src && (src.type === 'melody' || (src.type === 'notetext' && !cabled && plainNoteText(String(src.params.text || ''))));
+  return { src, state: cabled ? 'cable' : readable ? 'ok' : 'other' };
+}
+
 export const EMPTY_NOTE = '// Add an Output module and wire a sound into it';
 export function compile(g) {
   spent = 0; cap = MAX_CHARS;
@@ -139,21 +173,6 @@ function compileBoard(g, reserved) {
 
   // compile whatever is wired into one input port (first wire). null = nothing / silent.
   // The chord each cycle of a Chord Sequencer plays ('turns' mode: one chord per cycle, a held chord fills its cycles), as the same symbols the chords case writes.
-  function chordCycles(cn) {
-    const p = cn.params || {}, key = effectiveKey(g, cn), out = [];
-    for (let i = 0; i < p.steps; i++) {
-      const c = (p.cells || [])[i] || {}, sym = key ? chordSymbol(key, c.d) : c.sym, len = sym ? Math.max(1, Math.min(c.len || 1, p.steps - i)) : 1;
-      for (let k = 0; k < len; k++) out.push(sym || null);
-      i += len - 1;
-    }
-    return out;
-  }
-  // "The chord only": an Arpeggiate right after a Chord Sequencer, every chord of which is in the legacy voicing list (that list has no sus, 6, 9 chords: they would be silent).
-  function ownArpChords(cn, an) {
-    if (!cn || cn.type !== 'chords' || (cn.params || {}).dict || !an || an.type !== 'arp' || (an.params || {}).tones === 'voicing') return null;
-    const syms = chordCycles(cn).filter(Boolean);
-    return syms.length && syms.every((sym) => { const c = parseChord(sym); return c && LEGACY_NOTES[c.q] }) ? chordCycles(cn) : null;
-  }
   // A Slice sets its own begin and end for every part, and in Strudel a begin or end already on the sound wins over it ({begin, end, ...sound}), so
   // s("x").end(0.85).slice(7, "0 1 3 6") ends every part at 0.85. A trimmed Source (or Bank Sample) feeding a Slice therefore does not write its own begin and end:
   // the Slice writes the trim itself as the part boundaries, slice([0, 0.12, ...], order).
@@ -320,7 +339,7 @@ function compileBoard(g, reserved) {
         if (wiresInto(g, src.id, 'rhythm').length) return { ok: false, why: 'a rhythm cable moves the notes' };
         const w2 = wiresInto(g, src.id, 'in')[0], s2 = w2 && nodeById(g, w2.from.node);
         if (!s2) return { ok: false, why: 'the Instrument has no notes' };
-        if (s2.type === 'notetext' && wiresInto(g, s2.id, 'notes').length) return { ok: false, why: 'the Note Pattern gets its notes by cable' };   // its typed text is not what plays
+        if (s2.type === 'notetext' && wiresInto(g, s2.id, 'p:text').length) return { ok: false, why: 'the Note Pattern gets its notes by cable' };   // its typed text is not what plays
         if (s2.type === 'melody' || s2.type === 'notetext') return { ok: true, node: s2 };
         return { ok: false, why: `${MODULES[s2.type].title} sits between the notes and the Instrument` };
       }
@@ -338,8 +357,7 @@ function compileBoard(g, reserved) {
       return wrap[0] + tokens.map((t) => stepText(t, leaf)).join(' ') + wrap[1];
     }
     const text = String(srcNode.params.text || '');
-    if (/(^|[\s\[<,])-?\d/.test(text) || /[a-z]{2,}/i.test(text.replace(/[a-g][#b]?-?\d/gi, ''))) return null;   // numbers or other words: not plain note names
-    if (/,/.test(text.replace(/\[[a-g][#b]?-?\d(?:\s*,\s*[a-g][#b]?-?\d)+\]/gi, ''))) return null;   // stacks that are not a plain chord
+    if (!plainNoteText(text)) return null;
     return text.replace(/\[([a-g][#b]?-?\d(?:\s*,\s*[a-g][#b]?-?\d)+)\]|([a-g][#b]?-?\d)/gi, (m0, chord, one) => word(chord ? chord.split(',').map((x) => x.trim()) : [one]));
   }
 
@@ -426,7 +444,8 @@ function compileBoard(g, reserved) {
         }
         return chain(base, calls, depth, inline);
       }
-      case 'hitpattern': return [S('/* Hit Pattern */ ', { ...m, role: 'comment', note: 'A comment that says this rhythm came from a Hit Pattern module, so pasting the code back brings the module back.' }), S(q(String(p.text || 'x').trim() || 'x'), { ...m, role: 'mini', note: 'a rhythm in mini-notation: x is a hit, ~ a rest, @3 holds for 3 steps, *2 repeats, [x x] squeezes two hits into one step.' })];
+      case 'hitpattern': if (!String(p.text ?? '').trim()) issues.push({ node: n.id, msg: 'Hit Pattern is empty, so there are no hits. Type x for a hit and ~ for a rest.' });
+        return [S('/* Hit Pattern */ ', { ...m, role: 'comment', note: 'A comment that says this rhythm came from a Hit Pattern module, so pasting the code back brings the module back.' }), S(q(String(p.text ?? '').trim() || '~'), { ...m, role: 'mini', note: 'a rhythm in mini-notation: x is a hit, ~ a rest, @3 holds for 3 steps, *2 repeats, [x x] squeezes two hits into one step.' })];
       case 'notetext': {   // a melody written as text: note("…") with an optional matching .velocity("…")
         const m2 = { ...m, role: 'mini' };
         const cable = wiresInto(g, n.id, 'p:text')[0];
@@ -467,7 +486,7 @@ function compileBoard(g, reserved) {
         const calls = [];
         const VMODE = /^(above|below|duck|root):[a-g][#b]?\d$/, vmode = VMODE.test(String(p.voice || '')) ? p.voice : p.register, anchor = /^[a-g][#b]?\d$/.test(String(p.anchor || '')) ? p.anchor : '', off = Math.round(Number(p.offset) || 0), oct = Math.round(Number(p.octaves) || 1);
         // An Arpeggiate straight after this module that plays "the chord only" needs a voicing list whose notes are the chord's own notes (3 for a triad, 4 for a seventh). The default list stacks 4 or 5 notes with octave doublings (C is E3 C4 E4 G4 C5), so "up" would repeat E and never reach G.
-        const ownArp = !!via && !!ownArpChords(n, via);   // this branch's own consumer, not any cable that leaves the module (0015 F4)
+        const ownArp = !!via && !!ownArpChords(g, n, via);   // this branch's own consumer, not any cable that leaves the module (0015 F4)
         const dictName = ownArp ? 'legacy' : p.dict;
         if (['ireal-ext', 'lefthand', 'legacy'].includes(dictName)) calls.push([S(`.dict(${q(dictName)})`, { ...m, role: 'knob', key: 'dict', note: ownArp ? `dict("legacy") uses the chord's own notes only (three for a triad, four for a seventh), so the Arpeggiate after it plays every note of the chord once.` : `dict("${p.dict}") picks the list of chord shapes the voicing chooses from.` })]);
         if (anchor) calls.push([S(`.anchor(${q(anchor)})`, { ...m, role: 'knob', key: 'anchor', note: `anchor("${anchor}") places the chords around ${anchor}.` })]);
@@ -488,7 +507,7 @@ function compileBoard(g, reserved) {
         const k = Math.max(2, Math.min(6, Math.round(Number(p.size) || 3)));
         const sizedFor = (kk) => { const ramp = Array.from({ length: kk }, (_, i) => i); return p.style === '0 1 2' ? ramp.join(' ') : p.style === '2 1 0' ? [...ramp].reverse().join(' ') : p.style === '0 1 2 1' ? [...ramp, ...ramp.slice(1, -1).reverse()].join(' ') : null; };   // up and down for a chord of kk notes (kk = 3 writes the same text as the preset)
         let pat;
-        const wi = wiresInto(g, n.id, 'in')[0], cn = wi && nodeById(g, wi.from.node), cyc = ownArpChords(cn, n);
+        const wi = wiresInto(g, n.id, 'in')[0], cn = wi && nodeById(g, wi.from.node), cyc = ownArpChords(g, cn, n);
         if (p.style !== 'custom' && cyc && cn.params.mode === 'turns' && sizedFor(3)) {   // the knob follows each chord: a triad gets 3 notes, a seventh 4, one entry per cycle
           const per = cyc.map((sym) => { const c = sym && parseChord(sym); return sizedFor(c && LEGACY_NOTES[c.q] || 3); });
           pat = new Set(per).size === 1 ? per[0] : '<' + per.map((x) => '[' + x + ']').join(' ') + '>';
@@ -560,6 +579,9 @@ function compileBoard(g, reserved) {
         const up = input(n, 'in', depth, inline);
         if (!up) return silent(n, 'watch');
         const id = scopeId(g, n);
+        { const seen = new Set([n.id]), todo = [n.id]; let later = false;   // only one analyser stays on a sound: a Scope further along takes it over
+          while (todo.length && !later) { const at = todo.pop(); for (const w of g.wires) if (w.from.node === at && !seen.has(w.to.node)) { seen.add(w.to.node); todo.push(w.to.node); if (nodeById(g, w.to.node)?.type === 'scope') later = true; } }
+          if (later) issues.push({ node: n.id, msg: 'This Scope shows nothing: another Scope further along the same path takes the sound over. Keep one of them.' }); }
         return chain(up, [[S(`.analyze(${id})`, { ...m, role: 'fn', note: `analyze(${id}) sends a copy of this sound to analyser ${id}, which the Scope module draws.` })]], depth, inline);
       }
       case 'synth': {
@@ -586,7 +608,8 @@ function compileBoard(g, reserved) {
         const calls = [];
         const trig = input(n, 'in', depth, true);
         if (!trig && wiresInto(g, n.id, 'in').length) return silent(n, 'rhythm');
-        const name = p.name || 'bd';
+        const name = String(p.name ?? '').trim();
+        if (!name) return silent(n, 'sound', 'No sound is picked — silent. Pick one on the card.');
         const base = [S('s(', { ...m, role: 'fn', note: `s("${name}") plays the sample(s) named inside. Mini-notation: *2 repeats, [a b] squeezes steps into one, ~ rests.` }), S(q(name), { ...m, role: 'mini' }), S(')', m)];
         if (trig && /[\s*\[\]~<>!?@(,]/.test(name.trim())) {
           const rhythmy = /[*\[\]~<>!?@(]/.test(name);
@@ -599,7 +622,7 @@ function compileBoard(g, reserved) {
       }
       case 'samplesource': {   // the code holds only the generated sound name, never an address: the address lives in the module, and the player only has the sound once it was allowed and loaded
         const spec = String(p.src || '').trim();
-        if (!spec) return silent(n, 'GitHub file (none set)');
+        if (!spec) return silent(n, 'file', `${nodeLabel(n)} has no file yet — silent. Paste the address of a .wav file on GitHub, then allow it.`);
         const ps = parseSampleSpec(spec);
         if (!ps.ok) { issues.push({ node: n.id, msg: `Sample Source: ${ps.why}.` }); return silent(n, 'a valid GitHub file'); }
         const trig = input(n, 'in', depth, true);
@@ -631,7 +654,7 @@ function compileBoard(g, reserved) {
         const pk = new Set((Array.isArray(p.pcs) ? p.pcs : []).map((v, i) => (v ? i : -1)).filter((i) => i >= 0));
         if (!pk.size) { issues.push({ node: n.id, msg: 'Note filter: no notes are picked, so every note passes. Pick the notes on the little keyboard.' }); return up; }
         const w0 = wiresInto(g, n.id, 'in')[0], src0 = w0 && nodeById(g, w0.from.node);
-        const txt = src0 && (src0.type === 'melody' || (src0.type === 'notetext' && !wiresInto(g, src0.id, 'p:text').length)) ? (p.mode === 'except' ? noteMask(src0, pk, 0, 1) : noteMask(src0, pk, 1, 0)) : null;
+        const txt = noteFilterSource(g, n).state === 'ok' ? (p.mode === 'except' ? noteMask(src0, pk, 0, 1) : noteMask(src0, pk, 1, 0)) : null;
         if (!txt) { issues.push({ node: n.id, msg: src0?.type === 'notetext' && wiresInto(g, src0.id, 'p:text').length ? 'Note filter: the notes come from a cable, so there is no list to pick from. Every note passes.' : `Note filter: it needs to be plugged straight into a Melody Sequencer or a Note Pattern with plain note names${src0 && !['melody', 'notetext'].includes(src0.type) ? ` (${MODULES[src0.type]?.title || 'this module'} is in the way)` : ''}, so every note passes.` }); return up; }
         return chain(up, [[S('.mask(', { ...m, role: 'fn', note: 'mask("1 0 1") keeps the notes where it says 1 and silences the others. Here it is 1 on the picked notes.' }), S(q(txt), { ...m, role: 'mini' }), S(')', m)]], depth, inline);
       }
@@ -861,7 +884,7 @@ function compileBoard(g, reserved) {
       }
       case 'take': {   // a recording, written as a pattern (see takecode.js)
         const ev = Array.isArray(p.events) ? p.events : [];
-        if (!ev.length) return silent(n, 'recording');
+        if (!ev.length) return silent(n, 'recording', `${nodeLabel(n)} has no notes yet — silent. Press Re-record, or add notes in the take editor.`);
         const key = effectiveKey(g, n), moved = key ? inKey(ev, { root: p.refroot, scale: p.refscale }, key) : null;   // a plugged-in Key moves the notes into that key; the Take's own notes stay as they were played
         const r = takeToPattern({ bpm: p.bpm, beatsPerBar: p.beats, events: moved ? moved.events : ev, length: Number(p.len) > 0 ? Number(p.len) : undefined }, { grid: Number(p.grid) || 4 });
         const say = `Your recording "${p.name || 'Take'}": ${r.notes} note${r.notes === 1 ? '' : 's'} over ${r.bars} bar${r.bars === 1 ? '' : 's'}, snapped to the grid and written as a pattern.` + (moved && !moved.same ? ` The Key moved it from ${moved.from.root} ${moved.from.scale} to ${moved.to.root} ${moved.to.scale}; unplug the Key to get the notes as you played them.` : '');
@@ -973,9 +996,9 @@ function compileBoard(g, reserved) {
     }
   }
 
-  function silent(n, what) {
+  function silent(n, what, msg) {
     if (g.wires.some((w) => w.to.node === n.id && mutedOut.has(w.from.node))) { mutedOut.add(n.id); return null; }
-    issues.push({ node: n.id, msg: `${nodeLabel(n)} has nothing plugged into its ${what} input — silent` });
+    issues.push({ node: n.id, msg: msg || `${nodeLabel(n)} has nothing plugged into its ${what} input — silent` });
     return null;
   }
 

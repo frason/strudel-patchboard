@@ -75,18 +75,18 @@ const SUMMARY = {
   hitpattern: (g, n) => clip(n.params.text, 18),
   numpat: (g, n) => clip(n.params.text, 18),
   key: (g, n) => keyOf(g, n),
-  euclid: (g, n) => (wired(g, n, 'pulses') || wired(g, n, 'steps') ? '' : `${n.params.pulses} of ${n.params.steps}`),
+  euclid: (g, n) => (wired(g, n, 'pulses') || wired(g, n, 'steps') ? '' : `${Math.min(n.params.pulses, n.params.steps)} of ${n.params.steps}`),
   every(g, n) {
     const what = EVERY_FNS[n.params.fn]?.label;
-    return what && !wired(g, n, 'n') ? `${what} every ${n.params.n}` : what || '';
+    return what && !wired(g, n, 'n') ? `${what} · ${n.params.when === 'last' ? 'last' : 'first'} of ${n.params.n}` : what || '';
   },
   filter(g, n) {
     const type = { lpf: 'low-pass', hpf: 'high-pass', bpf: 'band-pass' }[n.params.type] || '';
     const hz = Number(n.params.cutoff);
     return !type || wired(g, n, 'cutoff') || !Number.isFinite(hz) ? type : `${type} ${hz >= 1000 ? +(hz / 1000).toFixed(1) + ' kHz' : Math.round(hz) + ' Hz'}`;
   },
-  fast: (g, n) => (wired(g, n, 'n') ? '' : `×${n.params.n}`),
-  slow: (g, n) => (wired(g, n, 'n') ? '' : `×${n.params.n}`),
+  fast: (g, n) => (wired(g, n, 'n') ? '' : `rate ×${n.params.n}`),
+  slow: (g, n) => (wired(g, n, 'n') ? '' : `duration ×${n.params.n}`),
   ply: (g, n) => (wired(g, n, 'n') ? '' : `×${n.params.n}`),
   transpose: (g, n) => (wired(g, n, 'n') ? '' : `${n.params.n > 0 ? '+' : ''}${n.params.n}`),
 };
@@ -158,7 +158,7 @@ export function moduleRank(type, def, query) {
   if (!q) return 0;
   const title = def.title.toLowerCase();
   if (title.startsWith(q)) return 0;
-  if (title.includes(q) || type.includes(q)) return 1;
+  if (title.includes(q) || type.includes(q) || def.aka?.includes(q)) return 1;
   if (q.length < 4) return null;   // two or three letters are in most descriptions ("out"), which would bury the module of that name
   return (CAT_NAME[def.cat] || (def.cat === 'my' ? 'My modules' : '')).toLowerCase().includes(q) || String(def.blurb || '').toLowerCase().includes(q) ? 2 : null;
 }

@@ -130,7 +130,7 @@ A recording of you playing a keyboard. Plug a Key into it and the whole recordin
 
 <details><summary><b>M-hitpattern</b> Hit Pattern: 1 parameters</summary>
 
-A rhythm written as text, for patterns too long or detailed for the Rhythm Sequencer: x is a hit and ~ a rest, with weights, repeats and brackets ("x ~ x*2 [x x] ~@3", or "<x [x x]>" to alternate by cycle). It has no pitch and no sound: plug it into the rhythm input of a Sample, or of an Instrument to put the rhythm on a melody. Code that spells out a long rhythm lands here when it does not fit the Rhythm Sequencer.
+A rhythm written as text: x is a hit and ~ a rest. Plug it into a Source's rhythm input, or an Instrument's to give a melody that rhythm.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -140,7 +140,7 @@ A rhythm written as text, for patterns too long or detailed for the Rhythm Seque
 
 <details><summary><b>M-notetext</b> Note Pattern: 6 parameters</summary>
 
-A melody written as text, for tunes too long or too detailed for the step grid: note("c4@3 e4 ~ [g3,b3]@2"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. Velocity is how hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes to set it, or type it in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes ("0.8@3 0.5 ~ 0.7@2"). Leave it empty for full volume. Code that spells out a long melody lands here when it does not fit the Melody Sequencer.
+A melody written as text, for tunes too long or detailed for the step grid. Plug it into an Instrument.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -171,7 +171,7 @@ Writes a melody for you: every step is a random note of the scale, new every cyc
 
 <details><summary><b>M-randrhythm</b> Random Rhythm: 4 parameters</summary>
 
-Writes a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Sample. Turn freeze up to 1 or more to repeat one variation.
+Writes a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Source's rhythm input. Turn freeze up to 1 or more to repeat one variation.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -211,7 +211,7 @@ Write a chord progression with chord names, or with numbers in a key (plug in a 
 
 <details><summary><b>M-rhythm</b> Rhythm Sequencer: 2 parameters</summary>
 
-Writes a rhythm: when things happen. It has no pitch and no sound, so plug it into a Sample.
+Writes a rhythm: when things happen. It has no pitch and no sound, so plug it into a Source's rhythm input.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -232,7 +232,7 @@ Writes a rhythm: when things happen. It has no pitch and no sound, so plug it in
 
 <details><summary><b>M-codesource</b> Strudel Code (pattern): 1 parameters</summary>
 
-A whole Strudel pattern written as code, kept exactly as written: n("0 2 4").scale("C:minor").s("piano"). Code the importer could not turn into modules lands here, so the board still plays what the code plays. It is a sound on its own: plug it into the Output, or into effects. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments.
+A whole Strudel pattern written as code, kept exactly as written: n("0 2 4").scale("C:minor").s("piano"). It is a sound on its own: plug it into the Output or into effects. Uses only Patchboard-approved Strudel calls, with plain numbers, text and x => x.call() functions.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -279,7 +279,7 @@ Plays notes with an instrument: a synth wave, a recorded piano, or one of 125 Ge
 
 <details><summary><b>M-sample</b> Source: 17 parameters</summary>
 
-Where a sound comes from. The Bank side plays drum or instrument samples by name; the GitHub file side plays one audio file from GitHub (switch at the top). Bank: plays drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]. Optionally takes a rhythm. Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2.
+Plays a bank sound: drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]; a rhythm cable is optional. Switch at the top for a GitHub WAV.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -305,7 +305,7 @@ Where a sound comes from. The Bank side plays drum or instrument samples by name
 
 <details><summary><b>M-samplesource</b> Source: 13 parameters</summary>
 
-The GitHub file side of the Source module (switch at the top for the Bank). Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself; here, the file only plays once you have allowed it in this module. You are responsible for the licence of any recording you use.
+Plays one WAV file from GitHub that you have allowed. Paste its address; a rhythm cable is optional. You are responsible for the licence of any recording you use.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -338,7 +338,7 @@ The GitHub file side of the Source module (switch at the top for the Bank). Play
 | M-ply | Repeat | through | in:notes/trigger/sound* | 1 |  |
 | M-late | Late | through | in:notes/trigger/sound* | 1 |  |
 | M-clip | Note length | through | in:notes/trigger/sound* | 1 |  |
-| M-code | Strudel Code | through | in:notes/trigger/sound* | 1 |  |
+| M-code | Strudel Code (transform) | through | in:notes/trigger/sound* | 1 |  |
 | M-swing | Swing | through | in:notes/trigger/sound* | 2 |  |
 | M-degrade | Degrade | through | in:notes/trigger/sound* | 1 |  |
 | M-shuffle | Shuffle | through | in:notes/trigger/sound* | 3 |  |
@@ -366,7 +366,7 @@ The GitHub file side of the Source module (switch at the top for the Bank). Play
 
 <details><summary><b>M-arp</b> Arpeggiate: 4 parameters</summary>
 
-Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the first, second, third, second note of the chord. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer (in "one per cycle" mode, with chords that are not sus, 6 or 9) it uses each chord's own notes and up, down and up and down follow the chord: 3 notes for a triad, 4 for a seventh, so the knob is not needed there. On a single note it does nothing useful and can drop notes.
+Plays the notes of a chord one after another instead of together. Plug in a chord: a Chord Sequencer, or a Note Pattern like [c3,e3,g3].
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -399,7 +399,7 @@ Slows a pattern down: slow(2) stretches it over two cycles. Several patterns of 
 
 <details><summary><b>M-notefilter</b> Note filter: 1 parameters</summary>
 
-Lets only certain notes through (or everything except them): pick the notes on the little keyboard. A picked note counts in every octave. Use it to give one note its own sound: plug a Melody Sequencer or Note Pattern into two Instruments, put a Note filter in front of one of them set to "only these", and give that chain its own Harmonics, Reverb or Delay. It works when it is plugged straight into a Melody Sequencer or a Note Pattern with plain note names. A chord passes when any of its notes is picked.
+Lets only the notes you pick through, or everything except them. Plug it straight after a Melody Sequencer or a Note Pattern with plain note names.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -447,9 +447,9 @@ Sets how long each note or hit lasts compared with its step: clip(1) is exactly 
 
 </details>
 
-<details><summary><b>M-code</b> Strudel Code: 1 parameters</summary>
+<details><summary><b>M-code</b> Strudel Code (transform): 1 parameters</summary>
 
-Strudel method calls that have no module of their own, kept exactly as written and applied to whatever is plugged in: .mask("1 0 1 1").seg(8). Code the importer could not turn into modules lands here, so the board still plays what the code plays. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments.
+Strudel method calls that have no module of their own, applied to whatever is plugged in: .mask("1 0 1 1").seg(8). Uses only Patchboard-approved Strudel calls, with plain numbers, text and x => x.call() functions.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -486,7 +486,7 @@ Cuts the pattern into slices and plays them in a new order every cycle. Shuffle 
 |---|---|---|---|---|---|
 | M-shuffle.mode | mode | select | shuffle / scramble | shuffle | - |
 | M-shuffle.n | slices | knob | 2..16 step 1 | 4 | - always |
-| M-shuffle.loop | freeze | knob | 0..99 step 1 | 0 | - |
+| M-shuffle.loop | freeze cycle | knob | 0..99 step 1 | 0 | - |
 
 </details>
 
@@ -498,7 +498,7 @@ Changes some events at random and leaves the rest alone: sometimesBy(0.3, ...) c
 |---|---|---|---|---|---|
 | M-sometimes.p | sometimesBy | knob | 0..1 step 0.05 | 0.3 | - always |
 | M-sometimes.fn | change | select | ply2 / up12 / down12 / fast2 / rev | ply2 | - |
-| M-sometimes.loop | freeze | knob | 0..99 step 1 | 0 | - |
+| M-sometimes.loop | freeze cycle | knob | 0..99 step 1 | 0 | - |
 
 </details>
 
@@ -550,7 +550,7 @@ Cuts every sound into pieces, for breaks and loops: chop(8) plays each sample as
 
 <details><summary><b>M-slice</b> Slice: 4 parameters</summary>
 
-Cuts a recorded sound into equal parts and plays them in the order you write: slice(4, "0 2 1 3") plays the 1st, 3rd, 2nd and 4th quarter of the file (counting from 0). The order is mini-notation, so ~ (rest), <a b>, [a b] and *2 work. Splice also speeds or slows each part so it exactly fills its step, which keeps a break in time. The order decides which part is heard at each moment; a rhythm plugged into the Sample just switches moments on or off, so a rest in it skips whichever part falls there. The numbers count the whole file: a start or end set on the Sample Source is replaced by the slice. With a Sample Source plugged in, the picture shows where the parts lie.
+Cuts a recorded sound into parts and plays them in the order you write. Plug a Source into it.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -804,7 +804,7 @@ Removes highs (lpf), lows (hpf) or everything but a band (bpf).
 
 <details><summary><b>M-delay</b> Delay: 4 parameters</summary>
 
-Echoes: delay is how loud, delaytime how far apart, delayfeedback how many repeats.
+Echoes: delay is how loud, delaytime how far apart, delayfeedback how much of each echo comes back again. Shared by everything on the same orbit.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -817,7 +817,7 @@ Echoes: delay is how loud, delaytime how far apart, delayfeedback how many repea
 
 <details><summary><b>M-harmonics</b> Harmonics: 1 parameters</summary>
 
-Builds the sound from its harmonics. Switch to "Only some notes" to shape just certain notes (for example a bright 5th harmonic only on C and G): pick the notes on the little keyboard and draw their bars. Only the picked notes use your bars; the others keep the shape of the Instrument's wave if it is a sine, sawtooth, square or triangle (redrawn from bars, so close but not exact). A recorded or other sound, such as piano, cannot be kept: those notes play as a plain tone. Picking notes works when the Instrument is plugged straight into a Melody Sequencer or a Note Pattern. A note is a stack of harmonics: 1 is the note itself, 2 the octave above, 3 the octave and a fifth, 4 two octaves, and so on. Each bar is how loud that harmonic is: raise bar 3 and the fifth above the octave rings out; pull a bar to zero and it disappears. By default the wave is made from the bars alone, so what you hear is what you draw (the Instrument's own wave is replaced). The other choice filters the Instrument's wave: each bar then multiplies that wave's own harmonics, which only works on sawtooth, square and triangle. It writes .partials([...]).
+Builds a sound from its harmonics: each bar is how loud one harmonic is. Put it after an Instrument.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -827,7 +827,7 @@ Builds the sound from its harmonics. Switch to "Only some notes" to shape just c
 
 <details><summary><b>M-reverb</b> Reverb: 4 parameters</summary>
 
-Adds a room around the sound: room is how much, roomsize how big.
+Adds a room around the sound: room is how much, roomsize how big. Shared by everything on the same orbit.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -978,7 +978,7 @@ Places the sound in the stereo field: 0 is hard left, 0.5 the middle, 1 hard rig
 
 <details><summary><b>M-fx</b> Effects: 10 parameters</summary>
 
-A rack of effects in one module: reverb, delay, distortion, phaser and tremolo. Tap a tile to switch it on or off, drag across it to set how much. Only the tiles that are on appear in the code.
+A rack of effects in one module: reverb, delay, distortion, phaser and tremolo. Tap a tile to switch it on or off, drag across it to set its amount or speed. Only the tiles that are on appear in the code.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
@@ -1079,7 +1079,7 @@ Sidechain: every hit of a trigger sound (usually the kick, but any sound works) 
 
 <details><summary><b>M-scope</b> Scope: 1 parameters</summary>
 
-An oscilloscope for this one sound. It writes .analyze(1), which tells Strudel to send a copy of the sound to analyser 1, and draws it.
+An oscilloscope for this one sound. It writes .analyze() with its own number, which sends a copy of the sound to be drawn. A Scope further along the same path takes the sound over, so this one goes quiet.
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|

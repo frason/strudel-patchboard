@@ -1,6 +1,7 @@
 // The Harmonics picture: 16 bars, one per harmonic. Press or drag across them to paint how loud each harmonic is.
 // "Only some notes" switches to a second set of bars that are added only when one of the picked notes plays.
 // All the numbers are in HTML around the bars (never on top of them), and every bar also works from the keyboard.
+import { noteFilterSource } from './compile.js';
 import { HARM_COUNT, HARM_PRESETS } from './modules.js';
 import { audibleLimit } from './compile.js';
 
@@ -140,7 +141,10 @@ export function buildNoteFilterPic(node, ctl, { store, hooks, h }) {
   const draw = (p) => {
     const P = p || paramsOf(), pk = P.pcs || [], names = PC.filter((_, i) => pk[i]);
     btns.forEach((b, i) => { b.classList.toggle('on', !!pk[i]); b.setAttribute('aria-pressed', pk[i] ? 'true' : 'false'); });
-    hint.textContent = names.length ? (P.mode === 'except' ? `Everything except ${names.join(', ')} passes.` : `Only ${names.join(', ')} passes; every other note is silent.`) : 'Pick the notes on the keyboard.';
+    const { state } = noteFilterSource(store.graph, node);
+    hint.classList.toggle('bad', state !== 'ok');
+    hint.textContent = state === 'cable' ? 'The notes arrive by cable, so there is no list to filter · passes all.' : state === 'other' ? 'This input cannot be filtered here · passes all. Plug in a Melody Sequencer or a Note Pattern.'
+      : !names.length ? 'No notes picked · passes all.' : P.mode === 'except' ? `Drops notes that are ${names.join(', ')}; keeps the rest.` : `Keeps notes that are ${names.join(', ')}; the rest are silent.`;
   };
   ctl.notefilter = { draw };
   const wrap = h('div', { class: 'harmwrap' }, row, hint);

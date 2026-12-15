@@ -1521,7 +1521,7 @@ function openAddMenu({ focus = false } = {}) {   // focus: asked for with the ke
       .sort(([s, a], [t, b]) => (q ? moduleRank(s, a, q) - moduleRank(t, b, q) : place(s, a) - place(t, b)));
     hi = Math.min(hi, Math.max(shown.length - 1, 0));
     list.replaceChildren(...(shown.length ? shown.map(([t, d], i) => h('div', { class: 'add-item' + (i === hi ? ' cur' : ''), onpointerdown: (e) => { if (e.pointerType === 'mouse') { e.preventDefault(); pick(t); } }, onclick: () => pick(t) },
-      h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, d.blurb.split('. ')[0].slice(0, 90)),
+      h('span', { class: 'add-t' }, d.title), h('span', { class: 'add-c' }, catName[d.cat] || ''), h('span', { class: 'add-b' }, (d.aka ? d.aka + ' · ' : '') + d.blurb.split('. ')[0].slice(0, 90)),
       t.startsWith('my:') ? h('button', { type: 'button', class: 'pal-my-del', title: 'Remove from My modules (copies on boards stay)', 'aria-label': `Remove ${d.title} from My modules`, onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); hooks.removeModule(t.slice(3)); render(); } }, icon('close', 12)) : null)) : [h('div', { class: 'menu-empty' }, 'No module matches.')]));
     list.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
   };

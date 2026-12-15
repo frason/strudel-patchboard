@@ -1,7 +1,7 @@
 // The patchboard: pannable/zoomable page, module panels with real controls, typed jacks, cables.
 import { fmStructure } from './fmsignals.js';
 import { copiesOf } from './mymodules.js';
-import { sliceCut, sliceCuts } from './compile.js';
+import { sliceCut, sliceCuts, soundsUpstream, arpFollows } from './compile.js';
 import { paramName, plainName, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
 import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
@@ -605,7 +605,9 @@ function layoutCols(widths, lead, starts = null) {
   return { template: cols.join(' '), col: (i) => idx[i] };
 }
 const dotsRow = (L, steps) => { const dots = []; const row = h('div', { class: 'ph-row', style: `grid-template-columns: ${L.template}` }); for (let i = 0; i < steps; i++) { const d = h('i', { class: 'ph-dot' }); d.style.gridColumn = L.col(i); dots.push(d); row.append(d); } return { row, dots }; };
-const fmtKnob = (spec, v) => { if (spec.autoBelow0 && v < 0) return 'auto'; if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k'; } return fmt(v); };
+const fmtKnob = (spec, v) => { if (spec.autoBelow0 && v < 0) return 'auto'; if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k Hz'; }
+  if (spec.key === 'pan') return `${fmt(v)} ${v < 0.495 ? 'L' : v > 0.505 ? 'R' : 'C'}`;
+  return fmt(v) + (spec.unit === ':1' ? ':1' : ['s', 'cyc', 'st', 'dB', 'cents', 'step', 'Hz'].includes(spec.unit) ? ' ' + spec.unit : ''); };
 // pictures for options that are really shapes
 const ICON_SETS = {
   shape: {
@@ -653,7 +655,7 @@ function openNodeMenu(anchor, id) {
 
 const REG_NAME = { 'above:c3': 'low', 'above:c4': 'middle', 'above:c5': 'high' };
 function foldSummary(node, g) {
-  const p = node.params, cyc = p.mode === 'turns' ? 'one per cycle' : p.mode === 'pace' && p.steps > 8 ? `${fmt(p.steps / 8)} cycles` : 'all in a cycle';
+  const p = node.params, cyc = p.mode === 'turns' ? 'one per cycle' : p.mode === 'pace' && p.steps !== 8 ? `${fmt(p.steps / 8)} cycles` : 'all in a cycle';
   const key = effectiveKey(g, node);
   switch (node.type) {
     case 'melody': return `${p.steps} steps · ${cyc} · ${key ? key.root + ' ' + key.scale : 'note names'}`;
@@ -664,7 +666,7 @@ function foldSummary(node, g) {
     case 'filter': return `${p.ftype} · envelope ${p.env > 0 ? fmt(p.env) : 'off'}`;
     case 'fm': { const ops = fmStructure(p).rows.length - 1; /* the modulators that actually reach the note, however they are routed */ const routes = Object.keys(p).filter((k) => /^r\d\d$/.test(k) && p[k] > 0).length; return `decay ${fmt(p.decay)} · sustain ${fmt(p.sustain)} · ${ops} modulator${ops === 1 ? '' : 's'}${routes ? ' · ' + routes + ' extra route' + (routes > 1 ? 's' : '') : ''}${[p.fb1, p.fb2, p.fb3, p.fb4].some((v) => v > 0) ? ' · feedback' : ''}`; }
     case 'compressor': return `knee ${fmt(p.knee)} · attack ${fmt(p.attack)} · release ${fmt(p.release)}`;
-    case 'output': return `${p.mvol !== 1 ? 'volume ' + fmt(p.mvol) + ' · ' : ''}${p.beats} beats · master effects ${p.mphaser > 0 || p.mtrem > 0 ? 'on' : 'off'}`;
+    case 'output': return `${p.mvol !== 1 ? 'volume ' + fmt(p.mvol) + ' · ' : ''}${p.beats} beats/cycle · master effects ${p.mphaser > 0 || p.mtrem > 0 ? 'on' : 'off'}`;
     case 'arrange': return `${p.n} sections · ${p.lens.slice(0, p.n).reduce((a, x) => a + x, 0)} cycles`;
     case 'drums': return `${p.steps} steps · ${p.bank || 'no bank'}`;
     default: return 'settings';
@@ -1319,6 +1321,12 @@ export function createBoard(root, store, hooks) {
     }
     return null;
   }
+  // the settings as they sound: a knob with a Slider or Macro on it takes their value, so the pictures agree with the dials
+  const shownParams = (node) => {
+    const out = { ...node.params };
+    for (const spec of MODULES[node.type].params) if (spec.wire && spec.kind === 'knob') { const val = drivenValue(store.graph, node, spec, spec.key); if (val !== null && val !== undefined) out[spec.key] = val; }
+    return out;
+  };
   const knobRange = (node, spec) => (spec.dyn ? { min: Number(node.params.min), max: Number(node.params.max), step: Number(node.params.step) || 0 } : { min: spec.min, max: spec.max });
 
   function buildNode(node) {
@@ -1848,7 +1856,7 @@ export function createBoard(root, store, hooks) {
     const svg = el('svg', { class: 'envdiagram', viewBox: `0 0 ${W} ${H}`, role: 'img' });
     const fill = el('path', { class: 'env-fill' }), line = el('path', { class: 'env-line' }), base = el('line', { class: 'env-base', x1: PAD, x2: W - PAD, y1: BASE, y2: BASE });
     const hold = el('line', { class: 'env-hold' });
-    const read = el('text', { class: 'env-read', x: 6, y: H - 3 });
+    const read = h('div', { class: 'env-read' });   // under the picture, so a long line wraps instead of being cut off
     svg.append(base, fill, hold, line);
     const handles = {};
     const mkHandle = (name, tip) => {   // a big invisible circle around the visible dot makes it easy to hit with a finger
@@ -1945,7 +1953,6 @@ export function createBoard(root, store, hooks) {
         }
       },
     };
-    svg.append(read);
     ['a', 'd', 'r'].forEach((n) => handles[n] && svg.append(handles[n]));   // handles on top
     ctl.envelope.draw(node.params);
     if (node.type === 'fm') {   // one envelope per operator: pick which one to draw
@@ -1969,9 +1976,9 @@ export function createBoard(root, store, hooks) {
       const drawWithWave = ctl.envelope.draw;
       ctl.envelope.draw = (p) => { drawWithWave(p); FM_WAVE_NAMES.forEach((w, i) => wbtns[i].classList.toggle('on', (p[waveKey] || 'sine') === w)); };
       ctl.envelope.draw(node.params);
-      return h('div', { class: 'fmwrap' }, chips, wrow, svg);
+      return h('div', { class: 'fmwrap' }, chips, wrow, svg, read);
     }
-    return h('div', { class: 'fmwrap' }, swRow, svg);
+    return h('div', { class: 'fmwrap' }, swRow, svg, read);
   }
   // The song strip: one block per section, as wide as its cycle count, in the same colour as its input.
   // The strip always fills the module, so a section can be any length: dragging a block's right edge makes the
@@ -2211,14 +2218,11 @@ export function createBoard(root, store, hooks) {
   function renderSlicePicture(v, node) {
     const cv = v.ctl.slicePic, note = v.ctl.sliceNote;
     if (!cv) return;
-    const g = store.graph; let cur = node, spec = '', other = '', range = [0, 1];
-    for (let hop = 0; hop < 8 && cur; hop++) {
-      const w = wiresInto(g, cur.id, 'in')[0], up = w && nodeById(g, w.from.node);
-      if (!up) break;
-      if (up.type === 'samplesource') { spec = String(up.params.src || '').trim(); range = [Number(up.params.begin) || 0, up.params.end === undefined ? 1 : Number(up.params.end)]; break; }
-      if (up.type === 'sample') { other = 'a Sample'; break; }
-      cur = MODULES[up.type]?.out === 'through' ? up : null;
-    }
+    const g = store.graph; let spec = '', other = '', range = [0, 1];
+    const feeds = soundsUpstream(g, node.id), files = [...new Set(feeds.map((u) => (u.type === 'samplesource' ? String(u.params.src || '').trim() : 'bank:' + u.params.name)))];
+    const many = files.length > 1;   // one waveform would misrepresent several sounds
+    if (!many && feeds[0]?.type === 'samplesource') { const up = feeds[0]; spec = String(up.params.src || '').trim(); range = [Number(up.params.begin) || 0, up.params.end === undefined ? 1 : Number(up.params.end)]; }
+    else if (!many && feeds[0]) other = 'a Sample';
     const cutInfo = node.type === 'slice' ? sliceCut(g, node) : null;   // what the compiler really cuts: a Slice lays its parts inside the trim only when every sound upstream shares it
     if (cutInfo) range = cutInfo.range;
     const ps = spec ? parseSampleSpec(spec) : null, st = ps && ps.ok ? hooks.sourceStatus(spec) : null;
@@ -2258,7 +2262,7 @@ export function createBoard(root, store, hooks) {
       v.ctl.slicePicFor = null;
       const nothing = !spec && !other && node.type === 'chop';   // a Chop on a synth has no picture to show
       if (box) { box.hidden = nothing; box.classList.add('ghost'); }
-      say(!spec ? (other ? 'A built-in Sample has no picture yet: plug in a Source with a GitHub file to see the parts.' : node.type === 'chop' ? '' : 'Plug in a Source with a GitHub file to see the parts on its picture.') : 'The file is not loaded yet (see the Source).');
+      say(many ? 'Multiple files feed this input, so no one waveform is shown.' : !spec ? (other ? 'A built-in Sample has no picture yet: plug in a Source with a GitHub file to see the parts.' : node.type === 'chop' ? '' : 'Plug in a Source with a GitHub file to see the parts on its picture.') : 'The file is not loaded yet (see the Source).');
       if (nothing) return;
       if (!v.ctl.sliceGhost) { const off = document.createElement('canvas'); off.width = 320; off.height = 116; paintGhostWave(off); v.ctl.sliceGhost = off; }
       v.ctl.slicePicBase = v.ctl.sliceGhost; cv.width = 320; cv.height = 116; cv.hidden = false; v.ctl.slicePicDraw = draw; draw();
@@ -2298,10 +2302,10 @@ export function createBoard(root, store, hooks) {
     if (!st || st.state !== 'ready') { v.ctl.srcPicFor = null; v.ctl.srcPicBase = null; cv.hidden = false; cv.width = 320; cv.height = 116; paintGhostWave(cv); return; }
     const draw = () => {
       const pic = v.ctl.srcPicBase; if (!pic) return;
-      const g = cv.getContext('2d'), b = node.params.begin ?? 0, e = node.params.end ?? 1, W = cv.width, H = cv.height, acc = accent();
+      const P0 = shownParams(node), g = cv.getContext('2d'), b = P0.begin ?? 0, e = P0.end ?? 1, W = cv.width, H = cv.height, acc = accent();
       g.clearRect(0, 0, W, H); g.drawImage(pic, 0, 0);
       // attack and decay laid over the file as shade: the darker a stretch, the quieter the sound is there (a hit starting at the left handle). With no decay set the sound holds at full level, as in Strudel; any decay lets it die away over that time. Release is not drawn: it starts when the step ends, which the file does not know.
-      { const secs = v.ctl.srcPicSeconds || 0, P = node.params, on = P.env === 'on', att = on ? Number(P.attack) || 0 : 0, dec = on ? Number(P.decay) || 0 : 0, decSet = dec > 0, sus = on && P.sustain >= 0 ? Number(P.sustain) : decSet ? 0 : 1, spd = Math.abs(Number(P.speed) || 1);
+      { const secs = v.ctl.srcPicSeconds || 0, P = P0, on = P.env === 'on', att = on ? Number(P.attack) || 0 : 0, dec = on ? Number(P.decay) || 0 : 0, decSet = dec > 0, sus = on && P.sustain >= 0 ? Number(P.sustain) : decSet ? 0 : 1, spd = Math.abs(Number(P.speed) || 1);
         if (secs > 0 && (att > 0.002 || decSet || sus < 1)) {
           const span = Math.max(1, Math.floor((e - b) * W));
           for (let i = 0; i < span; i += 2) {
@@ -2371,7 +2375,7 @@ export function createBoard(root, store, hooks) {
       if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, value);
       paintDialName(k.lab, paramLabel(def, spec, node), plainName(node.type, spec, node.params));
       k.cell.querySelector('[role=slider]')?.setAttribute('aria-label', k.lab.textContent);
-      k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit ? 'unit: ' + spec.unit : '');
+      k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit && spec.unit !== ':1' ? 'unit: ' + spec.unit : '');
       const jack = k.cell.querySelector('.jack');
       if (jack) jack.classList.toggle('plugged', wired);
       if (spec.onlyWave) k.cell.classList.toggle('inactive', node.params.wave !== spec.onlyWave);
@@ -2380,7 +2384,8 @@ export function createBoard(root, store, hooks) {
       if (spec.onlyIf) k.cell.classList.toggle('inactive', spec.onlyIf.is !== undefined ? node.params[spec.onlyIf.key] !== spec.onlyIf.is : node.params[spec.onlyIf.key] === spec.onlyIf.not);
     }
     if (v.ctl.iconRows) for (const [k, row] of Object.entries(v.ctl.iconRows)) row.querySelectorAll('.wave-btn').forEach((b) => b.classList.toggle('on', b.dataset.opt === String(node.params[k])));
-    if (v.ctl.preview) drawPreview(MODULES[node.type].preview, v.ctl.preview, node.params, { accent: accent(), phase: v.phase ?? null, driven: wiresInto(g, node.id, 'p:cutoff').length > 0 });
+    const shown = shownParams(node);
+    if (v.ctl.preview) drawPreview(MODULES[node.type].preview, v.ctl.preview, shown, { accent: accent(), phase: v.phase ?? null, driven: wiresInto(g, node.id, 'p:cutoff').length > 0 });
     if (v.ctl.foldSum) v.ctl.foldSum.textContent = foldSummary(node, g);
     if (v.ctl.inst) {
       const id = node.params[v.ctl.inst.key], it = instrumentOf(id);
@@ -2438,22 +2443,32 @@ export function createBoard(root, store, hooks) {
     for (const spec of MODULES[node.type].params) {   // settings that only mean something with a cable in (the Note Pattern's scale)
       if (spec.onlyWired && v.ctl.inputs[spec.key]) v.ctl.inputs[spec.key].closest('.field').hidden = !wiresInto(g, node.id, 'p:' + spec.onlyWired).length;
     }
+    for (const spec of MODULES[node.type].params) if (spec.showWhen && v.ctl.inputs[spec.key]) v.ctl.inputs[spec.key].closest('.field').hidden = node.params[spec.showWhen.key] !== spec.showWhen.is;
+    if (node.type === 'arp' && v.ctl.knobs.size) {
+      const follows = arpFollows(g, node), k = v.ctl.knobs.size;
+      k.cell.classList.toggle('inactive', follows);
+      if (follows) { k.val.textContent = 'follows'; k.cell.title = 'Follows each chord: 3 notes for a triad, 4 for a seventh. The dial is not used here.'; }
+    }
+    // a Wave or Random cable keeps moving a setting, so a picture can only show an example
+    const moving = MODULES[node.type].params.filter((s) => s.wire && s.kind === 'knob' && wiresInto(g, node.id, 'p:' + s.key).length && drivenValue(g, node, s, s.key) === null).map((s) => paramName(s, node.params));
+    const pic = moving.length ? v.el.querySelector('.n-body .fxpicwrap, .n-body canvas.previewcanvas') : null;
+    let cap = v.el.querySelector('.pic-note');
+    if (pic) { if (!cap) cap = h('div', { class: 'pic-note' }); if (cap.previousElementSibling !== pic) pic.after(cap); cap.textContent = `Example: the cable keeps changing ${moving.join(' and ')}.`; }
+    else cap?.remove();
     for (const [key, inp] of Object.entries(v.ctl.inputs)) {
       const val = node.params[key];
       if (document.activeElement !== inp) inp.value = inp.closest('.field')?.classList.contains('taken') ? '' : val;   // a box a cable has taken over shows its placeholder
       if (inp.classList.contains('wrapbox')) autosize(inp);
     }
     v.ctl.arrange?.draw(node.params);
-    if (v.ctl.fmdiagram) {   // the picture shows what a Slider or Macro is sending, like the knobs do
-      const shown = { ...node.params };
-      for (const spec of MODULES.fm.params) if (spec.wire) { const val = drivenValue(g, node, spec, spec.key); if (val !== null && val !== undefined) shown[spec.key] = val; }
+    if (v.ctl.fmdiagram) {
       v.ctl.fmdiagram.draw(shown);
     }
-    v.ctl.pulsepic?.draw(node.params);
-    for (const flag of Object.keys(PICS)) v.ctl[flag]?.draw(node.params);
-    v.ctl.fxrack?.draw(node.params);
-    v.ctl.mixer?.draw(node.params);
-    v.ctl.envelope?.draw(node.params);
+    v.ctl.pulsepic?.draw(shown);
+    for (const flag of Object.keys(PICS)) v.ctl[flag]?.draw(shown);
+    v.ctl.fxrack?.draw(shown);
+    v.ctl.mixer?.draw(shown);
+    v.ctl.envelope?.draw(shown);
     const chs = v.ctl.chords;
     if (chs) {
       const key = effectiveKey(g, node), cells = node.params.cells;
@@ -2994,7 +3009,7 @@ export function createBoard(root, store, hooks) {
       if (phase != null && v.phase != null && Math.abs(v.phase - phase) < 0.004) return;
       v.phase = phase;
       const n = store.graph.nodes.find((x) => x.id === id);
-      if (n) drawPreview(MODULES[n.type].preview, v.ctl.preview, n.params, { accent: accent(), phase, driven: false });
+      if (n) drawPreview(MODULES[n.type].preview, v.ctl.preview, shownParams(n), { accent: accent(), phase, driven: false });
     },
     setPlayhead(id, idx) {
       const v = views.get(id);
@@ -3103,7 +3118,7 @@ export function buildPalette(root, hooks, getGraph) {
       // (items remember their section and sub-heading for the search below)
       const type = entry.type, def = MODULES[type];
       const out = def.out === 'through' ? null : def.out;
-      const item = h('div', { class: `pal-item cat-${def.cat}`, dataset: { type }, title: def.blurb },
+      const item = h('div', { class: `pal-item cat-${def.cat}`, dataset: { type }, title: (def.aka ? `${def.aka}. ` : '') + def.blurb },
         h('span', { class: 'pal-dot', dataset: { type: out || '' } }), h('span', {}, def.title));
       item.addEventListener('pointerdown', (e) => {
         if (item.classList.contains('disabled')) return;
@@ -3160,7 +3175,7 @@ export function buildPalette(root, hooks, getGraph) {
       for (const [type, item] of items) {
         const dis = !!(MODULES[type].single && g.nodes.some((n) => n.type === type));
         item.classList.toggle('disabled', dis);
-        item.title = dis ? 'Only one Output is allowed' : MODULES[type].blurb;
+        item.title = dis ? 'Only one Output is allowed' : (MODULES[type].aka ? `${MODULES[type].aka}. ` : '') + MODULES[type].blurb;
       }
     },
   };

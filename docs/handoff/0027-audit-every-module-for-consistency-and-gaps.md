@@ -348,30 +348,30 @@ F3: accepted (ran: a cabled Note Pattern's hidden text is used, with no warning)
 F4: accepted, owner chose the wording fix 2026-12-14 - help corrected and a warning for sounds that cannot be kept (D130); the sound of saved patches is unchanged.
 F5: accepted, owner chose "always scale" 2026-12-14 - the master volume is always .mul(postgain(v)) (D130). Strip pan inherit-or-centre: not re-run, deferred.
 F6: accepted, already done - D124.
-F7: deferred - one shared line of help, with the wording pass.
+F7: accepted - built in part (D132): one shared note on every effect and a shared-orbit line on Delay and Reverb; overlap flags not built.
 F8: accepted (ran: Echo and Loop at are applied to the trigger text; a Mixer drops the strip settings) - first batch: say so on the card and in issues; src/compile.js; test in scripts/verify.mjs.
 F9: accepted, already done - D124.
-F10: deferred (ran) - wording only, "Freeze output cycle"; wording pass.
+F10: accepted - built (D132).
 F11: accepted (ran: the left hand dictionary gives 0 events for Cm and no issue; ireal gives 5) - first batch; src/compile.js, src/modules.js; test in scripts/verify.mjs. Voicing mode and anchor fields: not re-run.
-F12: accepted (read: Scope help hardcodes .analyze(1)) - help wording in the wording pass. View provenance and stacked Scopes: not re-run.
+F12: accepted - built (D132): views say "played events from this branch"; a Scope taken over by a later one warns.
 F13: accepted (read: threshold 0 draws as -20, phaser depth 0 as 0.75, reverb room 0 keeps a tail) - first batch; src/fxpics.js; test on the helpers.
-F14: deferred - not re-run; second batch.
-F15: deferred - not re-run; wording pass.
-F16: deferred - not re-run; second batch.
+F14: accepted - built (D131): pictures use what Sliders and Macros send; a changing cable is captioned as an example.
+F15: accepted - built (D132).
+F16: accepted - built (D131): Slice wording matches its cut rules; the picture follows every source and says when there are several.
 F17: accepted (read: for the last block the drag formula gives a negative length) - first batch; src/board.js; the folded total not re-run.
-F18: deferred - not re-run; second batch.
-F19: deferred - not re-run; second batch.
+F18: accepted - built (D131): cleared hit and sound text is a rest with a message; Take, Source and Mask say what to do.
+F19: accepted - built (D131): Note filter says what it is doing; Arpeggiate shows custom text only in custom and marks an automatic count.
 F20: rejected for the curve change (read: src/compile.js writes .pow(3) for a Macro on a log dial) - changing it changes the sound of saved patches. Say it in the Macro's help (wording pass).
 F21: deferred - new jacks are new scope.
-F22: deferred - units and aliases in the wording pass; bounds changes not re-run.
-F23: deferred - wording pass, keeping Strudel names (D110).
+F22: accepted - built in part (D132): units in the readouts; range, coupling and third-value changes not built.
+F23: accepted - built (D132), except Bank or GitHub file in the Source header.
 F24: accepted (read: the mute button's title and icon are not refreshed) - first batch; src/board.js.
-F25: deferred - not re-run; wording pass.
+F25: accepted - built in part (D132): envelope summaries on the two Source sides not changed.
 F26: needs the owner for aligning default keys; the rest deferred.
-F27: deferred - wording pass.
+F27: accepted - built (D132), keeping Strudel words in the choices.
 F28: deferred - new pictures after the fixes.
-F29: deferred - not re-run; second batch.
-F30: deferred - wording pass.
+F29: accepted - built (D131): long captions wrap under the picture.
+F30: accepted - built (D132): short help on the card, detail behind Read more.
 F31: needs the owner - new controls (Reverse, Fit on GitHub files, filter release, delay sync).
 F32: deferred - no change wanted now; "Expand rack to modules" is new scope.
 Q1: accepted - see F23 and F25.

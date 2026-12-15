@@ -72,36 +72,42 @@ const melodyModeParam = { ...modeParam, options: [['steps', 'all steps in a cycl
 
 export const EVERY_FNS = {
   rev: { code: 'rev', label: 'reverse', say: 'reverses the pattern' },
-  fast2: { code: 'x=>x.fast(2)', label: 'fast ×2', say: 'plays it twice as fast' },
-  slow2: { code: 'x=>x.slow(2)', label: 'slow ÷2', say: 'plays it half as fast' },
-  ply2: { code: 'x=>x.ply(2)', label: 'repeat ×2', say: 'repeats every event twice' },
-  up12: { code: 'x=>x.transpose(12)', label: 'up an octave', say: 'moves the notes up an octave', notesOnly: true },
+  fast2: { code: 'x=>x.fast(2)', label: 'rate ×2', say: 'plays it twice as fast' },
+  slow2: { code: 'x=>x.slow(2)', label: 'rate ÷2', say: 'plays it half as fast' },
+  ply2: { code: 'x=>x.ply(2)', label: 'repeat events ×2', say: 'repeats every event twice' },
+  up12: { code: 'x=>x.transpose(12)', label: 'pitch +12 st', say: 'moves the notes up an octave', notesOnly: true },
 };
 
 // what the layering modules (When, Superimpose, Off, Jux) can do to a copy of the pattern: the same small list as Every N, plus a few musical ones
 export const LAYER_FNS = {
   ...EVERY_FNS,
-  down12: { code: 'x=>x.transpose(-12)', label: 'down an octave', say: 'moves the notes down an octave', notesOnly: true },
-  up7: { code: 'x=>x.transpose(7)', label: 'up a fifth', say: 'moves the notes up a fifth', notesOnly: true },
+  down12: { code: 'x=>x.transpose(-12)', label: 'pitch −12 st', say: 'moves the notes down an octave', notesOnly: true },
+  up7: { code: 'x=>x.transpose(7)', label: 'pitch +7 st', say: 'moves the notes up a fifth', notesOnly: true },
   late02: { code: 'x=>x.late(.02)', label: 'a hair later', say: 'plays it a hair later (a thicker sound)' },
 };
 const layerOptions = Object.entries(LAYER_FNS).map(([k, v]) => [k, v.label]);
 
 // what Sometimes can do to the events it picks
 export const SOMETIMES_FNS = {
-  ply2: { code: 'x=>x.ply(2)', label: 'play twice', say: 'plays it twice' },
-  up12: { code: 'x=>x.transpose(12)', label: 'up an octave', say: 'jumps it up an octave', notesOnly: true },
-  down12: { code: 'x=>x.transpose(-12)', label: 'down an octave', say: 'drops it an octave', notesOnly: true },
-  fast2: { code: 'x=>x.fast(2)', label: 'double speed', say: 'squeezes it to double speed' },
+  ply2: { code: 'x=>x.ply(2)', label: 'repeat events ×2', say: 'plays it twice' },
+  up12: { code: 'x=>x.transpose(12)', label: 'pitch +12 st', say: 'jumps it up an octave', notesOnly: true },
+  down12: { code: 'x=>x.transpose(-12)', label: 'pitch −12 st', say: 'drops it an octave', notesOnly: true },
+  fast2: { code: 'x=>x.fast(2)', label: 'rate ×2', say: 'squeezes it to double speed' },
   rev: { code: 'rev', label: 'reverse', say: 'reverses it' },
 };
 const freezeParam = { key: 'loop', label: 'freeze', kind: 'knob', min: 0, max: 99, step: 1, def: 0, tip: '0: different every cycle. 1 and up: pick that variation and repeat it every cycle (.ribbon(n, 1)).' };
+
+// on Shuffle and Sometimes the same .ribbon() repeats the whole result, melody changes included, not just the random choices
+const freezeCycleParam = { ...freezeParam, label: 'freeze cycle', tip: '0: keep playing new cycles. 1 and up: repeat that cycle of the result every cycle, so changing notes stop changing too (.ribbon(n, 1)).' };
 
 export const MODULES = {
   // ---------- code that has no modules ----------
   codesource: {
     title: 'Strudel Code (pattern)', cat: 'source', out: 'sound',
-    blurb: 'A whole Strudel pattern written as code, kept exactly as written: n("0 2 4").scale("C:minor").s("piano"). Code the importer could not turn into modules lands here, so the board still plays what the code plays. It is a sound on its own: plug it into the Output, or into effects. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments.',
+    blurb: 'A whole Strudel pattern written as code, kept exactly as written: n("0 2 4").scale("C:minor").s("piano"). It is a sound on its own: plug it into the Output or into effects. Uses only Patchboard-approved Strudel calls, with plain numbers, text and x => x.call() functions.',
+    more: [
+      ['From pasted code', 'Code the importer could not turn into modules lands here, so the board still plays what the code plays.'],
+    ],
     params: [{ key: 'code', label: 'code', kind: 'code', wrap: true, def: 'note("c3 e3 g3").s("sawtooth")', tip: 'a pattern: note(...), n(...), s(...), stack(...) ... followed by method calls' }],
   },
   // ---------- sequencers ----------
@@ -129,12 +135,21 @@ export const MODULES = {
   },
   hitpattern: {
     title: 'Hit Pattern', cat: 'sequencer', out: 'trigger', data: { hitstrip: true },
-    blurb: 'A rhythm written as text, for patterns too long or detailed for the Rhythm Sequencer: x is a hit and ~ a rest, with weights, repeats and brackets ("x ~ x*2 [x x] ~@3", or "<x [x x]>" to alternate by cycle). It has no pitch and no sound: plug it into the rhythm input of a Sample, or of an Instrument to put the rhythm on a melody. Code that spells out a long rhythm lands here when it does not fit the Rhythm Sequencer.',
+    blurb: 'A rhythm written as text: x is a hit and ~ a rest. Plug it into a Source\'s rhythm input, or an Instrument\'s to give a melody that rhythm.',
+    more: [
+      ['Writing a rhythm', 'Weights, repeats and brackets work ("x ~ x*2 [x x] ~@3"), and "<x [x x]>" alternates by cycle.'],
+      ['When to use it', 'For patterns too long or detailed for the Rhythm Sequencer. It has no pitch and no sound. Code that spells out a long rhythm lands here.'],
+    ],
     params: [{ key: 'text', label: 'hits', kind: 'text', wrap: true, def: 'x ~ x x' }],
   },
   notetext: {
     title: 'Note Pattern', cat: 'sequencer', out: 'notes', data: { noteroll: true },
-    blurb: 'A melody written as text, for tunes too long or too detailed for the step grid: note("c4@3 e4 ~ [g3,b3]@2"). Each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord. Velocity is how hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes to set it, or type it in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes ("0.8@3 0.5 ~ 0.7@2"). Leave it empty for full volume. Code that spells out a long melody lands here when it does not fit the Melody Sequencer.',
+    blurb: 'A melody written as text, for tunes too long or detailed for the step grid. Plug it into an Instrument.',
+    more: [
+      ['Writing notes', 'note("c4@3 e4 ~ [g3,b3]@2"): each word is a step, @3 holds a note for 3 steps, ~ is a rest and [a,b,c] plays a chord.'],
+      ['Velocity', 'How hard each note is played, from 0 (quiet) to 1 (loud). Drag the bars under the notes, or type in the velocity box: one number per step, ~ for a rest, @2 to hold a step for two, with exactly the same steps as the notes ("0.8@3 0.5 ~ 0.7@2"). Leave it empty for full volume.'],
+      ['Pasted code', 'Code that spells out a long melody lands here when it does not fit the Melody Sequencer.'],
+    ],
     params: [
       { key: 'text', label: 'notes', kind: 'text', wrap: true, collapse: true, def: 'c3 e3 g3 c4', wire: true, min: 0, max: 127, step: 1, fresh: [48, 72] },   // a number cable here (a Wave) gives the notes instead of the text: 60 is middle C
       { key: 'segment', label: 'segment', kind: 'knob', min: 0.25, max: 128, step: 0.25, def: 8, call: 'segment', onlyWired: 'text', tip: 'how many notes are read from the cable in each cycle' },
@@ -160,7 +175,7 @@ export const MODULES = {
   },
   randrhythm: {
     title: 'Random Rhythm', cat: 'sequencer', out: 'trigger',
-    blurb: 'Writes a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Sample. Turn freeze up to 1 or more to repeat one variation.',
+    blurb: 'Writes a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Source\'s rhythm input. Turn freeze up to 1 or more to repeat one variation.',
     params: [
       stepsParam, paceModeParam,
       { key: 'density', label: 'density', kind: 'knob', min: 0.05, max: 1, step: 0.05, def: 0.6, always: true, tip: 'how likely each step is to hit (1 = every step)' },
@@ -193,17 +208,22 @@ export const MODULES = {
   arp: {
     title: 'Arpeggiate', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
-    blurb: 'Plays the notes of a chord one after another instead of together: arp("0 1 2 1") picks the first, second, third, second note of the chord. It works on chords (several notes at once), and the "chord notes" knob must match how many notes they have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer (in "one per cycle" mode, with chords that are not sus, 6 or 9) it uses each chord\'s own notes and up, down and up and down follow the chord: 3 notes for a triad, 4 for a seventh, so the knob is not needed there. On a single note it does nothing useful and can drop notes.',
+    blurb: 'Plays the notes of a chord one after another instead of together. Plug in a chord: a Chord Sequencer, or a Note Pattern like [c3,e3,g3].',
+    more: [
+      ['The numbers', 'arp("0 1 2 1") picks the first, second, third, second note of the chord.'],
+      ['Chord notes', 'The "chord notes" dial must match how many notes the chords have (3 for a triad, 4 for a seventh), or the top ones are left out. Straight after a Chord Sequencer in "one per cycle" mode, with chords that are not sus, 6 or 9, each chord\'s own notes are used and up, down, and up and down follow it, so the dial is not needed.'],
+      ['A single note', 'It is played again at every step, so only the rhythm changes.'],
+    ],
     params: [
       { key: 'style', label: 'arp', kind: 'select', def: '0 1 2 1', options: [['0 1 2', 'up'], ['2 1 0', 'down'], ['0 1 2 1', 'up and down'], ['0 2 1 2', 'weave'], ['0 [1 2]', 'up, quick end'], ['custom', 'custom…']] },
       { key: 'size', label: 'chord notes', kind: 'knob', min: 2, max: 6, step: 1, def: 3, hard: true, tip: 'how many notes each chord has: 3 for a triad, 4 for a seventh chord. Up, down and up and down use all of them; with too few, the top notes are never played' },
-      { key: 'custom', label: 'custom', kind: 'text', def: '0 1 2 3' },
+      { key: 'custom', label: 'custom', kind: 'text', def: '0 1 2 3', showWhen: { key: 'style', is: 'custom' } },
       { key: 'tones', label: 'chord notes from', kind: 'select', def: 'own', options: [['own', 'the chord only'], ['voicing', 'the full voicing']], fold: true, tip: 'the chord only: a Chord Sequencer right before this module gives just the chord\'s own notes, and up, down and up and down follow each chord (3 notes for a triad, 4 for a seventh). Chords the chord-only list lacks (sus, 6, 9) keep the full voicing. The full voicing: Strudel\'s default list, which has 4 or 5 notes with octave doublings (a C chord is E3 C4 E4 G4 C5), so the numbers pick positions in that list. Imported code that was written that way keeps this setting' },
     ],
   },
   rhythm: {
     title: 'Rhythm Sequencer', cat: 'sequencer', out: 'trigger',
-    blurb: 'Writes a rhythm: when things happen. It has no pitch and no sound, so plug it into a Sample.',
+    blurb: 'Writes a rhythm: when things happen. It has no pitch and no sound, so plug it into a Source\'s rhythm input.',
     params: [stepsParam, melodyModeParam],
     data: { cells: true },
   },
@@ -243,7 +263,10 @@ export const MODULES = {
   sample: {
     title: 'Source', cat: 'source', out: 'sound', data: { envelope: true },
     switchTo: 'samplesource',   // the same module with a switch at the top: Bank (sounds by name, this face) or GitHub file (a Sample Source)
-    blurb: 'Where a sound comes from. The Bank side plays drum or instrument samples by name; the GitHub file side plays one audio file from GitHub (switch at the top). Bank: plays drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]. Optionally takes a rhythm. Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2.',
+    blurb: 'Plays a bank sound: drum or instrument samples by name. Type mini-notation like bd*2 [bd sd]; a rhythm cable is optional. Switch at the top for a GitHub WAV.',
+    more: [
+      ['Fit', 'Turn fit on to stretch a loop sample so it fills exactly its step (.fit()), like top:1/2.'],
+    ],
     inputs: [{ id: 'in', type: 'trigger', label: 'rhythm', required: false }],
     params: [
       { key: 'env', label: 'envelope', kind: 'select', def: 'off', hide: true, options: [['off', 'off'], ['on', 'on']] },
@@ -268,7 +291,12 @@ export const MODULES = {
   samplesource: {
     title: 'Source', cat: 'source', out: 'sound', data: { envelope: true }, hidden: true,   // not its own tile in the palette: it is the "GitHub file" side of the Source module
     switchTo: 'sample',
-    blurb: 'The GitHub file side of the Source module (switch at the top for the Bank). Plays one audio file from GitHub as a sound. Paste its address as github:OWNER/REPO@REF/PATH/file.wav (WAV files only, up to 5 MB and 60 seconds). Nothing downloads until you allow it, and a file that arrives with a shared board asks again. A commit id as the REF never changes; a branch or tag can change later, and the module says so. Optionally takes a rhythm. The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself; here, the file only plays once you have allowed it in this module. You are responsible for the licence of any recording you use.',
+    blurb: 'Plays one WAV file from GitHub that you have allowed. Paste its address; a rhythm cable is optional. You are responsible for the licence of any recording you use.',
+    more: [
+      ['The address', 'github:OWNER/REPO@REF/PATH/file.wav. WAV files only, up to 5 MB and 60 seconds. A commit id as the REF never changes; a branch or tag can change later, and the module says so.'],
+      ['Permission', 'Nothing downloads until you allow it, and a file that arrives with a shared board asks again.'],
+      ['Sharing the code', 'The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself. Here the file only plays once you have allowed it in this module.'],
+    ],
     inputs: [{ id: 'in', type: 'trigger', label: 'rhythm', required: false }],
     params: [
       { key: 'env', label: 'envelope', kind: 'select', def: 'off', hide: true, options: [['off', 'off'], ['on', 'on']] },
@@ -303,8 +331,12 @@ export const MODULES = {
   notefilter: {
     title: 'Note filter', cat: 'transform', out: 'through', data: { notefilter: true },
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
-    blurb: 'Lets only certain notes through (or everything except them): pick the notes on the little keyboard. A picked note counts in every octave. Use it to give one note its own sound: plug a Melody Sequencer or Note Pattern into two Instruments, put a Note filter in front of one of them set to "only these", and give that chain its own Harmonics, Reverb or Delay. It works when it is plugged straight into a Melody Sequencer or a Note Pattern with plain note names. A chord passes when any of its notes is picked.',
-    params: [{ key: 'mode', label: 'lets through', kind: 'select', def: 'only', options: [['only', 'only the picked notes'], ['except', 'everything except the picked notes']] }],
+    blurb: 'Lets only the notes you pick through, or everything except them. Plug it straight after a Melody Sequencer or a Note Pattern with plain note names.',
+    more: [
+      ['Picking', 'Pick on the little keyboard. A picked note counts in every octave, and a chord passes when any of its notes is picked.'],
+      ['Give one note its own sound', 'Plug a Melody Sequencer or Note Pattern into two Instruments, put a Note filter in front of one set to "only picked notes", and give that chain its own Harmonics, Reverb or Delay.'],
+    ],
+    params: [{ key: 'mode', label: 'lets through', kind: 'select', def: 'only', options: [['only', 'only picked notes'], ['except', 'all but picked notes']] }],
   },
   rev: {
     title: 'Reverse', cat: 'transform', out: 'through',
@@ -334,12 +366,15 @@ export const MODULES = {
     title: 'Note length', cat: 'transform', out: 'through', data: { clippic: true },
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Sets how long each note or hit lasts compared with its step: clip(1) is exactly the step, below 1 is short and detached (staccato), above 1 the notes ring on into the next step (legato). A sample is cut off when the time is up. legato(x) is another name for clip(x), and either is read from code.',
-    params: [{ key: 'n', label: 'clip', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'clip', always: true, wire: true, tip: 'multiplies the length of each note; 1 = the whole step' }],
+    params: [{ key: 'n', label: 'clip', unit: 'step', kind: 'knob', min: 0, max: 4, step: 0.05, def: 0.5, call: 'clip', always: true, wire: true, tip: 'multiplies the length of each note; 1 = the whole step' }],
   },
   code: {
-    title: 'Strudel Code', cat: 'transform', out: 'through',
+    title: 'Strudel Code (transform)', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
-    blurb: 'Strudel method calls that have no module of their own, kept exactly as written and applied to whatever is plugged in: .mask("1 0 1 1").seg(8). Code the importer could not turn into modules lands here, so the board still plays what the code plays. Only calls Strudel offers are allowed, with plain numbers, text and x => x.call() functions as arguments.',
+    blurb: 'Strudel method calls that have no module of their own, applied to whatever is plugged in: .mask("1 0 1 1").seg(8). Uses only Patchboard-approved Strudel calls, with plain numbers, text and x => x.call() functions.',
+    more: [
+      ['From pasted code', 'Code the importer could not turn into modules lands here, kept as written, so the board still plays what the code plays.'],
+    ],
     params: [{ key: 'code', label: 'calls', kind: 'code', wrap: true, def: '.mask("1 0 1 1")', tip: 'method calls starting with a dot, one after another' }],
   },
   swing: {
@@ -363,9 +398,9 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Cuts the pattern into slices and plays them in a new order every cycle. Shuffle plays every slice once; scramble picks slices at random, so some repeat and some are missing. Freeze picks one variation and repeats it.',
     params: [
-      { key: 'mode', label: 'mode', kind: 'select', def: 'shuffle', options: [['shuffle', 'shuffle: each slice once'], ['scramble', 'scramble: slices may repeat']] },
+      { key: 'mode', label: 'mode', kind: 'select', def: 'shuffle', options: [['shuffle', 'shuffle: once'], ['scramble', 'scramble: repeats']] },
       { key: 'n', label: 'slices', kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true, tip: 'how many slices the cycle is cut into' },
-      freezeParam,
+      freezeCycleParam,
     ],
   },
   sometimes: {
@@ -375,7 +410,7 @@ export const MODULES = {
     params: [
       { key: 'p', label: 'sometimesBy', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.3, always: true, tip: 'how likely each event is to be changed' },
       { key: 'fn', label: 'change', kind: 'select', def: 'ply2', options: Object.entries(SOMETIMES_FNS).map(([v, f]) => [v, f.label]) },
-      freezeParam,
+      freezeCycleParam,
     ],
   },
   euclid: {
@@ -395,7 +430,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Every Nth cycle, does something different to the pattern. Choose whether the changed cycle is the first of each group (every) or the last (lastOf): the last is the usual place for a fill.',
     params: [
-      { key: 'n', label: 'every', kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true },
+      { key: 'n', label: 'every', name: (p) => (p.when === 'last' ? 'lastOf' : 'every'), kind: 'knob', min: 2, max: 16, step: 1, def: 4, always: true },
       { key: 'when', label: 'on the', kind: 'select', def: 'first', options: [['first', 'first cycle'], ['last', 'last cycle']] },
       { key: 'fn', label: 'then', kind: 'select', def: 'rev', options: Object.entries(EVERY_FNS).map(([k, v]) => [k, v.label]) },
     ],
@@ -405,7 +440,7 @@ export const MODULES = {
     title: 'Mask', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Lets the pattern through only where the mask says 1 and silences it where it says 0: mask("1 0 1 1") plays three of four steps, mask("<0 0 1 1>/16") brings it in after 32 cycles. Written as mini-notation, so < > and / work.',
-    params: [{ key: 'pat', label: 'mask', kind: 'text', def: '1 0', always: true, tip: '1 plays, 0 is silent: "1 0 1 1", "<0 1>", "<0 0 1 1>/16"' }],
+    params: [{ key: 'pat', label: 'mask', kind: 'text', def: '1 0', always: true, tip: '1 plays, 0 is silent: "1 0 1 1", "<0 1>", "<0 0 1 1>/16". Left blank, everything plays' }],
   },
   chop: {
     title: 'Chop', cat: 'transform', out: 'through',
@@ -413,18 +448,24 @@ export const MODULES = {
     blurb: 'Cuts every sound into pieces, for breaks and loops: chop(8) plays each sample as 8 short slices in a row; striate(8) interleaves the slices instead. For recorded samples.',
     params: [
       { key: 'n', label: 'chop', name: (p) => p.mode, kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true },
-      { key: 'mode', label: 'how', kind: 'select', def: 'chop', options: [['chop', 'chop: slices in order'], ['striate', 'striate: slices interleaved']] },
+      { key: 'mode', label: 'how', kind: 'select', def: 'chop', options: [['chop', 'chop: in order'], ['striate', 'striate: weave']] },
     ],
   },
   slice: {
     title: 'Slice', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'Cuts a recorded sound into equal parts and plays them in the order you write: slice(4, "0 2 1 3") plays the 1st, 3rd, 2nd and 4th quarter of the file (counting from 0). The order is mini-notation, so ~ (rest), <a b>, [a b] and *2 work. Splice also speeds or slows each part so it exactly fills its step, which keeps a break in time. The order decides which part is heard at each moment; a rhythm plugged into the Sample just switches moments on or off, so a rest in it skips whichever part falls there. The numbers count the whole file: a start or end set on the Sample Source is replaced by the slice. With a Sample Source plugged in, the picture shows where the parts lie.',
+    blurb: 'Cuts a recorded sound into parts and plays them in the order you write. Plug a Source into it.',
+    more: [
+      ['The order', 'slice(4, "0 2 1 3") plays the 1st, 3rd, 2nd and 4th quarter of the file, counting from 0. It is mini-notation, so ~ (rest), <a b>, [a b] and *2 work.'],
+      ['Parts', 'Drag the dividers to make unequal parts. The order decides which part is heard at each moment; a rhythm plugged into the Source only switches moments on or off.'],
+      ['Splice', 'Splice always uses equal parts of the whole file, and speeds or slows each so it fills its step, which keeps a break in time.'],
+      ['Start and end', 'Slice keeps a start and end set on the Source when every sound feeding it shares them; otherwise it cuts each whole file. With one Source feeding it, the picture shows where the parts lie.'],
+    ],
     params: [
-      { key: 'n', label: 'slice', name: (p) => p.mode, kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many equal parts the sound is cut into' },
+      { key: 'n', label: 'slice', name: (p) => p.mode, kind: 'knob', min: 2, max: 32, step: 1, def: 4, always: true, tip: 'how many parts the sound is cut into' },
       { key: 'order', label: 'order', kind: 'text', def: '0 1 2 3', always: true, tip: 'which part plays at each step, counting from 0: "0 2 1 3", "0*2 ~ 3", "<0 1> 2"' },
       { key: 'cuts', label: 'cuts', kind: 'text', def: '', hide: true },   // where the dividers sit when they were dragged (parts - 1 positions in the file, 0 to 1, rising, as text); empty means equal parts
-      { key: 'mode', label: 'how', kind: 'select', def: 'slice', options: [['slice', 'slice: parts as they are'], ['splice', 'splice: each part fills its step']] },
+      { key: 'mode', label: 'how', kind: 'select', def: 'slice', options: [['slice', 'slice: as is'], ['splice', 'splice: fit step']] },
     ],
   },
   loopat: {
@@ -449,7 +490,7 @@ export const MODULES = {
     params: [{ key: 'fn', label: 'copy', kind: 'select', def: 'up12', options: layerOptions }],
   },
   off: {
-    title: 'Off', cat: 'transform', out: 'through',
+    title: 'Off', aka: 'offset copy', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Plays the pattern and a copy of it shifted in time and changed: off(1/8, x => x.transpose(7)) adds an echo an eighth of a cycle later, a fifth higher.',
     params: [
@@ -458,7 +499,7 @@ export const MODULES = {
     ],
   },
   jux: {
-    title: 'Jux', cat: 'transform', out: 'through',
+    title: 'Jux', aka: 'stereo copy', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes', 'sound'], label: 'in', required: true }],   // not a rhythm: Chop and Jux change what a sound does, a bare rhythm has no sound to change, and the Source after it would lose every hit (0018 F1)
     blurb: 'Stereo trick: the pattern plays on the left and a changed copy plays on the right, jux(rev) puts it forwards on one side and backwards on the other. Width below 1 keeps the sides closer together. It sets the pan, so it replaces a Pan module on the same part.',
     params: [
@@ -477,7 +518,7 @@ export const MODULES = {
     ],
   },
   iter: {
-    title: 'Iter', cat: 'transform', out: 'through',
+    title: 'Iter', aka: 'rotate each cycle', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Starts the pattern one step further along each cycle, so a melody slowly rotates: iter(4) comes back to the start after four cycles. Back reverses the direction.',
     params: [
@@ -492,7 +533,7 @@ export const MODULES = {
     params: [],
   },
   segment: {
-    title: 'Segment', cat: 'transform', out: 'through',
+    title: 'Segment', aka: 'resample steps', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Looks at the pattern a fixed number of times per cycle and plays what it finds there: segment(8) looks eight evenly spaced places in each cycle (a pattern with gaps there gives fewer than eight, a chord gives its notes at each). It is how a smooth, changing value (a wave or a random number) becomes steps. It samples the pattern: a pattern that is already busier than that loses events, and a very large number is refused.',
     params: [{ hard: true, key: 'n', label: 'per cycle', kind: 'knob', min: 1, max: 64, step: 1, def: 8, always: true }],
@@ -533,10 +574,10 @@ export const MODULES = {
     title: 'Press', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Moves each event later within its own slot, so it is played late and short: press at 0.5 starts every event halfway through its step. At 0 nothing moves. A way to put a groove on a straight pattern.',
-    params: [{ hard: true, key: 'by', label: 'how late', kind: 'knob', min: 0, max: 0.9, step: 0.05, def: 0.5, always: true, tip: 'the fraction of its step that each event waits' }],
+    params: [{ hard: true, key: 'by', label: 'how late', unit: 'step', kind: 'knob', min: 0, max: 0.9, step: 0.05, def: 0.5, always: true, tip: 'the fraction of its step that each event waits' }],
   },
   addnotes: {
-    title: 'Add notes', cat: 'transform', out: 'through',
+    title: 'Add notes', aka: 'transpose by a pattern', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: ['notes'], label: 'notes', required: true }],
     blurb: 'Adds semitones to the notes, following a pattern: add(note("<0 3 7>")) moves every note up by 0, then 3, then 7 semitones, one value per cycle. A way to move a riff through a chord progression. Notes come out as numbers, which sound the same.',
     params: [{ key: 'pat', label: 'add', kind: 'text', def: '<0 3 7>', always: true, tip: 'numbers in mini-notation: "0 7", "<0 3 7>", "-12"' }],
@@ -584,7 +625,7 @@ export const MODULES = {
   delay: {
     title: 'Delay', cat: 'effect', out: 'sound', data: { delaypic: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'Echoes: delay is how loud, delaytime how far apart, delayfeedback how many repeats.',
+    blurb: 'Echoes: delay is how loud, delaytime how far apart, delayfeedback how much of each echo comes back again. Shared by everything on the same orbit.',
     params: [
       { key: 'mix', label: 'delay', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'delay', always: true, wire: true },
       { key: 'time', label: 'delaytime', kind: 'knob', min: -0.01, max: 1, step: 0.01, def: 0.25, call: 'delaytime', unit: 's', wire: true, always: true, autoBelow0: true, fresh: [0.05, 0.5], tip: 'the gap between echoes. auto: nothing is written and Strudel uses 3/16 of a cycle' },
@@ -595,13 +636,18 @@ export const MODULES = {
   harmonics: {
     title: 'Harmonics', cat: 'effect', out: 'sound', data: { harmonics: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'Builds the sound from its harmonics. Switch to "Only some notes" to shape just certain notes (for example a bright 5th harmonic only on C and G): pick the notes on the little keyboard and draw their bars. Only the picked notes use your bars; the others keep the shape of the Instrument\'s wave if it is a sine, sawtooth, square or triangle (redrawn from bars, so close but not exact). A recorded or other sound, such as piano, cannot be kept: those notes play as a plain tone. Picking notes works when the Instrument is plugged straight into a Melody Sequencer or a Note Pattern. A note is a stack of harmonics: 1 is the note itself, 2 the octave above, 3 the octave and a fifth, 4 two octaves, and so on. Each bar is how loud that harmonic is: raise bar 3 and the fifth above the octave rings out; pull a bar to zero and it disappears. By default the wave is made from the bars alone, so what you hear is what you draw (the Instrument\'s own wave is replaced). The other choice filters the Instrument\'s wave: each bar then multiplies that wave\'s own harmonics, which only works on sawtooth, square and triangle. It writes .partials([...]).',
-    params: [{ key: 'base', label: 'wave', kind: 'select', def: 'user', options: [['user', 'made from the bars (hear exactly what you draw)'], ['keep', "filter the Instrument's wave (bars multiply its harmonics)"]], tip: 'made from the bars: the Instrument\'s wave is replaced by one built from these bars. filter: the bars multiply the harmonics the Instrument\'s wave already has (sawtooth, square or triangle only).' }],
+    blurb: 'Builds a sound from its harmonics: each bar is how loud one harmonic is. Put it after an Instrument.',
+    more: [
+      ['The bars', '1 is the note itself, 2 the octave above, 3 the octave and a fifth, 4 two octaves, and so on. Raise bar 3 and the fifth above the octave rings out; pull a bar to zero and it disappears.'],
+      ['Build or filter', 'Build wave makes the wave from the bars alone, so you hear what you draw and the Instrument\'s own wave is replaced. Filter wave multiplies that wave\'s own harmonics by the bars, which only works on sawtooth, square and triangle. Both write .partials([...]).'],
+      ['Only some notes', 'Pick notes on the little keyboard and draw their bars. The others keep the shape of the Instrument\'s wave if it is a sine, sawtooth, square or triangle (redrawn from bars, so close but not exact). A recorded or other sound, such as piano, cannot be kept: those notes play as a plain tone. Picking notes works when the Instrument is plugged straight into a Melody Sequencer or a Note Pattern.'],
+    ],
+    params: [{ key: 'base', label: 'wave', kind: 'select', def: 'user', options: [['user', 'build wave'], ['keep', 'filter wave']], tip: 'made from the bars: the Instrument\'s wave is replaced by one built from these bars. filter: the bars multiply the harmonics the Instrument\'s wave already has (sawtooth, square or triangle only).' }],
   },
   reverb: {
     title: 'Reverb', cat: 'effect', out: 'sound', data: { reverbpic: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'Adds a room around the sound: room is how much, roomsize how big.',
+    blurb: 'Adds a room around the sound: room is how much, roomsize how big. Shared by everything on the same orbit.',
     params: [
       { key: 'room', label: 'room', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, call: 'room', always: true, wire: true },
       { key: 'size', label: 'roomsize', kind: 'knob', min: 0, max: 10, step: 0.1, def: 2, call: 'roomsize', wire: true },
@@ -644,7 +690,7 @@ export const MODULES = {
     title: 'Vowel', cat: 'effect', out: 'sound',
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'A formant filter that makes the sound talk: it shapes it into a vowel like "ah" or "oo".',
-    params: [{ key: 'vowel', label: 'vowel', kind: 'select', def: 'a', options: ['a', 'e', 'i', 'o', 'u', 'ae', 'aa', 'oe', 'ue', 'y', 'uh', 'un', 'en', 'an', 'on'], call: 'vowel', str: true, always: true }],
+    params: [{ key: 'vowel', label: 'vowel', kind: 'select', def: 'a', options: [['a', 'a (father)'], ['e', 'e (bed)'], ['i', 'i (see)'], ['o', 'o (go)'], ['u', 'u (too)'], 'ae', 'aa', 'oe', 'ue', 'y', 'uh', 'un', 'en', 'an', 'on'], call: 'vowel', str: true, always: true }],
   },
   djf: {
     title: 'DJ filter', cat: 'effect', out: 'sound',
@@ -661,7 +707,7 @@ export const MODULES = {
     ],
   },
   pitchenv: {
-    title: 'Pitch env', cat: 'effect', out: 'sound', data: { pitchenvpic: true },
+    title: 'Pitch env', aka: 'pitch envelope', cat: 'effect', out: 'sound', data: { pitchenvpic: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Bends the pitch of every note and settles back: a downward bend makes kick-drum thumps and laser zaps.',
     params: [
@@ -722,7 +768,7 @@ export const MODULES = {
   fx: {
     title: 'Effects', cat: 'effect', out: 'sound', data: { fxrack: true },
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'A rack of effects in one module: reverb, delay, distortion, phaser and tremolo. Tap a tile to switch it on or off, drag across it to set how much. Only the tiles that are on appear in the code.',
+    blurb: 'A rack of effects in one module: reverb, delay, distortion, phaser and tremolo. Tap a tile to switch it on or off, drag across it to set its amount or speed. Only the tiles that are on appear in the code.',
     params: FX_TILES.flatMap((t) => [
       { key: t.key, label: t.label, kind: 'knob', hide: true, min: t.min, max: t.max, step: t.step, def: t.def, call: t.call, always: true, ...(t.log ? { log: true } : {}), tip: t.tip },
       { key: t.key + '_on', label: t.label + ' on', kind: 'toggle', hide: true, def: false },
@@ -753,7 +799,7 @@ export const MODULES = {
       { key: 'rate', label: 'phaser', kind: 'knob', min: 0.05, max: 12, step: 0.05, def: 1, log: true, always: true, wire: true, tip: 'sweeps per second' },
       { key: 'depth', label: 'phaserdepth', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.75, call: 'phaserdepth', wire: true },
       { key: 'center', label: 'phasercenter', kind: 'knob', min: 100, max: 4000, step: 10, def: 1000, call: 'phasercenter', unit: 'Hz', log: true, tip: 'middle frequency of the sweep' },
-      { key: 'sweep', label: 'phasersweep', kind: 'knob', min: 0, max: 4000, step: 10, def: 2000, call: 'phasersweep', tip: 'how far the sweep travels' },
+      { key: 'sweep', label: 'phasersweep', unit: 'cents', kind: 'knob', min: 0, max: 4000, step: 10, def: 2000, call: 'phasersweep', tip: 'how far the sweep travels' },
     ],
   },
   compressor: {
@@ -762,8 +808,8 @@ export const MODULES = {
     blurb: 'Evens out the volume: anything louder than the threshold is turned down by the ratio. Written as compressor("threshold:ratio:knee:attack:release").',
     params: [
       { key: 'threshold', label: 'threshold', kind: 'knob', min: -60, max: 0, step: 1, def: -20, unit: 'dB', always: true },
-      { key: 'ratio', label: 'ratio', kind: 'knob', min: 1, max: 20, step: 0.5, def: 4, always: true },
-      { key: 'knee', label: 'knee', kind: 'knob', min: 0, max: 40, step: 1, def: 10, always: true, fold: true },
+      { key: 'ratio', label: 'ratio', unit: ':1', kind: 'knob', min: 1, max: 20, step: 0.5, def: 4, always: true },
+      { key: 'knee', label: 'knee', unit: 'dB', kind: 'knob', min: 0, max: 40, step: 1, def: 10, always: true, fold: true },
       { key: 'attack', label: 'attack', kind: 'knob', min: 0.001, max: 0.2, step: 0.001, def: 0.003, log: true, unit: 's', always: true, fold: true },
       { key: 'release', label: 'release', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.1, unit: 's', always: true, fold: true },
     ],
@@ -777,7 +823,7 @@ export const MODULES = {
   duck: {
     title: 'Duck', cat: 'effect', out: 'sound',
     inputs: [
-      { id: 'kick', type: ['sound'], label: 'trigger', required: true, multi: true },
+      { id: 'kick', type: ['sound'], label: 'trigger sound', required: true, multi: true },
       { id: 'lead', type: ['sound'], label: 'ducked', required: true, multi: true },
     ],
     blurb: 'Sidechain: every hit of a trigger sound (usually the kick, but any sound works) dips the ducked sounds and lets them swell back. Plug one or several sounds into trigger and into ducked. The ducked sounds share one orbit (mix bus), which the triggers duck. Everything comes out together, so plug the output into Output.',
@@ -792,31 +838,31 @@ export const MODULES = {
   pianoroll: {
     title: 'Piano Roll', cat: 'view', out: 'through', canvas: 'roll',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'watch', required: true }],
-    blurb: 'Shows the notes (or drum hits) coming from the modules before it, scrolling past a playhead. View only: it passes the sound through untouched and adds nothing to the code.',
+    blurb: 'Shows the played events from this branch (notes or drum hits), scrolling past a playhead. View only: it passes the sound through untouched and adds nothing to the code.',
     params: [],
   },
   punchcard: {
     title: 'Punchcard', cat: 'view', out: 'through', canvas: 'punchcard',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'watch', required: true }],
-    blurb: 'A grid of the events from the modules before it: one row per pitch or sound, time left to right, two cycles at a time. View only: it passes the sound through untouched and adds nothing to the code.',
+    blurb: 'A grid of the played events from this branch: one row per pitch or sound, time left to right, two cycles at a time. View only: it passes the sound through untouched and adds nothing to the code.',
     params: [],
   },
   spiral: {
     title: 'Spiral', cat: 'view', out: 'through', canvas: 'spiral',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'watch', required: true }],
-    blurb: 'The events from the modules before it winding outwards, one turn per cycle, with a sweeping playhead. View only: it passes the sound through untouched and adds nothing to the code.',
+    blurb: 'The played events from this branch winding outwards, one turn per cycle, with a sweeping playhead. View only: it passes the sound through untouched and adds nothing to the code.',
     params: [],
   },
   pitchwheel: {
     title: 'Pitch Wheel', cat: 'view', out: 'through', canvas: 'pitchwheel',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'watch', required: true }],
-    blurb: 'The twelve pitch classes on a circle; the notes sounding right now light up and join into a shape. View only: it passes the sound through untouched and adds nothing to the code.',
+    blurb: 'The twelve pitch classes on a circle: the pitched notes this branch is playing light up and join into a shape. Drums show nothing. View only: it passes the sound through untouched and adds nothing to the code.',
     params: [],
   },
   scope: {
     title: 'Scope', cat: 'view', out: 'through', canvas: 'scope',
     inputs: [{ id: 'in', type: ['sound'], label: 'watch', required: true }],
-    blurb: 'An oscilloscope for this one sound. It writes .analyze(1), which tells Strudel to send a copy of the sound to analyser 1, and draws it.',
+    blurb: 'An oscilloscope for this one sound. It writes .analyze() with its own number, which sends a copy of the sound to be drawn. A Scope further along the same path takes the sound over, so this one goes quiet.',
     params: [{ key: 'style', label: 'show', kind: 'select', def: 'wave', options: [['wave', 'waveform'], ['spectrum', 'spectrum']], ui: true }],
   },
 
@@ -836,7 +882,7 @@ export const MODULES = {
     blurb: 'One control for many knobs. Plug it into several knobs: in "sweep" mode it moves each knob across its own whole range (so one move opens a filter and brightens an FM sound together); in "multiply" mode it scales whatever each knob is set to (so one move changes the volume of several parts and keeps their balance).',
     params: [
       { key: 'value', label: 'amount', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.5, always: true, tip: 'drag left and right while it plays' },
-      { key: 'mode', label: 'mode', kind: 'select', def: 'sweep', options: [['sweep', 'sweep each knob\'s range'], ['multiply', 'multiply each knob\'s setting']] },
+      { key: 'mode', label: 'mode', kind: 'select', def: 'sweep', options: [['sweep', 'sweep range'], ['multiply', 'scale setting']] },
     ],
   },
   wave: {
@@ -1011,7 +1057,7 @@ const PLAIN = {
   n: 'variation', noise: 'hiss', cut: 'choke group', begin: 'start at', end: 'end at', irand: 'range',
   fast: 'times faster', slow: 'times slower', transpose: 'semitones', ply: 'repeats', late: 'delay by', clip: 'note length',
   swingBy: 'swing', degradeBy: 'drop', sometimesBy: 'chance', loopAt: 'cycles', juxBy: 'width', pressBy: 'how late',
-  delay: 'echo level', delaytime: 'echo time', delayfeedback: 'repeats',
+  delay: 'echo level', delaytime: 'echo time', delayfeedback: 'feedback', hpenv: 'sweep', bpenv: 'sweep', lastOf: 'last of', 'randrhythm.density': 'hit chance',
   room: 'reverb', roomsize: 'room size', roomlp: 'tail tone', roomdim: 'tail damping',
   distort: 'drive', distortvol: 'out volume', crush: 'bit crush', shape: 'soft clip',
   vib: 'speed', vibmod: 'depth', pw: 'width', pwrate: 'sweep speed', pwsweep: 'sweep depth', djf: 'DJ filter', coarse: 'grit',
@@ -1251,3 +1297,7 @@ export const FM_PRESETS = [
   { id: 'marimba', label: 'Marimba', tip: 'a high harmonic (4) with a very short burst of brightness: a wooden "tok"', params: { index: 2.5, harm: 4, decay: 0.12, sustain: 0 } },
   { id: 'clang', label: 'Metal clang', tip: 'a big index with two in-between harmonics: harsh, metallic and not in tune', params: { index: 9, harm: 2.75, decay: 0.5, sustain: 0, index2: 4, harm2: 1.5, decay2: 0.9, sustain2: 0.2 } },
 ];
+
+// every effect writes values onto each event, so the same setting written twice keeps only the later one (said once, behind "Read more")
+const EFFECT_NOTE = ['When two set the same thing', 'These controls set values on each event. Setting the same value again further along replaces the earlier setting; a setting left at its default may leave an earlier one in force.'];
+for (const def of Object.values(MODULES)) if (def.cat === 'effect') def.more = [...(def.more || []), EFFECT_NOTE];

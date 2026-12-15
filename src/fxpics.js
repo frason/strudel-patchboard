@@ -49,7 +49,7 @@ function live(node, ctl, { store, h }, key, label, init, paint, opts = {}) {
     anim.kick();
   };
   ctl[key] = { draw };
-  const wrap = h('div', { class: 'fxpicwrap' }, svg);
+  const wrap = h('div', { class: 'fxpicwrap' }, svg, svg.below);
   draw(node.params);
   return wrap;
 }
@@ -115,6 +115,8 @@ export function buildReverbPic(node, ctl, deps) {
 // ======================= Distortion, Lo-fi and Compressor =======================
 const WAVE_Y = 50, WAVE_A = 38, WX0 = 10, WX1 = 230;
 const wavePath = (fn, n) => { let d = ''; for (let k = 0; k <= n; k++) { const u = k / n; d += (k ? 'L' : 'M') + (WX0 + (WX1 - WX0) * u).toFixed(1) + ' ' + (WAVE_Y - WAVE_A * fn(u)).toFixed(1) + ' '; } return d; };
+// a full sentence about the picture: written under it, where it wraps (short labels stay inside with `caption`)
+const below = (svg) => (svg.below = Object.assign(document.createElement('div'), { className: 'fx-cap' }));
 const caption = (svg, x, y, anchor = 'start') => { const t = el('text', { class: 'fx-txt', x, y, 'text-anchor': anchor }); svg.append(t); return t; };
 
 // one sample through the Distortion module's three effects, in the order superdough runs them: crush, then shape, then distort
@@ -166,7 +168,7 @@ export function buildDistortionPic(node, ctl, deps) {
       const ax = el('line', { class: 'fx-base', x1: 8, x2: W - 8, y1: WAVE_Y, y2: WAVE_Y });
       const inp = el('path', { class: 'fx-in', fill: 'none' }), mid = el('path', { class: 'fx-mid', fill: 'none' }), out = el('path', { class: 'fx-out', fill: 'none' });
       svg.append(...lim, ax, inp, mid, out);
-      return { inp, mid, out, cap: caption(svg, 10, H - 6) };
+      return { inp, mid, out, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const ph = pos > 1 ? 0.1 : pos, A = 0.8, sine = (u) => A * Math.sin(2 * Math.PI * (2 * u - ph));
@@ -183,7 +185,7 @@ export function buildLofiPic(node, ctl, deps) {
       const ax = el('line', { class: 'fx-base', x1: 8, x2: W - 8, y1: WAVE_Y, y2: WAVE_Y });
       const inp = el('path', { class: 'fx-in', fill: 'none' }), out = el('path', { class: 'fx-out', fill: 'none' });
       svg.append(ax, inp, out);
-      return { inp, out, cap: caption(svg, 10, H - 6) };
+      return { inp, out, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const ph = pos > 1 ? 0.1 : pos, N = 200, sine = (u) => 0.8 * Math.sin(2 * Math.PI * (2 * u - ph));
@@ -208,7 +210,7 @@ export function buildCompressorPic(node, ctl, deps) {
       const curve = el('path', { class: 'fx-out', fill: 'none' }), dot = el('circle', { class: 'fx-dot', r: 3.5 });
       const lin = el('path', { class: 'fx-in', fill: 'none' }), lout = el('path', { class: 'fx-out', fill: 'none' }), sweep = el('line', { class: 'fx-sweep', y1: PY0, y2: PY1 });
       svg.append(frame1, frame2, diag, thV, thH, thT, curve, lin, lout, sweep, dot);
-      const c1 = caption(svg, PX0, 10), c2 = caption(svg, TX0, 10), c3 = caption(svg, PX0, H - 6);
+      const c1 = caption(svg, PX0, 10), c2 = caption(svg, TX0, 10), c3 = below(svg);
       c1.textContent = 'level in → out'; c2.textContent = 'level over time';
       return { curve, dot, lin, lout, sweep, thV, thH, thT, c3 };
     },
@@ -261,7 +263,7 @@ export function buildVibratoPic(node, ctl, deps) {
       const ax = el('line', { class: 'fx-base', x1: 8, x2: W - 8, y1: WAVE_Y, y2: WAVE_Y }), glow = el('path', { class: 'fx-out fx-soft', fill: 'none' }), curve = el('path', { class: 'fx-out', fill: 'none' });
       svg.append(...grid, ax, glow, curve);
       const t1 = caption(svg, WX1, WAVE_Y - WAVE_A * 0.5 - 2, 'end'), t2 = caption(svg, WX1, WAVE_Y + WAVE_A * 0.5 + 9, 'end'); t1.textContent = '+ half the depth'; t2.textContent = '− half the depth';
-      return { curve, glow, cap: caption(svg, 10, H - 6) };
+      return { curve, glow, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const ph = pos > 1 ? 0 : pos, rate = clamp(Number(p.rate) || 5, 0.5, 20), depth = clamp(Number(p.depth) || 0, 0, 4);
@@ -288,7 +290,7 @@ export function buildPitchEnvPic(node, ctl, deps) {
       const grid = [-12, 12].map((st) => el('line', { class: 'fx-lim', x1: WX0, x2: WX1, y1: WAVE_Y - WAVE_A * (st / 24), y2: WAVE_Y - WAVE_A * (st / 24) }));
       svg.append(...grid, ax, glow, curve, dot);
       const t1 = caption(svg, WX1, WAVE_Y - WAVE_A * 0.5 - 2, 'end'), t2 = caption(svg, WX1, WAVE_Y + WAVE_A * 0.5 + 9, 'end'); t1.textContent = '+12 st'; t2.textContent = '\u221212 st';
-      return { curve, glow, dot, cap: caption(svg, 10, H - 6) };
+      return { curve, glow, dot, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const bend = clamp(Number(p.amount) || 0, -24, 24), scale = 24;   // a fixed scale (24 semitones from the middle to the edge) so every bend looks as big as it is
@@ -307,7 +309,7 @@ export function buildTremoloPic(node, ctl, deps) {
       const ax = el('line', { class: 'fx-base', x1: 8, x2: W - 8, y1: WAVE_Y, y2: WAVE_Y });
       const top = el('path', { class: 'fx-mid', fill: 'none' }), bot = el('path', { class: 'fx-mid', fill: 'none' }), wave = el('path', { class: 'fx-out', fill: 'none' });
       svg.append(ax, top, bot, wave);
-      return { top, bot, wave, cap: caption(svg, 10, H - 6) };
+      return { top, bot, wave, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const ph = pos > 1 ? 0 : pos, sync = p.sync === 'sync', cycleSec = cycleSecOf(deps), rate = Number(p.rate) || 4, hz = sync ? rate / cycleSec : rate;
@@ -327,7 +329,7 @@ export function buildPhaserPic(node, ctl, deps) {
       const ticks = [100, 1000, 8000].map((f) => { const t = el('text', { class: 'fx-txt', x: xOfHz(f), y: GY1 + 10, 'text-anchor': f === 8000 ? 'end' : 'middle' }); t.textContent = f >= 1000 ? f / 1000 + 'k' : String(f); return t; });
       svg.append(box, glow, curve, ...ticks);
       const t0 = caption(svg, GX0, 12); t0.textContent = 'what gets through, by frequency';
-      return { curve, glow, cap: caption(svg, GX0, H - 6) };
+      return { curve, glow, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const ph = pos > 1 ? 0.25 : pos, f0 = phaserNotchHz(p, Math.sin(2 * Math.PI * ph)), depth = clamp(numOr(p.depth, 0.75), 0, 1);
@@ -361,7 +363,7 @@ function gridPic(kind, key, label, captionOf) {
       for (let i = 0; i < 8; i++) { ghosts.push(el('rect', { class: 'fx-ghost', rx: 2, height: 30, y: Y - 30 })); bars.push(el('rect', { class: 'fx-bar fx-dry', rx: 2, height: 30, y: Y - 30 })); }
       const tn = caption(svg, X1, H - 4, 'end'); tn.textContent = 'next cycle';
       svg.append(...ghosts, ...bars, ticks, sweep);
-      return { ghosts, bars, ticks, sweep, beats: 0, cap: caption(svg, X0, H - 4) };
+      return { ghosts, bars, ticks, sweep, beats: 0, cap: below(svg) };
     },
     (svg, st, p, pos) => {
       const beats = beatsOf(deps);
