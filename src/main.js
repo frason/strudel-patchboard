@@ -19,6 +19,7 @@ import { getPrefs, setPref, onPrefs, DEFAULT_PREFS } from './prefs.js';
 import { loadCatalog, onCatalog, soundsFor, sampleItems, SAMPLE_CATS } from './catalog.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS } from './instruments.js';
 import { compile, EMPTY_NOTE } from './compile.js';
+import { shortCode } from './shortcode.js';
 import { strudelFile, parseImport, b64 } from './io.js';
 import { importStrudel, skippedAsComments } from './importer.js';
 import { numberTarget } from './codenums.js';
@@ -286,6 +287,7 @@ const codeHead = h('div', { class: 'code-head' },
   h('label', { class: 'toggle', title: 'Show a plain-English note after each line' },
     h('input', { type: 'checkbox', id: 'notes-toggle', checked: showNotes, onchange: (e) => { showNotes = e.target.checked; localStorage.setItem('pb.notes', showNotes ? '1' : '0'); panel.setShowNotes(showNotes); } }), ' explain'),
   h('button', { class: 'btn sm', id: 'copy', onclick: copyCode }, icon('copy', 14, 'lead'), 'Copy'),
+  h('button', { class: 'btn sm', id: 'copy-short', hidden: true, onclick: copyShort }, icon('copy', 14, 'lead'), 'Copy short'),
   h('button', { class: 'btn sm', id: 'snapshot', title: 'Draw the rhythm of this patch over a few bars as a picture you can look at, download or share', onclick: () => openSnapshot() }, icon('camera', 14, 'lead'), 'Snapshot'),
   h('button', { class: 'btn sm', id: 'open-cc', onclick: openInStrudel }, 'Open in strudel.cc', icon('external', 14, 'tail')),
   codeClose);
@@ -1064,7 +1066,7 @@ function renderSync() {
   syncEl.replaceChildren(...kids);
   syncEl.hidden = !kids.length;
 }
-function setSync(s) { syncState = s; renderSync(); }
+function setSync(s) { syncState = s; renderSync(); paintShort(); }
 // the person typed: apply their text to the board as the smallest change, then read the board back to check the text still says what the board says
 function codeTyped(text, { full = false } = {}) {
   if (getPrefs().codeEdit === 'numbers') return;
@@ -1129,6 +1131,7 @@ function afterChange(meta = {}) {
     else { panel.patch(patched); panel.sync(current, showNotes); textBase = current.code; setSync(checkSync(store.graph, patched, { sounds: knownSounds() })); }
     saveText();
   }
+  paintShort();
   board.sync();
   syncBpm();
   views.dirty();
@@ -1386,6 +1389,19 @@ async function openSnapshot() {
 async function copyCode() {
   try { await navigator.clipboard.writeText(panel.code); toast('Code copied', [], 1800); }
   catch { toast('Copy blocked by the browser — select the code and copy it by hand.', [], 4000); }
+}
+// Copies of one saved module written once, as a function (roadmap K, step M3). Offered only while the panel shows the board's own code: it is written from the board.
+function shortForm() { return panel.diverged ? null : shortCode(current, store.graph); }
+function paintShort() {
+  const b = document.getElementById('copy-short'); if (!b) return;
+  const s = shortForm();
+  b.hidden = !s;
+  if (s) b.title = 'Copy the code with ' + s.made.map((m) => `"${m.name}" written once as ${m.fn}()`).join(', ') + '. It runs in strudel.cc, and pasting it back here gives the modules again.';
+}
+async function copyShort() {
+  const s = shortForm(); if (!s) return;
+  try { await navigator.clipboard.writeText(s.code); toast('Copied: ' + s.made.map((m) => `"${m.name}" is ${m.fn}()`).join(', '), [], 3000); }
+  catch { toast('Copy blocked by the browser.', [], 4000); }
 }
 function openInStrudel() { window.open('https://strudel.cc/#' + encodeURIComponent(b64(panel.code)), '_blank', 'noopener'); }
 
@@ -2132,6 +2148,7 @@ window.addEventListener('beforeunload', () => store.flush());
 // ---------- boot ----------
 setCodeShown(codeShown);
 setPaletteShown(paletteShown);
+paintShort();   // a board opened with copies already on it offers the short form straight away
 // the person's own text survives a reload when the board is still exactly what it was written against
 let savedText = null;
 try { savedText = JSON.parse(localStorage.getItem(TEXT_KEY) || 'null'); } catch { /* none */ }

@@ -815,3 +815,8 @@ The side arms read as a shape, not a control, and 0.1 and 2 looked alike. Each r
 ## D128 · FM bars are a map; the knobs edit (2026-12-14)
 
 Sliders, knobs and numbers showed the same values three times and the feedback ring hid the wave (its whole range was a 16px drag). The bars are now only a map: tap one to pick a modulator. The knobs sit right under it (fm, fmh, fm11), then the envelope. Feedback is a mark on the bar, changed with its knob. The bottom bar says "note", not "output" (there is an Output module). Supersedes the sliders of D127.
+
+## D129 (2026-12-14): repeated saved modules can be copied as functions (macros, step M3)
+Context: roadmap K. The plan was to write `register(...)` in the code panel and teach the guard to admit it.
+Decision: a "Copy short" button, shown when two or more copies of a saved module write the same chain of two or more calls. It copies the code with `register('myName', x => x...)` once and `.myName()` at each copy. The app never evaluates that form, so the guard, the compiler and the panel are unchanged; pasting it back is expanded by step M1. `my` at the front keeps names off Strudel's own methods.
+Consequences: the code panel and "Open in strudel.cc" still show the long form. Writing it in the panel itself would need the guard to admit register, which stays a separate decision. A copy whose settings differ stays written out. Not offered while the panel holds hand edits.

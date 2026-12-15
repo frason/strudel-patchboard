@@ -4105,4 +4105,32 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('FM map: the wave travels down the screen, at a steady pace', got.every((d) => d >= 9 && d <= 11), got);
 }
 
+// Macros step M3: copies of a saved module written once as register(...), which must play exactly what the long form plays and read back in as modules
+{
+  const { shortCode } = await import('../src/shortcode.js');
+  const { importStrudel } = await import('../src/importer.js');
+  const two = (name, parts) => {
+    const g = { v: 1, nodes: [], wires: [], groups: [] };
+    const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; };
+    const wire = (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } });
+    const out = add('output');
+    parts.forEach(([drum, cutoff], k) => {
+      const s = add('sample', { name: drum }), f = add('filter', { cutoff, q: 5 }), r = add('reverb', { room: 0.4 });
+      wire(s, f); wire(f, r); wire(r, out);
+      g.groups.push({ id: 'g' + k, name, nodes: [f.id, r.id], macro: 'm1', slots: { [f.id]: 's1', [r.id]: 's2' }, own: [] });
+    });
+    return g;
+  };
+  const sound = async (code) => (await evaluate(code, false)).queryArc(0, 4).filter((h) => h.hasOnset()).map((h) => `${+h.whole.begin}|${JSON.stringify(Object.entries(h.value).sort())}`).sort().join('\n');
+  const g = two('Warm pad', [['bd*4', 800], ['~ sd', 800], ['hh*8', 800]]), long = compile(g), short = shortCode(long, g);
+  check('Short code: three copies of a module are written once', short && short.code.split(".myWarmPad()").length === 4 && short.code.includes("register('myWarmPad', x => x.lpf(800)"), short?.code);
+  check('Short code: it plays exactly what the long form plays', short && (await sound(short.code)) === (await sound(long.code)) && (await sound(long.code)).length > 0);
+  const back = importStrudel(short.code);
+  check('Short code: pasting it back gives the modules, with nothing skipped', !back.error && !back.report.skipped.length && (await sound(compile(back.graph).code)) === (await sound(long.code)), [back.error, back.report.skipped]);
+  const split = two('lpf', [['bd', 800], ['sd', 2000], ['hh', 800]]), s2 = shortCode(compile(split), split);
+  check('Short code: a copy with different settings stays written out, and a module name cannot land on a Strudel method', s2 && s2.code.split('.myLpf()').length === 3 && s2.code.includes('.lpf(2000)') && (await sound(s2.code)) === (await sound(compile(split).code)), s2?.code);
+  const one = two('Solo pad', [['bd', 800]]);
+  check('Short code: nothing is offered for a single copy, or a board with no saved modules', shortCode(compile(one), one) === null && shortCode(compile({ ...g, groups: [] }), { ...g, groups: [] }) === null);
+}
+
 process.exit(failures ? 1 : 0);
