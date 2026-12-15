@@ -843,3 +843,9 @@ Consequences: a board with a part that has its own postgain, no Mixer and a mast
 - **Readouts** show units, `4:1` and L/C/R. Headers say rate ×2, duration ×2 and first or last of N.
 - **Freeze** on Shuffle and Sometimes is "freeze cycle": it repeats a cycle of the whole result.
 - **Scope** warns when a later Scope takes the sound over.
+
+## D133: Module audit, control changes (2026-12-14, F22)
+
+- **Ranges.** Random Rhythm density goes to 0 (no hits); Random Notes range goes from 1 (only the root).
+- **Euclid.** The pulses and rotation dials stop where steps does. A stored value above it is kept, shown capped, and comes back if steps is raised.
+- **Thirds.** Fast and Slow stop on thirds as well as quarters, and write them as `1/3`. This also fixes an imported `fast(1/3)`, which was rewritten as `.fast(0.333)` and drifted.

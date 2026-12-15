@@ -12,6 +12,11 @@ export const PATTERN_TYPES = ['notes', 'trigger', 'sound'];
 
 // A number as it is written in code. It never returns anything but digits, a minus sign, a point or an exponent: whatever else is passed
 // (text, NaN, Infinity, an object) becomes 0, so a bad value can not turn into code.
+// a rate as the code writes it: thirds stay exact ("1/3"), because three decimals would drift against the beat
+export function ratio(v) {
+  const n = Number(v), t = n * 3;
+  return Number.isFinite(n) && Math.abs(t - Math.round(t)) < 1e-4 && Math.round(t) % 3 ? `${Math.round(t)}/3` : fmt(v);
+}
 export function fmt(v) {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN;
   if (!Number.isFinite(n)) return '0';
@@ -166,7 +171,7 @@ export const MODULES = {
     blurb: 'Writes a melody for you: every step is a random note of the scale, new every cycle. Range is how many scale steps up from the root the notes may reach. Turn freeze up to 1 or more to pick one variation and repeat it. Plug in a Key to change the scale for everything at once.',
     params: [
       stepsParam, paceModeParam,
-      { key: 'range', label: 'irand', kind: 'knob', min: 2, max: 14, step: 1, def: 7, always: true, tip: 'how many scale steps up from the root the notes can reach' },
+      { key: 'range', label: 'irand', kind: 'knob', min: 1, max: 14, step: 1, def: 7, always: true, tip: 'how many scale steps up from the root the notes can reach (1: every note is the root)' },
       { key: 'octave', label: 'octave', kind: 'select', def: 3, options: [1, 2, 3, 4, 5], num: true },
       freezeParam,
       { key: 'root', label: 'key', kind: 'select', def: 'C', options: ROOTS, fold: true },
@@ -178,7 +183,7 @@ export const MODULES = {
     blurb: 'Writes a rhythm for you: each step may or may not hit, at random, new every cycle. Density is how likely a step is to hit. It has no pitch and no sound, so plug it into a Source\'s rhythm input. Turn freeze up to 1 or more to repeat one variation.',
     params: [
       stepsParam, paceModeParam,
-      { key: 'density', label: 'density', kind: 'knob', min: 0.05, max: 1, step: 0.05, def: 0.6, always: true, tip: 'how likely each step is to hit (1 = every step)' },
+      { key: 'density', label: 'density', kind: 'knob', min: 0, max: 1, step: 0.05, def: 0.6, always: true, tip: 'how likely each step is to hit (1 = every step, 0 = none)' },
       freezeParam,
     ],
   },
@@ -320,13 +325,13 @@ export const MODULES = {
     title: 'Fast', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true, multi: true }],
     blurb: 'Speeds a pattern up: fast(2) plays it twice per cycle. Several patterns of the same kind can plug into it: they play together, all sped up the same.',
-    params: [{ key: 'n', label: 'fast', kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, call: 'fast', always: true, wire: true }],
+    params: [{ key: 'n', label: 'fast', thirds: true, kind: 'knob', min: 0.25, max: 16, step: 0.25, def: 2, call: 'fast', always: true, wire: true }],
   },
   slow: {
     title: 'Slow', cat: 'transform', out: 'through',
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true, multi: true }],
     blurb: 'Slows a pattern down: slow(2) stretches it over two cycles. Several patterns of the same kind can plug into it: they play together, all slowed the same.',
-    params: [{ key: 'n', label: 'slow', kind: 'knob', min: 0.25, max: 8, step: 0.25, def: 2, call: 'slow', always: true, wire: true }],
+    params: [{ key: 'n', label: 'slow', thirds: true, kind: 'knob', min: 0.25, max: 8, step: 0.25, def: 2, call: 'slow', always: true, wire: true }],
   },
   notefilter: {
     title: 'Note filter', cat: 'transform', out: 'through', data: { notefilter: true },
@@ -418,9 +423,9 @@ export const MODULES = {
     inputs: [{ id: 'in', type: PATTERN_TYPES, label: 'in', required: true }],
     blurb: 'Spreads some hits as evenly as possible over some steps: euclid(3,8) is a classic rhythm. Rotate moves where the pattern starts, so the same rhythm lands in a different place (euclidRot). Held makes each hit last until the next one (euclidLegato), for long notes instead of short ones.',
     params: [
-      { key: 'pulses', label: 'pulses', kind: 'knob', min: 1, max: 16, step: 1, def: 3, always: true },
+      { key: 'pulses', label: 'pulses', maxOf: (p) => Number(p.steps), kind: 'knob', min: 1, max: 16, step: 1, def: 3, always: true },
       { key: 'steps', label: 'steps', kind: 'knob', min: 1, max: 16, step: 1, def: 8, always: true },
-      { key: 'rot', label: 'rotation', kind: 'knob', min: 0, max: 15, step: 1, def: 0, fold: true, tip: 'start this many steps later in the rhythm' },
+      { key: 'rot', label: 'rotation', maxOf: (p) => Number(p.steps) - 1, kind: 'knob', min: 0, max: 15, step: 1, def: 0, fold: true, tip: 'start this many steps later in the rhythm' },
       { key: 'legato', label: 'euclidLegato', kind: 'select', def: 'off', options: [['off', 'a short hit'], ['on', 'until the next hit']], fold: true },
     ],
     call: 'euclid',

@@ -309,4 +309,4 @@ A Sample Source from a local WAV or a GitHub audio-file link: replay, waveform, 
 
 1. First batch, faults: F3, F8, F11, F13, F17, F24. **Built 2026-12-14.**
 2. Owner decisions: Harmonics on recorded instruments (F4) and master volume (F5) are decided and built (D130); new controls (F31) still open.
-3. Second batch: F14, F16, F18, F19, F29. **Built 2026-12-14** (D131). Wording pass (F7, F10, F12, F15, F22, F23, F25, F27, F30): **built 2026-12-14** (D132). Left from it, because they change how controls behave: Random Rhythm density down to 0, Random Notes range 1 to 14, Euclid hits tied to steps, thirds on Fast and Slow (F22); Bank or GitHub file in the Source header (F23); matching envelope summaries on both Source sides (F25).
+3. Second batch: F14, F16, F18, F19, F29. **Built 2026-12-14** (D131). Wording pass (F7, F10, F12, F15, F22, F23, F25, F27, F30): **built 2026-12-14** (D132). Control changes (F22: density to 0, range from 1, Euclid tied to steps, thirds): **built 2026-12-14** (D133). Left: Bank or GitHub file in the Source header (F23); matching envelope summaries on both Source sides (F25).

@@ -2,7 +2,7 @@
 import { fmStructure } from './fmsignals.js';
 import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts, soundsUpstream, arpFollows } from './compile.js';
-import { paramName, plainName, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
+import { paramName, plainName, ratio, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
 import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -65,10 +65,19 @@ function toVal(spec, range, t) {
   if (spec.log && min > 0) v = min * Math.pow(max / min, t);
   else if (spec.log) v = min + (max - min) * t * t * t;
   else v = min + (max - min) * t;
+  if (spec.thirds) return nearest(thirdStops(spec, range), Math.min(max, Math.max(min, v)));
   const step = spec.step || 0.01;
   v = Math.round(v / step) * step;
   return Math.min(max, Math.max(min, Number(v.toFixed(6))));
 }
+// the values a dial with thirds can land on: its ordinary steps, and every third between them
+function thirdStops(spec, range) {
+  const out = [];
+  for (let v = Math.ceil(range.min / spec.step) * spec.step; v <= range.max + 1e-9; v += spec.step) out.push(Number(v.toFixed(6)));
+  for (let k = Math.ceil(range.min * 3); k <= range.max * 3; k++) if (k % 3) out.push(k / 3);
+  return out.sort((a, b) => a - b);
+}
+const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 function toT(spec, range, v) {
   const { min, max } = range;
   if (max === min) return 0;
@@ -121,7 +130,7 @@ function makeKnob(spec, onChange) {
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
   });
-  el.addEventListener('dblclick', () => !disabled && commit(spec.def));
+  el.addEventListener('dblclick', () => !disabled && commit(Math.min(spec.def, range.max)));
   el.addEventListener('wheel', (e) => {
     if (disabled) return;
     e.preventDefault(); e.stopPropagation();
@@ -131,6 +140,7 @@ function makeKnob(spec, onChange) {
   // A knob on a log scale (a cutoff in Hz) moves by a small percentage instead, so each press is audible but still fine.
   const nudge = (d, big) => {
     const step = spec.step || 0.01;
+    if (spec.thirds && !big) { const stops = thirdStops(spec, range), found = d > 0 ? stops.find((s) => s > value + 1e-6) : stops.reverse().find((s) => s < value - 1e-6); return found ?? value; }
     let next = spec.log && range.min > 0 ? value * (1 + 0.015 * (big ? 5 : 1)) ** d : value + d * step * (big ? 10 : 1);
     next = Math.min(range.max, Math.max(range.min, Number((Math.round(next / step) * step).toFixed(6))));
     if (next === value) next = Math.min(range.max, Math.max(range.min, Number((value + d * step).toFixed(6))));
@@ -605,7 +615,7 @@ function layoutCols(widths, lead, starts = null) {
   return { template: cols.join(' '), col: (i) => idx[i] };
 }
 const dotsRow = (L, steps) => { const dots = []; const row = h('div', { class: 'ph-row', style: `grid-template-columns: ${L.template}` }); for (let i = 0; i < steps; i++) { const d = h('i', { class: 'ph-dot' }); d.style.gridColumn = L.col(i); dots.push(d); row.append(d); } return { row, dots }; };
-const fmtKnob = (spec, v) => { if (spec.autoBelow0 && v < 0) return 'auto'; if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k Hz'; }
+const fmtKnob = (spec, v) => { if (spec.autoBelow0 && v < 0) return 'auto'; if (spec.thirds) return ratio(v); if (spec.unit === 'Hz' && v >= 1000) { const k = v / 1000; return Number(k.toFixed(k >= 10 ? 1 : 2)) + 'k Hz'; }
   if (spec.key === 'pan') return `${fmt(v)} ${v < 0.495 ? 'L' : v > 0.505 ? 'R' : 'C'}`;
   return fmt(v) + (spec.unit === ':1' ? ':1' : ['s', 'cyc', 'st', 'dB', 'cents', 'step', 'Hz'].includes(spec.unit) ? ' ' + spec.unit : ''); };
 // pictures for options that are really shapes
@@ -1327,7 +1337,7 @@ export function createBoard(root, store, hooks) {
     for (const spec of MODULES[node.type].params) if (spec.wire && spec.kind === 'knob') { const val = drivenValue(store.graph, node, spec, spec.key); if (val !== null && val !== undefined) out[spec.key] = val; }
     return out;
   };
-  const knobRange = (node, spec) => (spec.dyn ? { min: Number(node.params.min), max: Number(node.params.max), step: Number(node.params.step) || 0 } : { min: spec.min, max: spec.max });
+  const knobRange = (node, spec) => (spec.dyn ? { min: Number(node.params.min), max: Number(node.params.max), step: Number(node.params.step) || 0 } : { min: spec.min, max: spec.maxOf ? Math.max(spec.min, Math.min(spec.max, spec.maxOf(node.params))) : spec.max });
 
   function buildNode(node) {
     const def = MODULES[node.type];
@@ -2368,11 +2378,11 @@ export function createBoard(root, store, hooks) {
       const wired = !!(spec.wire && wiresInto(g, node.id, 'p:' + key).length > 0);
       const value = node.params[key];
       const driven = wired ? drivenValue(g, node, spec, key) : null;
-      k.knob.set(driven ?? value);   // a wired dial follows its Slider or Macro
+      k.knob.set(driven ?? (spec.maxOf ? Math.min(value, range.max) : value));   // a wired dial follows its Slider or Macro
       k.knob.setDisabled(wired);
       k.cell.classList.toggle('wired', wired);
       k.cell.classList.toggle('is-default', !wired && !spec.always && value === spec.def);
-      if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, value);
+      if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, spec.maxOf ? Math.min(value, range.max) : value);
       paintDialName(k.lab, paramLabel(def, spec, node), plainName(node.type, spec, node.params));
       k.cell.querySelector('[role=slider]')?.setAttribute('aria-label', k.lab.textContent);
       k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit && spec.unit !== ':1' ? 'unit: ' + spec.unit : '');

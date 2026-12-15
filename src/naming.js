@@ -1,6 +1,6 @@
 // What a module plays, in a few words, so two of the same kind can be told apart. One place for the header, the zoomed-out
 // label, the connect sheet and chips, the song map lanes and the module search. Pure: reads the graph, changes nothing.
-import { MODULES, CATEGORIES, EVERY_FNS, MUTE_KIND, stepHas, playedNotes } from './modules.js';
+import { MODULES, CATEGORIES, EVERY_FNS, MUTE_KIND, stepHas, playedNotes, ratio } from './modules.js';
 import { effectiveKey } from './graph.js';
 import { chordSymbol } from './chords.js';
 import { labelOf } from './instruments.js';
@@ -85,8 +85,8 @@ const SUMMARY = {
     const hz = Number(n.params.cutoff);
     return !type || wired(g, n, 'cutoff') || !Number.isFinite(hz) ? type : `${type} ${hz >= 1000 ? +(hz / 1000).toFixed(1) + ' kHz' : Math.round(hz) + ' Hz'}`;
   },
-  fast: (g, n) => (wired(g, n, 'n') ? '' : `rate ×${n.params.n}`),
-  slow: (g, n) => (wired(g, n, 'n') ? '' : `duration ×${n.params.n}`),
+  fast: (g, n) => (wired(g, n, 'n') ? '' : `rate ×${ratio(n.params.n)}`),
+  slow: (g, n) => (wired(g, n, 'n') ? '' : `duration ×${ratio(n.params.n)}`),
   ply: (g, n) => (wired(g, n, 'n') ? '' : `×${n.params.n}`),
   transpose: (g, n) => (wired(g, n, 'n') ? '' : `${n.params.n > 0 ? '+' : ''}${n.params.n}`),
 };

@@ -161,7 +161,7 @@ Writes a melody for you: every step is a random note of the scale, new every cyc
 |---|---|---|---|---|---|
 | M-randnotes.steps | steps | select | 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 | 8 | - |
 | M-randnotes.mode | play | select | steps / pace | steps | - |
-| M-randnotes.range | irand | knob | 2..14 step 1 | 7 | - always |
+| M-randnotes.range | irand | knob | 1..14 step 1 | 7 | - always |
 | M-randnotes.octave | octave | select | 1 / 2 / 3 / 4 / 5 | 3 | - |
 | M-randnotes.loop | freeze | knob | 0..99 step 1 | 0 | - |
 | M-randnotes.root | key | select | C / C# / D / D# / E / F / F# / G / G# / A / A# / B | C | - |
@@ -177,7 +177,7 @@ Writes a rhythm for you: each step may or may not hit, at random, new every cycl
 |---|---|---|---|---|---|
 | M-randrhythm.steps | steps | select | 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 | 8 | - |
 | M-randrhythm.mode | play | select | steps / pace | steps | - |
-| M-randrhythm.density | density | knob | 0.05..1 step 0.05 | 0.6 | - always |
+| M-randrhythm.density | density | knob | 0..1 step 0.05 | 0.6 | - always |
 | M-randrhythm.loop | freeze | knob | 0..99 step 1 | 0 | - |
 
 </details>

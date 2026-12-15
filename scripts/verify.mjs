@@ -4197,4 +4197,21 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Search: a module is found by its other name', N.moduleRank('jux', M.jux, 'stereo copy') === 1 && N.moduleRank('off', M.off, 'offset') === 1);
 }
 
+// Module audit, small control changes (handoff 0027, F22)
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 6).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${h.value.s ?? ''} ${h.value.note ?? h.value.n ?? ''}`).sort().join('|');
+  for (const song of ['$: s("bd*4").fast(1/3)', '$: s("bd*4").slow(2/3)', '$: s("bd*4").fast(5/3)']) {
+    const r = importStrudel(song), code = compile(r.graph).code;
+    check('Thirds stay exact through import and code: ' + song.slice(12), !r.error && /(fast|slow)\(\d\/3\)/.test(code) && (await events(code)) === (await events(song)), [r.error, code]);
+  }
+  const board = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; chainOf(add, (a, b) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port: 'in' } })); return compile(g); };
+  const none = board((add, w) => { const q = add('randrhythm', { density: 0, steps: 8 }), s = add('sample', { name: 'bd' }), o = add('output'); w(q, s); w(s, o); });
+  const nr = importStrudel(none.code);
+  check('Random Rhythm: density 0 never hits, and comes back as a Random Rhythm', (await events(none.code)) === '' && !nr.error && nr.graph.nodes.some((n) => n.type === 'randrhythm' && n.params.density === 0), none.code);
+  const one = board((add, w) => { const q = add('randnotes', { range: 1 }), s = add('synth'), o = add('output'); w(q, s); w(s, o); });
+  const or = importStrudel(one.code);
+  check('Random Notes: a range of 1 plays only the root, and comes back as Random Notes', new Set((await evaluate(one.code, false)).queryArc(0, 4).filter((h) => h.hasOnset()).map((h) => String(h.value.note ?? h.value.n))).size === 1 && !or.error && or.graph.nodes.some((n) => n.type === 'randnotes' && n.params.range === 1), one.code);
+}
+
 process.exit(failures ? 1 : 0);

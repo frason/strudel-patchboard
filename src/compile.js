@@ -1,7 +1,7 @@
 // Graph -> idiomatic Strudel code. Pure. The returned `code` string is exactly what gets evaluated.
 // Alongside the code we return `segments`: which character ranges belong to which module (and which knob / step),
 // which is how highlighting, hover and "who made this event" work without any second representation of the sound.
-import { paramName, soundHas, parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank, ENV_KEYS, envToWrite } from './modules.js';
+import { paramName, soundHas, parseArrangeOrder, portsOf, LAYER_FNS, MODULES, MUTE_KIND, EVERY_FNS, SOMETIMES_FNS, ratio, fmt, cellNotes, scaleCode, parseX, leafAt, stepHas, SCALES, NOTE_NAMES, noteRank, ENV_KEYS, envToWrite } from './modules.js';
 import { chordSymbol, parseChord, LEGACY_NOTES } from './chords.js';
 import { parseSampleSpec, sampleNameSync } from './samplesource.js';
 import { guardCalls, guardCode, MAX_CHARS } from './guard.js';
@@ -272,11 +272,11 @@ function compileBoard(g, reserved) {
     const wired = spec.wire ? numInput(n, spec, value, depth) : null;
     const say = wired
       ? `${name}(…) — the "${paramName(spec, n.params)}" knob is driven by a number cable, so it changes while playing.`
-      : opts.say || `${name}(${fmt(value)}) — the "${paramName(spec, n.params)}" knob.`;
+      : opts.say || `${name}(${spec.thirds ? ratio(value) : fmt(value)}) — the "${paramName(spec, n.params)}" knob.`;
     if (wired) return [S(`.${name}(`, { ...meta, note: say }), ...wired.map((x) => ({ ...x, role: x.role })), S(')', meta)];
     if (!(spec.always || value !== spec.def)) return null;
     if (n.type === 'distortion' && spec.key === 'amount' && value === 0) return null;   // distort(0) is not "no distortion" (it turns the sound down): 0 means the knob is not used, so nothing is written
-    const txt = spec.str ? q(value) : fmt(value);
+    const txt = spec.str ? q(value) : spec.thirds ? ratio(value) : fmt(value);
     return [S(`.${name}(${txt})`, { ...meta, note: say })];
   }
 
@@ -687,7 +687,7 @@ function compileBoard(g, reserved) {
         return chain(base, calls, depth, inline);
       }
       case 'randrhythm': {
-        const d = Math.min(1, Math.max(0.05, Number(p.density)));
+        const d = Math.min(1, Math.max(0, Number(p.density)));
         const mm = { ...m, role: 'mini', key: 'density' };
         const txt = `x*${p.steps}${d < 1 ? '?' + fmt(+(1 - d).toFixed(4)) : ''}`;
         const toks = [S('"', mm), S(txt, { ...mm, note: `"${txt}" is ${p.steps} steps per cycle${d < 1 ? `; the ?${fmt(+(1 - d).toFixed(4))} drops each step at random ${Math.round((1 - d) * 100)}% of the time, differently on every cycle` : ''}.` }), S('"', mm)];
@@ -1155,8 +1155,8 @@ const CALLS = {
 
 const SAY = {
   ...FM_SAY,
-  fast: (n) => `fast(${fmt(n)}) plays the pattern ${fmt(n)}× as quickly.`,
-  slow: (n) => `slow(${fmt(n)}) stretches the pattern to take ${fmt(n)}× as long.`,
+  fast: (n) => `fast(${ratio(n)}) plays the pattern ${ratio(n)}× as quickly.`,
+  slow: (n) => `slow(${ratio(n)}) stretches the pattern to take ${ratio(n)}× as long.`,
   degradeBy: (n) => `degradeBy(${fmt(n)}) randomly drops about ${Math.round(n * 100)}% of the events, a different set each cycle.`,
   clip: (n) => (Number(n) === 1 ? 'clip(1) makes each note last exactly its step.' : `clip(${fmt(n)}) makes each note last ${fmt(n)}× its step: ${n < 1 ? 'short and detached' : 'long enough to ring on into the next'}. A sample is cut off when the time is up. legato(${fmt(n)}) means the same.`),
   late: (n) => (Number(n) === 0 ? 'late(0) leaves the timing alone.' : `late(${fmt(n)}) nudges every event ${fmt(Math.abs(n))} of a cycle ${n < 0 ? 'earlier' : 'later'}.`),

@@ -363,7 +363,7 @@ F18: accepted - built (D131): cleared hit and sound text is a rest with a messag
 F19: accepted - built (D131): Note filter says what it is doing; Arpeggiate shows custom text only in custom and marks an automatic count.
 F20: rejected for the curve change (read: src/compile.js writes .pow(3) for a Macro on a log dial) - changing it changes the sound of saved patches. Say it in the Macro's help (wording pass).
 F21: deferred - new jacks are new scope.
-F22: accepted - built in part (D132): units in the readouts; range, coupling and third-value changes not built.
+F22: accepted - built (D132 units; D133 density, range, Euclid limits and thirds).
 F23: accepted - built (D132), except Bank or GitHub file in the Source header.
 F24: accepted (read: the mute button's title and icon are not refreshed) - first batch; src/board.js.
 F25: accepted - built in part (D132): envelope summaries on the two Source sides not changed.

@@ -603,7 +603,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     } else if (name === 'n' && override === null && isRandNotes(root.arguments?.[0])) {
       const rn = root.arguments[0], K = num(rn.callee.object.arguments[0]), St = num(rn.arguments[0]);
       const sc = calls.find((c) => c.name === 'scale');
-      if (K === null || St === null || !Number.isInteger(K) || !Number.isInteger(St) || K < 2 || K > 14 || St < 1 || St > 16) throw new Skip('irand(…).segment(…) with numbers outside 2–14 and 1–16');
+      if (K === null || St === null || !Number.isInteger(K) || !Number.isInteger(St) || K < 1 || K > 14 || St < 1 || St > 16) throw new Skip('irand(…).segment(…) with numbers outside 1–14 and 1–16');
       if (!sc || str(sc.args[0]) === null) throw new Skip('random notes without a plain .scale("C3:minor")');
       const k = parseScale(str(sc.args[0]));
       if (!(k.scale in SCALES)) throw new Skip(`the scale "${k.scale}" is not one of the scales offered`);
@@ -981,7 +981,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         const rt = sa ? str(sa) : null, mm = rt === null ? null : /^x\*(\d+)(?:\?([0-9.]+))?$/.exec(rt.trim());
         if (mm) {
           const steps = Number(mm[1]), drop = mm[2] === undefined ? 0 : Number(mm[2]);
-          if (steps >= 1 && steps <= 16 && drop >= 0 && drop <= 0.95 && Number.isInteger(loop) && loop >= 0 && loop <= 99) {
+          if (steps >= 1 && steps <= 16 && drop >= 0 && drop <= 1 && Number.isInteger(loop) && loop >= 0 && loop <= 99) {
             const rr = add('randrhythm', { steps, density: +(1 - drop).toFixed(4), loop }, S.stmt);
             wire(rr, target, port);
             return;
