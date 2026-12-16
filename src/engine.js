@@ -409,6 +409,7 @@ export function createEngine() {
     cps: () => repl?.scheduler?.cps ?? 0.5,   // (also given to snapshot.js below, so an offline query can put the player's clock hook back)
     // the live pattern and clock, for the display-only views
     nowCycle: () => { try { return repl?.scheduler?.now?.() ?? 0; } catch { return 0; } },
+    patternNow: () => repl?.state?.pattern ?? null,   // which pattern is playing: a view can keep what it asked of it until this changes
     haps: (a, b) => { try { return repl?.state?.pattern?.queryArc(a, b) ?? []; } catch { return []; } },
     analyser: (kind, id) => { try { return getAnalyzerData(kind, id); } catch { return null; } },
   };

@@ -1248,8 +1248,10 @@ engine.onHap(({ locations, delayMs, durMs, value }) => {
       const duck = nodeById(g, id); if (duck?.type !== 'duck') continue;
       duckStrips(g, duck).forEach(([m, port]) => board.mixerDuck(m, port, num(value?.duckdepth, num(duck.params.depth, 0)), num(value?.duckattack, num(duck.params.attack, 0.16))));   // the depth and attack the event really carried (a wired Slider changes them)
     }
+    const landed = new Set();
     for (const [w, d] of edges) {
       board.pulse(w.id, d * 170, 200);
+      const k = w.to.node + '@' + d; if (landed.has(k)) continue; landed.add(k);   // one light-up per module per hop, however many cables arrive
       setTimeout(() => board.flashNode(w.to.node, 160), d * 170 + 200);
     }
   }, delayMs);

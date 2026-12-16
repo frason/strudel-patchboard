@@ -2846,7 +2846,7 @@ export function createBoard(root, store, hooks) {
   }
 
   // ---------- visuals driven by real events ----------
-  const pulses = [];
+  const pulses = [], pulseLens = new WeakMap();
   let raf = null;
   function loop() {
     const now = performance.now();
@@ -2856,8 +2856,8 @@ export function createBoard(root, store, hooks) {
       if (t >= 1) { p.el.remove(); pulses.splice(i, 1); continue; }
       if (t < 0) continue;
       try {
-        const pt = p.path.getPointAtLength(p.len * t);
-        p.el.setAttribute('cx', pt.x); p.el.setAttribute('cy', pt.y); p.el.style.opacity = 1;
+        const k = t * (p.pts.length - 1), a = Math.min(p.pts.length - 2, Math.floor(k)), f = k - a, A = p.pts[a], B = p.pts[a + 1];   // between the points sampled once for this cable (asking the path itself every frame is slow)
+        p.el.setAttribute('cx', A.x + (B.x - A.x) * f); p.el.setAttribute('cy', A.y + (B.y - A.y) * f); p.el.style.opacity = 1;
       } catch { /* path gone */ }
     }
     raf = pulses.length ? requestAnimationFrame(loop) : null;
@@ -2971,11 +2971,18 @@ export function createBoard(root, store, hooks) {
     pulse(wireId, delayMs = 0, dur = 220) {
       const e = wireEls.get(wireId);
       if (!e) return;
+      // A busy board sends hundreds of these a second. A cable that already has a dot at or about to be at the start (within 90 ms) needs no second one,
+      // and the cable's length is read once per shape (reading it makes the browser lay everything out first). Together these stopped big boards stalling.
+      const now = performance.now(), t0 = now + delayMs;
+      if (pulses.length > 80) return;
+      for (const q of pulses) if (q.path === e.cab && Math.abs(q.t0 - t0) < 90) return;
+      const d = e.cab.getAttribute('d'); let L = pulseLens.get(e.cab);
+      if (!L || L.d !== d) { const len = e.cab.getTotalLength(), pts = []; for (let i = 0; i <= 24; i++) { const q = e.cab.getPointAtLength((len * i) / 24); pts.push({ x: q.x, y: q.y }); } pulseLens.set(e.cab, L = { d, len, pts }); }
       const el = svg('circle', { r: 5, class: 'pulse', cx: -99, cy: -99 });
       el.dataset.type = e.grp.dataset.type;
       el.style.opacity = 0;
       pulseLayer.append(el);
-      pulses.push({ el, path: e.cab, len: e.cab.getTotalLength(), t0: performance.now() + delayMs, dur });
+      pulses.push({ el, path: e.cab, pts: L.pts, t0, dur });
       if (!raf) raf = requestAnimationFrame(loop);
     },
     clearPulses() { pulses.splice(0).forEach((p) => p.el.remove()); },

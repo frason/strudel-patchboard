@@ -236,6 +236,14 @@ export function createViews({ board, store, engine, getEvaluated }) {
       board.setPlayhead(n.id, idx);
     }
   }
+  // What the views ask the pattern for (its events over a few cycles) only changes when the cycle turns, the board changes or new code starts playing.
+  // Asking 60 times a second made a big board stall the page and skip notes, so ask once and keep it until one of those changes.
+  let kept = { cycle: null, pat: null, g: null, seg: null, roll: null, wide: null, items: new Map() };
+  const keep = (cycle, g, seg) => {
+    const pat = engine.patternNow();
+    if (kept.cycle !== cycle || kept.pat !== pat || kept.g !== g || kept.seg !== seg) kept = { cycle, pat, g, seg, roll: null, wide: null, items: new Map() };
+    return kept;
+  }
   function frame() {
     raf = requestAnimationFrame(frame);
     if (getPrefs().animations === false) {   // animations off: nothing moves; show a still note instead of drawing every frame
@@ -259,16 +267,17 @@ export function createViews({ board, store, engine, getEvaluated }) {
     const g = store.graph;
     const now = engine.nowCycle();
     const wide = cv.some((c) => ['punchcard', 'spiral', 'pitchwheel'].includes(c.type));
-    const haps = cv.some((c) => c.type === 'pianoroll') ? engine.haps(Math.floor(now), Math.floor(now) + 1) : [];
-    const whapss = wide ? engine.haps(Math.floor(now) - 3, Math.floor(now) + 2) : [];
-    const segments = getEvaluated().segments;
+    const segments = getEvaluated().segments, k = keep(Math.floor(now), g, segments);
+    const haps = cv.some((c) => c.type === 'pianoroll') ? (k.roll ||= engine.haps(Math.floor(now), Math.floor(now) + 1)) : [];
+    const whapss = wide ? (k.wide ||= engine.haps(Math.floor(now) - 3, Math.floor(now) + 2)) : [];
+    const itemsOf = (node) => { let it = k.items.get(node.id); if (!it) k.items.set(node.id, it = collect(g, node, whapss, segments)); return it; };
     for (const c of cv) {
       const node = g.nodes.find((n) => n.id === c.id);
       if (!node) continue;
       if (c.type === 'pianoroll') drawRoll(c.canvas, g, node, haps, now, segments);
-      else if (c.type === 'punchcard') drawPunch(c.canvas, g, node, collect(g, node, whapss, segments), now);
-      else if (c.type === 'spiral') drawSpiral(c.canvas, g, node, collect(g, node, whapss, segments), now);
-      else if (c.type === 'pitchwheel') drawWheel(c.canvas, g, node, collect(g, node, whapss, segments), now);
+      else if (c.type === 'punchcard') drawPunch(c.canvas, g, node, itemsOf(node), now);
+      else if (c.type === 'spiral') drawSpiral(c.canvas, g, node, itemsOf(node), now);
+      else if (c.type === 'pitchwheel') drawWheel(c.canvas, g, node, itemsOf(node), now);
       else drawScope(c.canvas, g, node);
     }
   }
