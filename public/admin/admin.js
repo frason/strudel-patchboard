@@ -41,7 +41,23 @@
   const ask = (text, f) => { if (confirm(text)) f(); };
   async function run(path, body) { try { await call(path, body); await load(); } catch (e) { fail(e); } }
   function fail(e) { if (e.status === 401 || e.status === 429) { signOut(); $('loginmsg').textContent = e.message; } else alert(e.message); }
-  async function load() { paint(await call('state')); }
+  // short links (D135): a list with counts, a name to give, a link to remove. Never the boards.
+  async function paintLinks() {
+    let j;
+    try { j = await call('links'); } catch (e) { if (e.status === 503) { $('linksum').textContent = 'Short links are not set up: the Worker has no database bound (see worker/schema.sql).'; $('linktable').hidden = true; $('linksempty').hidden = true; return; } throw e; }
+    $('linksum').textContent = num(j.total) + ' of ' + num(j.maxRows) + ' links, ' + kb(j.bytes) + ' stored, opened ' + num(j.opens) + ' times.';
+    const body = $('links'); body.replaceChildren();
+    for (const l of j.links) {
+      const link = l.gone ? el('span', { class: 'tag closed' }, 'removed ' + l.id) : el('a', { href: '/s/' + (l.alias || l.id), target: '_blank', rel: 'noopener' }, '/s/' + l.id);
+      const act = el('td', { class: 'act' });
+      if (!l.gone) act.append(
+        el('button', { class: 'ghost', onclick: () => { const a = prompt('A name for ' + l.id + ' (2 to 32 letters, digits or hyphens; empty clears it):', l.alias || ''); if (a !== null) run('linkname', { id: l.id, alias: a }); } }, 'Name'),
+        el('button', { class: 'danger', onclick: () => ask('Remove link ' + l.id + '? Its board is emptied and cannot come back, and the same board cannot be linked again.', () => run('linkdel', { id: l.id })) }, 'Remove'));
+      body.append(el('tr', {}, el('td', {}, link), el('td', {}, l.alias || ''), el('td', {}, ago(l.created)), el('td', {}, num(l.opened)), el('td', {}, l.last_opened ? ago(l.last_opened) : ''), el('td', {}, l.gone ? '' : kb(l.bytes)), act));
+    }
+    $('linktable').hidden = !j.links.length; $('linksempty').hidden = j.links.length > 0;
+  }
+  async function load() { paint(await call('state')); await paintLinks(); }
   function signOut() { clearInterval(timer); mem.token = ''; store.set(''); $('panel').hidden = true; $('login').hidden = false; $('token').value = ''; }
   async function signIn(token) {
     mem.token = token; $('loginmsg').textContent = '';

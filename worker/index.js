@@ -2,10 +2,12 @@
 // which are tested in plain Node (npm run test:rooms). Deployed as its own Worker (worker/wrangler.toml); the site reaches it through a Pages Function and a service binding.
 // Routes:  POST /api/room                    make a room from the maker's board -> { id, links: { edit, watch, maker } } (the links are shown once)
 //          GET  /api/room/<id>  (WebSocket)  join
+//          POST /api/short                   keep a board and get a short id (D135: the D1 database, binding DB)   GET /api/short/<id|name>  the board text
 import { DurableObject } from 'cloudflare:workers';
 import { createRoom, createBudget, createControls, DAY } from './roomlogic.js';
 import { authorize, rotate, newRoomSecrets, adminOk, verifyTurnstile } from './roomauth.js';
 import { LIMITS } from '../src/validate.js';
+import { createLink, getLink, listLinks, removeLink, nameLink, SHORT } from './shortlogic.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const ID = /^[0-9a-f]{32}$/;
@@ -56,19 +58,52 @@ async function admin(request, env, action) {
     if (gate.all) return json({ error: 'too many wrong attempts: try again in 15 minutes' }, 429);   // a flood of wrong guesses holds the global lock, but a right token from another address still gets in (D90)
     await post('fail', { addr }); return json({ error: 'that is not the right token' }, 401);
   }
+  if (action === 'links' && request.method === 'GET') {   // the short links (D135): the list with counts, never the boards themselves
+    if (!env.DB) return json({ error: 'short links are not set up: no database is bound' }, 503);
+    const u = new URL(request.url); return json(await listLinks(env.DB, { limit: u.searchParams.get('limit'), offset: u.searchParams.get('offset') }));
+  }
   if (action === 'state' && request.method === 'GET') return new Response(await (await reg.fetch('https://registry/admin/state')).text(), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
-  if (request.method !== 'POST' || !['pause', 'killall', 'room'].includes(action)) return json({ error: 'not found' }, 404);
+  if (request.method !== 'POST' || !['pause', 'killall', 'room', 'linkdel', 'linkname'].includes(action)) return json({ error: 'not found' }, 404);
   const text = await readBounded(request, 2000); if (text === null) return json({ error: 'that request is too large' }, 413);
   let body; try { body = JSON.parse(text || '{}'); } catch { return json({ error: 'bad request' }, 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad request' }, 400);
+  if (action === 'linkdel' || action === 'linkname') {
+    if (!env.DB) return json({ error: 'short links are not set up: no database is bound' }, 503);
+    const r = action === 'linkdel' ? await removeLink(env.DB, body.id) : await nameLink(env.DB, body.id, body.alias);
+    return json(r.error ? { error: r.error } : r, r.status || 200);
+  }
   if ((action === 'pause' || action === 'killall') && typeof body.on !== 'boolean') return json({ error: 'say on: true or on: false' }, 400);   // a missing or damaged request never flips a switch (D90)
   const r = await post(action, body); return json(await r.json().catch(() => ({})), r.status);
 }
 
+// short links (D135). Making one is open to anyone (no login): the same-site check, the Turnstile proof when a secret is set, and per-address and daily limits in D1 (worker/shortlogic.js).
+async function shortLinks(request, env, ctx, parts) {
+  if (!env.DB) return json({ error: 'short links are not set up on this site yet' }, 503);
+  if (String(env.SHORT_ENABLED ?? '1') === '0') return json({ error: 'short links are switched off for now' }, 503);
+  if (parts.length === 3) {   // /api/short/<id or name>
+    if (request.method !== 'GET') return json({ error: 'use GET' }, 405);
+    const r = await getLink(env.DB, parts[2]);
+    if (r.error) return json({ error: r.error }, r.status);
+    ctx?.waitUntil?.(r.after.catch(() => {}));
+    return new Response(JSON.stringify({ data: r.data }), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+  }
+  if (request.method !== 'POST') return json({ error: 'use POST' }, 405);
+  if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);
+  if (env.TURNSTILE_SECRET) { const v = await verifyTurnstile(env.TURNSTILE_SECRET, request.headers.get('x-turnstile')); if (!v.ok) return json({ error: v.why }, v.status); }
+  const max = SHORT.maxChars + 200;
+  if (Number(request.headers.get('content-length') || 0) > max) return json({ error: 'that board is too big for a link' }, 413);
+  const text = await readBounded(request, max); if (text === null) return json({ error: 'that board is too big for a link' }, 413);
+  let body; try { body = JSON.parse(text); } catch { return json({ error: 'bad request' }, 400); }
+  if (!body || typeof body !== 'object' || typeof body.data !== 'string') return json({ error: 'the board is missing' }, 400);
+  const r = await createLink(env.DB, { data: body.data, addr: addressOf(request) });
+  return r.error ? json({ error: r.error }, r.status) : json({ id: r.id }, r.fresh ? 201 : 200);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);   // ['api', 'room', id?]
-    if (parts[0] === 'api' && parts[1] === 'admin' && parts.length === 3) return admin(request, env, parts[2]);   // the operator's page: works even when the environment switch is off
+    if (parts[0] === 'api' && parts[1] === 'admin' && parts.length === 3) return admin(request, env, parts[2]);
+    if (parts[0] === 'api' && parts[1] === 'short' && parts.length <= 3) return shortLinks(request, env, ctx, parts);   // the operator's page: works even when the environment switch is off
     if (parts[0] !== 'api' || parts[1] !== 'room' || parts.length > 3) return json({ error: 'not found' }, 404);
     if (off(env)) return json({ error: 'rooms are switched off for now' }, 503);
     if (!sameSite(request)) return json({ error: 'not allowed from that page' }, 403);

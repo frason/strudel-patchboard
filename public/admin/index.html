@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Patchboard rooms: operator</title>
+<title>Patchboard: operator</title>
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
 <main>
-  <h1>Rooms: operator</h1>
+  <h1>Operator</h1>
   <form id="login" autocomplete="off">
     <label for="token">Admin token</label>
     <input id="token" type="password" autocomplete="off" spellcheck="false">
@@ -26,6 +26,11 @@
     <h2>Open rooms</h2>
     <table><thead><tr><th>Room</th><th>People</th><th>Made</th><th>Last seen</th><th>Size</th><th>Status</th><th></th></tr></thead><tbody id="rooms"></tbody></table>
     <p class="note" id="empty" hidden>No rooms have reported in. A room appears here once it has been made or has had a person in it.</p>
+    <h2>Short links</h2>
+    <p class="note" id="linksum"></p>
+    <table id="linktable" hidden><thead><tr><th>Link</th><th>Name</th><th>Made</th><th>Opened</th><th>Last opened</th><th>Size</th><th></th></tr></thead><tbody id="links"></tbody></table>
+    <p class="note" id="linksempty" hidden>No short links yet.</p>
+    <p class="note">Removing a link empties it for good and stops the same board being linked again. A name (like demo) makes /s/demo open the link. The boards themselves are not shown here.</p>
     <p class="note">Only counts are shown: no names, no boards, no links. Closing a room sends everyone out; deleting it also removes its board. Counts are the application's own and a guide, not the bill.</p>
   </section>
 </main>

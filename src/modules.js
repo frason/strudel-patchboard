@@ -97,6 +97,8 @@ export const SOMETIMES_FNS = {
   ply2: { code: 'x=>x.ply(2)', label: 'repeat events ×2', say: 'plays it twice' },
   up12: { code: 'x=>x.transpose(12)', label: 'pitch +12 st', say: 'jumps it up an octave', notesOnly: true },
   down12: { code: 'x=>x.transpose(-12)', label: 'pitch −12 st', say: 'drops it an octave', notesOnly: true },
+  add12: { code: 'x=>x.add(note(12))', label: 'add(note(12))', say: 'adds 12 to the note, an octave up', notesOnly: true },
+  add24: { code: 'x=>x.add(note(24))', label: 'add(note(24))', say: 'adds 24 to the note, two octaves up', notesOnly: true },
   fast2: { code: 'x=>x.fast(2)', label: 'rate ×2', say: 'squeezes it to double speed' },
   rev: { code: 'rev', label: 'reverse', say: 'reverses it' },
 };
@@ -193,6 +195,7 @@ export const MODULES = {
     params: [
       { key: 'root', label: 'key', kind: 'select', def: 'C', options: ROOTS },
       { key: 'scale', label: 'scale', kind: 'select', def: 'minor', options: Object.keys(SCALES) },
+      { key: 'prog', label: 'scale changes', kind: 'text', def: '', placeholder: 'one key all the way: or <C2:phrygian!7 D2:phrygian>', wrap: true, fold: true, tip: 'A scale that changes as the song goes, written as Strudel does: <C2:phrygian!7 D2:phrygian>. Melody Sequencers and Random Notes follow it; other modules use the key and scale above.' },
     ],
   },
   chords: {
@@ -257,7 +260,7 @@ export const MODULES = {
       ...ADSR().map((p) => ({ ...p, fold: true })),
       { key: 'heard', label: 'envelope as heard', kind: 'view', hide: true, def: 1 },   // boards saved without it are brought up to date on loading (validate.js)
       { key: 'lpf', label: 'lpf', kind: 'knob', min: 50, max: 20000, step: 1, def: 20000, call: 'lpf', unit: 'Hz', log: true, wire: true, tip: 'low-pass filter cutoff (20000 = open)' },
-      { key: 'lpq', label: 'lpq', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, call: 'lpq', tip: 'filter resonance', fold: true },
+      { key: 'lpq', label: 'lpq', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, call: 'lpq', wire: true, tip: 'filter resonance', fold: true },
       { key: 'detune', label: 'detune', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.18, call: 'detune', wire: true, onlyWave: 'supersaw', tip: 'spread of the stacked voices (supersaw only)', fold: true },
       { key: 'noise', label: 'noise', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0, call: 'noise', wire: true, onlySound: NOISE_WAVES, tip: 'mixes hiss into the wave: 0 is the wave alone, 1 is only hiss (sine, sawtooth, square and triangle)', fold: true },
       { key: 'density', label: 'density', kind: 'knob', min: 0.001, max: 100, step: 0.001, def: 0.02, call: 'density', log: true, wire: true, onlySound: 'crackle', tip: 'crackle only: how many clicks there are (0.02 is sparse, higher is busier)' },
@@ -619,9 +622,9 @@ export const MODULES = {
     params: [
       { key: 'type', label: 'type', kind: 'select', def: 'lpf', options: [['lpf', 'low-pass'], ['hpf', 'high-pass'], ['bpf', 'band-pass']], icons: 'filter' },
       { key: 'cutoff', label: 'cutoff', kind: 'knob', min: 50, max: 20000, step: 1, def: 800, unit: 'Hz', log: true, always: true, wire: true, name: (p) => p.type },
-      { key: 'q', label: 'resonance', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, name: (p) => String(p.type).replace('f', 'q') },
+      { key: 'q', label: 'resonance', kind: 'knob', min: 0, max: 30, step: 0.1, def: 1, wire: true, name: (p) => String(p.type).replace('f', 'q') },
       { key: 'ftype', label: 'ftype', kind: 'select', def: '12db', options: [['12db', '12 dB (gentle)'], ['24db', '24 dB (steeper)'], ['ladder', 'ladder (aggressive)']], fold: true },
-      { key: 'env', label: 'lpenv', name: (p) => String(p.type).slice(0, 2) + 'env', kind: 'knob', min: 0, max: 8, step: 0.1, def: 0, tip: 'filter envelope: how far each note opens the filter (0 = off)', fold: true },
+      { key: 'env', label: 'lpenv', name: (p) => String(p.type).slice(0, 2) + 'env', kind: 'knob', min: 0, max: 8, step: 0.1, def: 0, wire: true, tip: 'filter envelope: how far each note opens the filter (0 = off)', fold: true },
       { key: 'fa', label: 'lpa', name: (p) => String(p.type).slice(0, 2) + 'a', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.01, unit: 's', tip: 'envelope attack', fold: true },
       { key: 'fd', label: 'lpd', name: (p) => String(p.type).slice(0, 2) + 'd', kind: 'knob', min: 0.01, max: 1, step: 0.01, def: 0.15, unit: 's', tip: 'envelope decay', fold: true },
       { key: 'fs', label: 'lps', name: (p) => String(p.type).slice(0, 2) + 's', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.2, tip: 'envelope sustain level', fold: true },
@@ -632,7 +635,7 @@ export const MODULES = {
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
     blurb: 'Echoes: delay is how loud, delaytime how far apart, delayfeedback how much of each echo comes back again. Shared by everything on the same orbit.',
     params: [
-      { key: 'mix', label: 'delay', kind: 'knob', min: 0, max: 1, step: 0.01, def: 0.4, call: 'delay', always: true, wire: true },
+      { key: 'mix', label: 'delay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0.4, call: 'delay', always: true, wire: true },
       { key: 'time', label: 'delaytime', kind: 'knob', min: -0.01, max: 1, step: 0.01, def: 0.25, call: 'delaytime', unit: 's', wire: true, always: true, autoBelow0: true, fresh: [0.05, 0.5], tip: 'the gap between echoes. auto: nothing is written and Strudel uses 3/16 of a cycle' },
       { key: 'heard', label: 'delay time as heard', kind: 'view', hide: true, def: 1 },
       { key: 'feedback', label: 'delayfeedback', kind: 'knob', min: 0, max: 0.95, step: 0.01, def: 0.5, call: 'delayfeedback', wire: true },
@@ -778,6 +781,12 @@ export const MODULES = {
       { key: t.key, label: t.label, kind: 'knob', hide: true, min: t.min, max: t.max, step: t.step, def: t.def, call: t.call, always: true, ...(t.log ? { log: true } : {}), tip: t.tip },
       { key: t.key + '_on', label: t.label + ' on', kind: 'toggle', hide: true, def: false },
     ]),
+  },
+  color: {
+    title: 'Color', cat: 'effect', out: 'sound',
+    inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
+    blurb: 'Paints this part in the Piano Roll, Punchcard and other views after it. It never changes the sound: .color("#e879c9").',
+    params: [{ key: 'color', label: 'color', kind: 'color', def: '#e879c9' }],
   },
   orbit: {
     title: 'Orbit', cat: 'effect', out: 'sound',
@@ -959,7 +968,7 @@ export const PALETTE_GROUPS = {
     ['Tone', ['filter', 'djf', 'lofi', 'distortion', 'compressor', 'harmonics', 'pulsewidth', 'vowel', 'acid']],
     ['Space and level', ['reverb', 'delay', 'pan', 'orbit', 'duck']],
     ['Movement', ['vibrato', 'tremolo', 'phaser', 'pitchenv', 'fm']],
-    ['Other', ['fx']],
+    ['Other', ['fx', 'color']],
   ],
 };
 
@@ -1243,7 +1252,7 @@ export const slotWidth = (n) => (n <= 1 ? 20 : n * 14 + (n - 1) * 2);
 // What the speaker / power button on a module does: 'silence' mutes a source, 'bypass' lets the sound through untouched.
 export const MUTE_KIND = Object.fromEntries([
   ...['melody', 'notetext', 'rhythm', 'hitpattern', 'chords', 'drums', 'synth', 'sample', 'samplesource', 'randnotes', 'randrhythm', 'codesource', 'take'].map((t) => [t, 'silence']),
-  ...['fast', 'slow', 'rev', 'transpose', 'ply', 'late', 'swing', 'clip', 'degrade', 'euclid', 'every', 'arp', 'slice', 'filter', 'delay', 'reverb', 'distortion', 'acid', 'vibrato', 'pulsewidth', 'vowel', 'djf', 'lofi', 'pitchenv', 'fm', 'pan', 'tremolo', 'phaser', 'compressor', 'orbit', 'fx', 'shuffle', 'sometimes', 'code', 'harmonics', 'notefilter', 'mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].map((t) => [t, 'bypass']),
+  ...['fast', 'slow', 'rev', 'transpose', 'ply', 'late', 'swing', 'clip', 'degrade', 'euclid', 'every', 'arp', 'slice', 'filter', 'delay', 'reverb', 'distortion', 'acid', 'vibrato', 'pulsewidth', 'vowel', 'djf', 'lofi', 'pitchenv', 'fm', 'pan', 'tremolo', 'phaser', 'compressor', 'orbit', 'fx', 'shuffle', 'sometimes', 'code', 'color', 'harmonics', 'notefilter', 'mask', 'chop', 'loopat', 'when', 'superimpose', 'off', 'jux', 'echo', 'iter', 'addnotes', 'segment', 'linger', 'hurry', 'chunk', 'inside', 'press', 'palindrome'].map((t) => [t, 'bypass']),
 ]);
 
 // FM presets: every FM knob is reset to its default and then these are applied, so a preset always sounds the same whatever was set before.

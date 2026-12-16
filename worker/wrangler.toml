@@ -7,6 +7,7 @@ compatibility_date = "2025-10-01"
 # The admin page (/admin on the site) needs a secret, never a variable here: npx wrangler secret put ADMIN_TOKEN --config worker/wrangler.toml (at least 16 characters; with none set the admin does not exist).
 # Turnstile (D89): the secret key of the Turnstile widget, as a secret never a variable: npx wrangler secret put TURNSTILE_SECRET --config worker/wrangler.toml. With none set, rooms are made without the check.
 ROOMS_ENABLED = "1"          # "0" is the kill switch: every connection is closed and no room is made
+SHORT_ENABLED = "1"          # "0" switches short links off (making and opening); the database is kept
 
 [[durable_objects.bindings]]
 name = "ROOM"
@@ -19,3 +20,13 @@ class_name = "Registry"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Registry"]   # SQLite-backed objects are the only kind the free plan allows
+
+# Short links (D135). Without a database the site and rooms work as before and short links answer "not set up". Set up once:
+#   npx wrangler d1 create patchboard-links            -> prints a database_id
+#   npx wrangler d1 execute patchboard-links --remote --file worker/schema.sql --config worker/wrangler.toml
+#   put the database_id in the block below (binding must stay DB), and run: npm run rooms:deploy
+# (The Pages service binding ROOMS already forwards /api/short, so the site needs no new setting.)
+[[d1_databases]]
+binding = "DB"
+database_name = "patchboard-links"
+database_id = "5c2cf2b7-e4fc-4e37-8568-41f1ed5b3795"

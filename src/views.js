@@ -26,6 +26,23 @@ function upstream(g, id) {
   return seen;
 }
 
+// the colour a view draws in: the nearest Color module before it, else the app's accent
+function tintOf(g, id) {
+  const seen = new Set([id]);
+  let layer = [id];
+  while (layer.length) {
+    const next = [];
+    for (const x of layer) for (const w of g.wires) if (w.to.node === x && w.to.port === 'in' && !seen.has(w.from.node)) {
+      seen.add(w.from.node);
+      const n = nodeById(g, w.from.node);
+      if (n && n.type === 'color' && !n.muted && /^#[0-9a-f]{6}$/.test(n.params.color)) return n.params.color;
+      next.push(w.from.node);
+    }
+    layer = next;
+  }
+  return null;
+}
+
 export function createViews({ board, store, engine, getEvaluated }) {
   let raf = null, idleDrawn = false;
 
@@ -73,14 +90,14 @@ export function createViews({ board, store, engine, getEvaluated }) {
   function drawPunch(canvas, g, node, items, now) {
     const ctx = prep(canvas);
     const W = canvas.width, H = canvas.height, w0 = now - 0.5, span = 2;
-    const rows = rowsOf(items), n = Math.max(rows.keys.length, 1), rh = H / n;
+    const rows = rowsOf(items), n = Math.max(rows.keys.length, 1), rh = H / n, tint = tintOf(g, node.id) || accent();
     ctx.strokeStyle = '#1b232c';
     for (let c = Math.ceil(w0); c < w0 + span; c++) { const x = ((c - w0) / span) * W; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (const x of items) {
       if (x.e < w0 || x.b > w0 + span) continue;
       const r = rows.of(x), x0 = ((x.b - w0) / span) * W, w = Math.max(3, ((x.e - x.b) / span) * W - 1);
       const active = x.b <= now && now < x.e, past = x.e <= now;
-      ctx.fillStyle = active ? '#ffffff' : past ? '#7a5d1c' : accent();
+      ctx.fillStyle = active ? '#ffffff' : past ? '#7a5d1c' : tint;
       ctx.fillRect(x0, r * rh + 1, w, Math.max(3, rh - 2));
     }
     rows.keys.forEach((k, i) => { if (rh >= 10) label(ctx, rows.text(k), 3, i * rh + rh / 2 + 3); });
@@ -97,12 +114,12 @@ export function createViews({ board, store, engine, getEvaluated }) {
     ctx.strokeStyle = '#1b232c'; ctx.lineWidth = 1; ctx.beginPath();
     for (let t = now - back; t <= now + fwd; t += 0.02) { const [x, y] = at(t); if (t === now - back) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
     ctx.stroke();
-    const rows = rowsOf(items), nr = Math.max(rows.keys.length, 1);
+    const rows = rowsOf(items), nr = Math.max(rows.keys.length, 1), tint = tintOf(g, node.id) || accent();
     ctx.lineWidth = Math.max(2, Math.min(7, (R - r0) / total / nr + 1)); ctx.lineCap = 'round';
     for (const x of items) {
       if (x.e < now - back || x.b > now + fwd) continue;
       const active = x.b <= now && now < x.e, past = x.e <= now;
-      ctx.strokeStyle = active ? '#ffffff' : past ? '#7a5d1c' : accent();
+      ctx.strokeStyle = active ? '#ffffff' : past ? '#7a5d1c' : tint;
       const off = ((rows.of(x) + 0.5) / nr - 0.5) * (R - r0) / total * 0.8;
       ctx.beginPath();
       const b = Math.max(x.b, now - back), e = Math.min(x.e, now + fwd);
@@ -124,7 +141,7 @@ export function createViews({ board, store, engine, getEvaluated }) {
     const live = new Set(items.filter((x) => x.m !== null && x.b <= now && now < x.e).map((x) => ((x.m % 12) + 12) % 12));
     const recent = new Set(items.filter((x) => x.m !== null && x.e <= now && x.e > now - 1).map((x) => ((x.m % 12) + 12) % 12));
     const pts = [...live].sort((a, b) => a - b);
-    if (pts.length > 1) { ctx.strokeStyle = accent(); ctx.lineWidth = 2; ctx.beginPath(); pts.forEach((pc, i) => { const [x, y] = pos(pc); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke(); }
+    if (pts.length > 1) { ctx.strokeStyle = tintOf(g, node.id) || accent(); ctx.lineWidth = 2; ctx.beginPath(); pts.forEach((pc, i) => { const [x, y] = pos(pc); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke(); }
     ctx.font = '10px ui-monospace, monospace'; ctx.textAlign = 'center';
     for (let pc = 0; pc < 12; pc++) {
       const [x, y] = pos(pc), on = live.has(pc);
@@ -137,6 +154,7 @@ export function createViews({ board, store, engine, getEvaluated }) {
   // One cycle across the width. The playhead sweeps left to right and wraps at the end of each cycle.
   function drawRoll(canvas, g, node, haps, now, segments) {
     const ctx = prep(canvas);
+    const tint = tintOf(g, node.id) || accent();
     const W = canvas.width, H = canvas.height, c0 = Math.floor(now);
     const mine = upstream(g, node.id);
     const items = [];
@@ -166,7 +184,7 @@ export function createViews({ board, store, engine, getEvaluated }) {
       const r = row(x);
       const x0 = (x.b - c0) * W, w = Math.max(2, (x.e - x.b) * W - 1);
       const active = x.b <= now && now < x.e;
-      ctx.fillStyle = active ? '#ffffff' : x.e <= now ? '#7a5d1c' : accent();
+      ctx.fillStyle = active ? '#ffffff' : x.e <= now ? '#7a5d1c' : tint;
       ctx.fillRect(x0, r.y - r.h / 2, w, r.h);
     }
     ctx.strokeStyle = '#ffffffcc';

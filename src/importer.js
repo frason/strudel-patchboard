@@ -26,7 +26,16 @@ const WAVE_NAMES = new Set([...Object.keys(SIGNALS), 'perlin', 'cosine', 'isaw']
 // calls that only set a value on notes where they are (or make them): none moves, adds or removes a note
 const STAYS_PUT = new Set(('s sound note n bank scale stack slider gain postgain velocity pan lpf hpf bpf lpq hpq cutoff resonance lp hp lpenv lpa lpd lps ftype hpenv hpa hpd hps bpenv bpa bpd bps vowel room roomsize size rsize sz delay delaytime delayfeedback delayfb ' +
   'distort dist shape crush coarse attack att decay dec sustain sus release rel adsr orbit speed begin end phaser phaserdepth phasercenter phasersweep tremolo tremolodepth vib vibmod detune fm fmh fmdecay fmsustain duck duckdepth duckattack compressor djf ' +
-  'noise density cut bpq roomlp roomfade roomdim degrade degradeBy unit accelerate distortvol pianoroll _pianoroll scope _scope punchcard _punchcard spiral _spiral pitchwheel _pitchwheel').split(' '));
+  'noise density cut bpq roomlp roomfade roomdim degrade degradeBy unit accelerate distortvol color colour pianoroll _pianoroll scope _scope punchcard _punchcard spiral _spiral pitchwheel _pitchwheel').split(' '));
+// a CSS colour as #rrggbb: a hex colour, or one of the common names
+const CSS_NAMES = { red: '#ff0000', green: '#008000', blue: '#0000ff', yellow: '#ffff00', cyan: '#00ffff', aqua: '#00ffff', magenta: '#ff00ff', fuchsia: '#ff00ff', orange: '#ffa500', purple: '#800080', pink: '#ffc0cb', white: '#ffffff', black: '#000000', gray: '#808080', grey: '#808080', lime: '#00ff00', teal: '#008080', navy: '#000080', maroon: '#800000', olive: '#808000', silver: '#c0c0c0', gold: '#ffd700', coral: '#ff7f50', salmon: '#fa8072', violet: '#ee82ee', indigo: '#4b0082', turquoise: '#40e0d0', crimson: '#dc143c', brown: '#a52a2a', tomato: '#ff6347', orchid: '#da70d6', skyblue: '#87ceeb', hotpink: '#ff69b4', deeppink: '#ff1493', limegreen: '#32cd32' };
+function cssHex(t) {
+  const s = String(t).trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  const m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(s);
+  if (m) return '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3];
+  return CSS_NAMES[s] || null;
+}
 const FLAT = { db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#', cb: 'b', fb: 'e' };
 
 // ---------- small helpers on the syntax tree ----------
@@ -72,6 +81,15 @@ export function skippedAsComments(skipped) {
 const rootName = (r) => (r.type === 'CallExpression' && r.callee.type === 'Identifier' ? r.callee.name : r.type === 'Identifier' ? r.name : null);
 
 // "g:minor", "c#3:minor:pentatonic", "eb:major" -> {root:'G', scale:'minor', octave:3}
+// "<C2:phrygian!7 D2:phrygian>": a scale that changes as the song goes. Every entry is a plain key; they must share one octave. Returns the first entry and the text.
+function parseScaleChanges(s) {
+  const t = s.trim();
+  if (!/^<[^<>]+>$/.test(t) || t.length > 400) throw new Skip(`the scale "${s}" is not a plain key name`);
+  const entries = t.slice(1, -1).trim().split(/\s+/).map((e) => e.replace(/[!*@]\d+$/, ''));
+  const ks = entries.map(parseScale);
+  if (ks.some((k) => k.octave !== ks[0].octave)) throw new Skip('a scale pattern that changes octave');
+  return { ...ks[0], text: t };
+}
 function parseScale(s) {
   const parts = s.trim().split(/[:\s]+/);
   const m = /^([a-gA-G])([#bs]*)(\d+)?$/.exec(parts[0]);
@@ -196,6 +214,11 @@ function readSteps(text, kind, conv, opts = {}) {
     if (items[0].len || items[0].copies) throw new Skip('a modifier on the whole <...>');
     items = items[0].items;
   } else if (items.some((i) => i.t === 'turns')) throw new Skip('<...> mixed with other steps');
+  // the whole pattern is one bracket, "[a b c d]*2" (or "<[a b c d]*2>", one turn): that is just the steps written out, as many times as it repeats
+  if (mode !== 'pace' && items.length === 1 && items[0].t === 'sub' && !items[0].slow && !items[0].len && !items[0].copies && (items[0].rep || 1) <= 16) {
+    const it = items[0], inner = expand(it.items);
+    if (inner.length > 1 && inner.every((x) => !x.rep && x.t !== 'sub' && x.t !== 'turns' && !x.slow)) { items = Array.from({ length: it.rep || 1 }, () => inner).flat(); mode = 'steps'; }
+  }
   return { items, mode, fast, slow };
 }
 // A velocity pattern is read as one loudness per note step, so it must run on the same clock as the notes: "[...]/0.5" on one and nothing on the other lines up
@@ -397,7 +420,7 @@ export function importStrudel(code, { sounds = null } = {}) {
   }
   const skip = (node, reason, text) => report.skipped.push({ line: node.loc.start.line, text: (text ?? lineText(node)), reason, full: code.slice(node.start, node.end).slice(0, 20000) });
 
-  const keyFor = (root, scale, stmt) => { const k = root + ':' + scale; if (!keys.has(k)) keys.set(k, add('key', { root, scale }, -1)); return keys.get(k); };
+  const keyFor = (root, scale, stmt, prog = '') => { const k = root + ':' + scale + (prog ? '|' + prog : ''); if (!keys.has(k)) keys.set(k, add('key', prog ? { root, scale, prog } : { root, scale }, -1)); return keys.get(k); };
 
   // a number argument, or a slider / signal that can drive a knob through a cable
   function valueArg(node, target, key) {
@@ -451,7 +474,10 @@ export function importStrudel(code, { sounds = null } = {}) {
         const root = unwrap(nd).root;
         if (root.type === 'Identifier' && WAVE_NAMES.has(root.name)) return;   // .range(..).slow(..) inside the wave itself
         const name = nd.callee.type === 'MemberExpression' ? nd.callee.property.name : nd.callee.name;
-        if (!STAYS_PUT.has(name)) { ok = false; return; }
+        // sometimesBy(p, x => x.add(note(12))) only changes the pitch of some notes, and mask only removes some: no note moves, so a wave is read at the same moment either way
+        const fnTxt = (name === 'sometimesBy' ? nd.arguments[1] : name === 'sometimes' ? nd.arguments[0] : null);
+        if (fnTxt && nd.callee.type === 'MemberExpression' && /^\(?x\)?=>x\.(add\(note\(-?\d+\)\)|transpose\(-?\d+\))$/.test(code.slice(fnTxt.start, fnTxt.end).replace(/\s+/g, ''))) { walk(nd.callee.object); return; }
+        if (!STAYS_PUT.has(name) && name !== 'mask') { ok = false; return; }
       }
       for (const k of Object.keys(nd)) { if (k === 'loc') continue; const v = nd[k]; if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v.type === 'string') walk(v); }
     };
@@ -564,6 +590,26 @@ export function importStrudel(code, { sounds = null } = {}) {
       const gone = new Set(nodes.slice(n0).map((x) => x.id));
       nodes.length = n0; wires.length = w0;
       for (const [k, v] of [...keys]) if (gone.has(v.id)) keys.delete(k);
+      // Keep only the start of the line as code (up to the call that picks the sound), and let everything after it be modules: the effects stay editable
+      { const { root, calls } = unwrap(expr), rn = rootName(root);
+        const at = rn === 's' || rn === 'sound' ? -1 : calls.findIndex((c) => c.name === 's' || c.name === 'sound');
+        if ((at >= 0 || at === -1 && (rn === 's' || rn === 'sound')) && calls.length > at + 1 && root.type === 'CallExpression') {
+          let head = null; try { head = inlineSrc(at === -1 ? root : calls[at].node); } catch { head = null; }
+          const stripped = head && head.replace(/\.\s*_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope)\(\s*\)/g, '');
+          if (stripped && stripped.length <= 4000 && !guardCode(stripped)) {
+            const sk0 = report.skipped.length, nt0 = report.notes.length, cn = add('codesource', { code: stripped }, stmt);
+            try {
+              const r = buildChain(expr, stmt, null, { cn, skip: at + 1 });
+              report.notes.push(`line ${expr.loc.start.line}: ${e.message}, so only the start of this line (${stripped.length > 60 ? stripped.slice(0, 57) + '…' : stripped}) is kept as written in a Strudel Code (pattern) module. Everything after it is modules.`);
+              return r;
+            } catch (e2) {
+              if (!(e2 instanceof Skip)) throw e2;
+              const gone2 = new Set(nodes.slice(n0).map((x) => x.id));
+              nodes.length = n0; wires.length = w0; report.skipped.length = sk0; report.notes.length = nt0;
+              for (const [k, v] of [...keys]) if (gone2.has(v.id)) keys.delete(k);
+            }
+          }
+        } }
       // Strudel's own ._pianoroll() / ._scope() ... draw inside strudel.cc's editor and do not exist in the browser player (calling one stops the piece with "_pianoroll is not a function"):
       // they come out of the text and become the board's view modules after the code, as they do for a pattern that is made of modules
       const vizSeen = [];
@@ -576,8 +622,9 @@ export function importStrudel(code, { sounds = null } = {}) {
     }
   }
 
-  function buildChain(expr, stmt, override = null) {
+  function buildChain(expr, stmt, override = null, codeRoot = null) {
     let { root, calls } = unwrap(expr);
+    if (codeRoot) { calls = calls.slice(codeRoot.skip); root = { type: 'Identifier', name: '__code__', loc: expr.loc }; }   // the start of the line stays code (a Strudel Code module); the calls after it become modules
     for (let hop = 0; root.type === 'Identifier' && vars.has(root.name) && hop < 8; hop++) { const v = unwrap(vars.get(root.name)); root = v.root; calls = [...v.calls, ...calls]; }
     const name = rootName(root);
     const tk = override === null ? readTake(expr, root, calls) : null;   // a Take's own pattern: becomes a Take module again
@@ -639,9 +686,9 @@ export function importStrudel(code, { sounds = null } = {}) {
         if (!sc) throw new Skip('n() without .scale() picks sample numbers, not notes');
         const sctext = str(sc.args[0]);
         if (sctext === null) throw new Skip('scale() with something other than a plain key name');
-        const k = parseScale(sctext);
-        S.keyNode = keyFor(k.root, k.scale);
-        S.octShift = (k.octave - 3) * 12;
+        const k = /^\s*</.test(sctext) ? parseScaleChanges(sctext) : parseScale(sctext);
+        S.keyNode = keyFor(k.root, k.scale, undefined, k.text || '');
+        S.octShift = k.text ? 0 : (k.octave - 3) * 12;   // a scale pattern carries its own octave in the text
         deg = true;
       }
       // a Note Pattern's own code (it carries the /* Note Pattern */ comment) is kept exactly as written, whatever is inside it: alternations, brackets, long bars
@@ -701,6 +748,8 @@ export function importStrudel(code, { sounds = null } = {}) {
       S.instrument = add('synth', { wave: 'triangle' }, stmt);
       S.sources.push(S.instrument);
       void mode; void fast;
+    } else if (codeRoot) {
+      S.root = codeRoot.cn; S.kind = 'sound'; S.sources.push(codeRoot.cn); S.codeSource = codeRoot.cn;
     } else if (name === 's' || name === 'sound') {
       const text = override ?? str(root.arguments?.[0]);
       if (text === null) throw new Skip(`${name}() with something other than a plain pattern string`);
@@ -840,12 +889,17 @@ export function importStrudel(code, { sounds = null } = {}) {
     for (const t of S.tail || []) seq.push(add(t.type, t.params, stmt));   // effects shared by every lane (see hoistTails)
     for (const f of S.fx.values()) {
       if (f.type === 'fm') fmAsWritten(f);
+      if (f.type === 'filter' && (f.params.env > 0 || f.signals.some(([k]) => k === 'env'))) {   // a filter envelope that names a decay or sustain but no attack: Strudel's attack is then its shortest (0.001 s), not the module's usual 0.01 s
+        const pre = String(f.params.type || 'lpf').slice(0, 2), has = (...ks) => ks.some((k) => S.callNames.has(pre + k));
+        if (!has('a', 'attack') && has('d', 'decay', 's', 'sustain')) f.params.fa = 0.001;
+      }
       const nd = add(f.type, f.params, stmt);
       f.signals.forEach(([key, sig]) => { const sn = numberModule(sig, stmt); wire(sn, nd, 'p:' + key); });
       seq.push(nd);
     }
     void needsFilter;
     if (S.codeCalls && S.codeCalls.length) seq.push(add('code', { code: S.codeCalls.join('') }, stmt));
+    if (S.color) seq.push(add('color', { color: S.color }, stmt));
     if (S.meta.orbit != null) { const on = add('orbit', { n: Math.min(8, Math.max(1, Math.round(S.meta.orbit))) }, stmt); S.meta.orbitNode = on; seq.push(on); }
     if (S.meta.analyze) seq.push(add('scope', { style: 'wave' }, stmt));
     for (const v of S.viz) seq.push(add(v, v === 'scope' ? { style: 'wave' } : {}, stmt));
@@ -908,7 +962,9 @@ export function importStrudel(code, { sounds = null } = {}) {
     // A later call can stay a module only when its value is a plain number or a plain name. A signal (sine.range(..)) or a pattern ("<1 .5>") is read at the moment of each note,
     // so it gives other values once a kept call (euclidRot, chop, struct ...) has changed when the notes happen: it has to stay behind that call, written out with it.
     const plainValue = (r) => r.args.every((x) => num(x) !== null || (str(x) !== null && /^[\w#.-]+$/.test(str(x))));
-    rest.forEach((r, k) => { if (!COMMUTES.has(r.name) || !plainValue(r)) took.push(k); });
+    // a call that only sets a value (velocity, gain ...) on a line where nothing moves, adds or re-times a note can sit anywhere in the chain: the calls after it stay modules
+    const valueOnly = STAYS_PUT.has(c.name) && !VIZ.has(c.name) && orderFree(stmtAst);
+    if (!valueOnly) rest.forEach((r, k) => { if (!COMMUTES.has(r.name) || !plainValue(r)) took.push(k); });
     if (took.some((k) => rest[k].name === 'scale' || NO_BROWSER_FX[rest[k].name] || rest[k].name === 'squiz')) return null;
     // Strudel's own _pianoroll() / _scope() ... draw inside strudel.cc's editor and do not exist in the browser player: they become the board's view modules instead of text
     const viz = took.filter((k) => VIZ.has(rest[k].name)), plain = took.filter((k) => !VIZ.has(rest[k].name));
@@ -1046,7 +1102,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       const p0 = n === 'sometimes' ? 0.5 : num(a[0]), fnNode = n === 'sometimes' ? a[0] : a[1];
       if (p0 === null || p0 < 0 || p0 > 1 || !fnNode) throw new Skip(`${n}() with something other than a chance and a function`);
       const fn = sometimesFn(fnNode);
-      if (SOMETIMES_FNS[fn]?.notesOnly && S.kind !== 'notes') throw new Skip('an octave jump in sometimesBy() only works on notes');
+      if (SOMETIMES_FNS[fn]?.notesOnly && S.kind !== 'notes' && !S.codeSource) throw new Skip('an octave jump in sometimesBy() only works on notes');
       const e = { type: 'sometimes', params: { p: p0, fn, loop: 0 } }; S.pre.push(e); S.lastRand = e.params; return;
     }
     if (n === 'rev') { S.pre.push({ type: 'rev', params: {} }); return; }
@@ -1166,6 +1222,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     if (n === 'duckattack' || n === 'duckatt') { const v = num(a[0]); if (v === null) throw new Skip('duckattack with something other than a number'); S.meta.duck = S.meta.duck || {}; S.meta.duck.attack = v; return; }
     if (n === 'analyze') { S.meta.analyze = true; return; }
     if (VIZ.has(n)) { S.viz.push(n.includes('scope') ? 'scope' : n.includes('punchcard') ? 'punchcard' : n.includes('spiral') ? 'spiral' : n.includes('pitchwheel') ? 'pitchwheel' : 'pianoroll'); return; }
+    if ((n === 'color' || n === 'colour') && a.length === 1 && str(a[0]) !== null && cssHex(str(a[0]))) { S.color = cssHex(str(a[0])); return; }
     if (n === 'color' || n === 'colour' || n === 'markcss') { report.notes.push(`line ${c.prop.loc.start.line}: .${n}() only changes how a piano roll or punchcard is drawn in Strudel, never the sound, so it is left out.`); return; }
     if (OTHER_VIZ.has(n)) throw new Skip(`${n}() is a visual that has no module (pianoroll, punchcard, spiral, pitchwheel and scope do)`);
     if (n === 'cpm' || n === 'cps') throw new Skip(`${n}() on one pattern (the tempo is set for the whole patch by the Output module)`);
@@ -1173,6 +1230,9 @@ export function importStrudel(code, { sounds = null } = {}) {
     if (n === 'density' && src.length && src.every((s) => (s.type === 'synth' || s.type === 'sample') && soundHas(s, 'crackle'))) { src.forEach((t) => setParam(t, 'density', a[0], S.stmt)); return; }
     // hiss mixed into a plain wave: a dial of the Instrument. On any other sound Strudel ignores it, so it stays as written.
     if (n === 'noise' && src.length && src.every((s) => s.type === 'synth' && soundHas(s, NOISE_WAVES))) { src.forEach((t) => setParam(t, 'noise', a[0], S.stmt)); return; }
+    // a line that starts as code: its own volume, pan and envelope numbers stay with that code (it is the sound maker)
+    if (S.codeSource && n === 'velocity' && a.length === 1 && (num(a[0]) !== null || str(a[0]) !== null) && !guardCalls(callText(c))) { S.codeSource.params.code += callText(c); return; }
+    if (S.codeSource && ['gain', 'pan', 'attack', 'att', 'decay', 'dec', 'sustain', 'sus', 'release', 'rel'].includes(n) && a.length === 1 && num(a[0]) !== null) { S.codeSource.params.code += callText(c); return; }
     // gain and friends: parameters of the sound maker
     const cutsSample = ['chop', 'striate', 'loopAt', 'slice', 'splice', 'hurry', 'segment', 'linger', 'chunk', 'chunkBack'].some((k) => S.callNames.has(k));   // begin and end next to a call that cuts or re-times the sample: which one comes first changes the sound, so they stay as written
     // A low-pass with an envelope or a slope is a Filter module: the Instrument's own lpf dial has neither, and writing the cutoff twice would change it
@@ -1230,6 +1290,8 @@ export function importStrudel(code, { sounds = null } = {}) {
       if (v !== null) { f.params[key] = v; return; }
       const pair = type === 'distortion' && key === 'amount' && /^\s*(\d*\.?\d+)\s*:\s*(\d*\.?\d+)\s*$/.exec(str(a[0]) ?? '');   // "2:.5": the amount and the level after it
       if (pair) { f.params.amount = Number(pair[1]); f.params.level = Number(pair[2]); return; }
+      const trio = type === 'delay' && key === 'mix' && /^\s*(\d*\.?\d+)\s*:\s*(\d*\.?\d+)\s*:\s*(\d*\.?\d+)\s*$/.exec(str(a[0]) ?? '');   // "1:.34:.35": the level, the time and the feedback
+      if (trio) { const ok = MODULES.delay.params; if (Number(trio[1]) > ok[0].max || Number(trio[2]) > ok[1].max || Number(trio[3]) > ok[3].max) throw new Skip('delay() with a value above what the Delay module holds'); f.params.mix = Number(trio[1]); f.params.time = Number(trio[2]); f.params.feedback = Number(trio[3]); return; }
       const sig = signalArg(a[0]);
       const spec = MODULES[type].params.find((p) => p.key === key);
       // .roomsize() or .delaytime() alone does nothing in Strudel, but the Reverb and Delay modules would switch the effect on: a wave there stays as written

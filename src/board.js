@@ -1474,6 +1474,12 @@ export function createBoard(root, store, hooks) {
         }
         (ctl.iconRows ||= {})[spec.key] = row;
         body.append(h('div', { class: 'field icons', dataset: { key: spec.key } }, h('span', {}, spec.label), row));
+      } else if (spec.kind === 'color') {
+        const inp = h('input', { class: 'colorpick', type: 'color', oninput: (e) => hooks.setParam(node.id, spec.key, e.target.value) });
+        inp.addEventListener('keydown', (e) => e.stopPropagation());
+        const wrap = h('label', { class: 'field' }, h('span', {}, spec.label), inp);
+        ctl.inputs[spec.key] = inp;
+        body.append(wrap);
       } else if (spec.kind === 'select') {
         const sel = h('select', { class: 'sel', onchange: (e) => hooks.setParam(node.id, spec.key, spec.num ? Number(e.target.value) : e.target.value) },
           spec.options.map((o) => (Array.isArray(o) ? h('option', { value: o[0] }, o[1]) : h('option', { value: o }, o === '' ? '(none)' : o))));

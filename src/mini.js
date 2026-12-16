@@ -51,7 +51,7 @@ export function parseMini(src, { euclid = false } = {}) {
       return { t: 'turns', items };
     }
     if (c === '~' || (c === '-' && !/[0-9.]/.test(src[i + 1] || ''))) { i++; return { t: 'rest' }; }
-    const m = /^(?:-?\d+\.\d+|[A-Za-z0-9#_'\-]+)/.exec(src.slice(i));
+    const m = /^(?:-?\d*\.\d+|[A-Za-z0-9#_'\-]+)/.exec(src.slice(i));
     if (m) {
       i += m[0].length;
       const item = { t: 'word', v: m[0] };

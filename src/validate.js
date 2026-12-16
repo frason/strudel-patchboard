@@ -62,6 +62,7 @@ function cleanParam(spec, v, node, notes) {
     }
     case 'view': return isNum(v) ? clamp(v, -99, 99) : d;
     case 'toggle': return typeof v === 'boolean' ? v : d;
+    case 'color': return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : d;   // a picked colour: #rrggbb, nothing else can reach the code
     case 'select': {
       if (spec.key === 'bank') return typeof v === 'string' && /^[A-Za-z0-9_\-]{0,40}$/.test(v) ? v : d;   // the list of drum banks grows with the catalog, so any plain bank name is allowed
       const vals = optionValues(spec);

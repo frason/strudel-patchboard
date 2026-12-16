@@ -45,6 +45,8 @@ import { isTooDense, MAX_EXPANDED } from './guard.js';
 import { buildFormMap, drawFormMap, describeMap, MAP_LENGTHS } from './formmap.js';
 import { createSongBar } from './songbar.js';
 import { makeShareFragment, readShareFragment, describeBoard, checkBoard, SHARE_PREFIX } from './share.js';
+import { shortIdOf, makeShort, loadShort } from './shortlink.js';
+import { turnstileOn, mountTurnstile } from './turnstile.js';
 import { loadLibrary } from './library.js';
 import { sliderValues } from './slider.js';
 import { wavBytes, recordingSeconds, recordingName } from './wav.js';
@@ -1620,6 +1622,7 @@ exportBtn.addEventListener('click', () => {
       try { await navigator.clipboard.writeText(url); toast('Link copied. The board is inside the link, nothing is uploaded; sample packs and audio files are not included, and a Sample Source asks for permission again.', [], 6000); }
       catch { toast('Could not copy to the clipboard.', [], 5000); }
     } }, icon('link', 16), 'Copy a share link — the board is inside the link'),
+    h('button', { class: 'menu-item', id: 'export-short', title: 'Makes a short link, like strudel-patchboard.pages.dev/s/aB3dE9xZ. Unlike the long link, this UPLOADS the board to this site\'s server, so it asks first.', onclick: () => { closePop(); shortLinkDialog(); } }, icon('link', 16), 'Make a short link — uploads the board'),
     h('button', { class: 'menu-item', id: 'export-ai', title: 'Copies a short account of how Patchboard works, the list of modules, and this board as Strudel code, ready to paste into an AI chat', onclick: async () => {
       closePop();
       try { await navigator.clipboard.writeText(chatPack(compile(store.graph).code)); toast('Copied. Paste it into an AI chat and ask your question.', [], 5000); }
@@ -2305,9 +2308,9 @@ function openLibrary() {
 }
 
 // ---------- a shared link: show what it is, and open it only if the person says so ----------
-async function openSharedLink() {
-  const frag = location.hash; if (!frag.startsWith(SHARE_PREFIX)) return;
-  const clear = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ } };
+async function openSharedLink(fromShort = null) {
+  const frag = fromShort || location.hash; if (!frag.startsWith(SHARE_PREFIX)) return;
+  const clear = () => { try { history.replaceState(null, '', fromShort || shortIdOf(location.pathname) ? '/' : location.pathname + location.search); } catch { /* ignore */ } };
   const r = await readShareFragment(frag);
   if (r.error) { clear(); return toast(r.error, [], 9000); }
   const d = describeBoard(r.graph, r.code), kinds = Object.entries(d.types).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => `${n} ${MODULES[t]?.title || t}`).join(', ');
@@ -2329,7 +2332,46 @@ async function openSharedLink() {
       h('button', { class: 'btn ghost', id: 'share-cancel', onclick: () => { clear(); closeModal(); } }, 'Not now')));
   showModal('Open a shared board?', body);
 }
+// ---------- a short link (/s/<id>, D135): the board text comes from the site's server, then it is opened by the same checks and the same question as a long link ----------
+async function openShortLink() {
+  const id = shortIdOf(location.pathname); if (!id) return;
+  const r = await loadShort(id);
+  if (r.error) { try { history.replaceState(null, '', '/'); } catch { /* ignore */ } return toast(r.error, [], 9000); }
+  openSharedLink(r.fragment);
+}
+// the dialog that makes one: it says plainly that this one is uploaded (the long link is not), and only then sends
+async function shortLinkDialog() {
+  const made = await makeShareFragment(store.graph);
+  if (made.error) return toast(made.error, [], 9000);
+  const msg = h('p', { class: 'imp-hint', role: 'alert' }), out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn', id: 'short-go', type: 'button' }, 'Upload and make the link');
+  const box = turnstileOn() ? h('div', { class: 'room-turnstile' }) : null;
+  const check = box ? mountTurnstile(box, (t) => { go.disabled = !t; if (!t) msg.textContent = 'Checking that you are a person…'; else if (msg.textContent.startsWith('Checking')) msg.textContent = ''; }) : null;
+  if (check) { go.disabled = true; msg.textContent = 'Checking that you are a person…'; check.failed().then((bad) => { if (bad) msg.textContent = 'The check that you are a person could not load. Check the connection and reload the page.'; }); }
+  let busy = false;
+  go.addEventListener('click', async () => {
+    if (busy || (check && !check.token())) return;
+    busy = true; go.disabled = true; msg.textContent = 'Making the link…';
+    const r = await makeShort(made.fragment, { origin: location.origin, token: check ? check.token() : '' });
+    if (check) check.reset();
+    busy = false;
+    if (r.error) { msg.textContent = r.error; go.disabled = !!check; return; }
+    if (check) check.remove();
+    msg.textContent = '';
+    let copied = false; try { await navigator.clipboard.writeText(r.url); copied = true; } catch { /* the link is shown below to copy by hand */ }
+    const field = h('input', { class: 'txt', type: 'text', readonly: 'readonly', value: r.url, 'aria-label': 'The short link', onfocus: (e) => e.target.select() });
+    out.replaceChildren(h('p', { class: 'imp-hint' }, copied ? 'Link copied:' : 'Select and copy this link:'), field);
+    go.hidden = true; field.select();
+  });
+  showModal('Make a short link', h('div', {},
+    h('p', { class: 'imp-hint' }, 'This uploads your board to this site\'s server, so a short address can open it. The long share link does not upload anything.'),
+    h('p', { class: 'imp-hint' }, 'Anyone who has the short link can open the board as a copy. It holds only the board: not your settings, saved boards, keys or sample files. Do not use it for anything private.'),
+    h('p', { class: 'imp-hint' }, 'The same board always gets the same link. The site\'s owner can remove a link. Links are kept until then.'),
+    ...(box ? [box] : []), msg, out,
+    h('div', { class: 'modal-btns' }, go, h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (check) check.remove(); closeModal(); } }, 'Close'))));
+}
 openSharedLink();
+openShortLink();
 window.addEventListener('hashchange', () => openSharedLink());   // a share link pasted into a tab that is already open (it does nothing for other addresses)
 // ---------- a link to a lesson (#lesson=<id>): open it, asking first when there is a board of the person's own on the screen ----------
 function openLessonLink(atStart) {

@@ -8,7 +8,7 @@
     "build": "vite build && node scripts/build-docs.mjs --out dist",
     "plan": "node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs",
     "rubric": "node --import ./scripts/stub-loader.mjs scripts/rubric.mjs",
-    "test": "node --import ./scripts/stub-loader.mjs scripts/verify.mjs && npm run test:reconcile && npm run test:guard && npm run test:rooms && node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs --check && npm run handoff:check",
+    "test": "node --import ./scripts/stub-loader.mjs scripts/verify.mjs && npm run test:reconcile && npm run test:guard && npm run test:rooms && npm run test:short && node --import ./scripts/stub-loader.mjs scripts/make-test-plan.mjs --check && npm run handoff:check",
     "preview": "vite preview --port 4173",
     "test:import": "node --import ./scripts/stub-loader.mjs scripts/import-test.mjs",
     "test:reconcile": "node --import ./scripts/stub-loader.mjs scripts/reconcile-test.mjs",
@@ -29,7 +29,8 @@
     "perf:play": "node --import ./scripts/stub-loader.mjs scripts/perf-play.mjs",
     "bench:query": "node --import ./scripts/stub-loader.mjs scripts/bench-query.mjs",
     "ui:pass": "node --import ./scripts/stub-loader.mjs scripts/ui-pass.mjs",
-    "bench:board": "node --import ./scripts/stub-loader.mjs scripts/bench-board.mjs"
+    "bench:board": "node --import ./scripts/stub-loader.mjs scripts/bench-board.mjs",
+    "test:short": "node --import ./scripts/stub-loader.mjs scripts/short-test.mjs"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.4",

@@ -4214,4 +4214,35 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Random Notes: a range of 1 plays only the root, and comes back as Random Notes', new Set((await evaluate(one.code, false)).queryArc(0, 4).filter((h) => h.hasOnset()).map((h) => String(h.value.note ?? h.value.n))).size === 1 && !or.error && or.graph.nodes.some((n) => n.type === 'randnotes' && n.params.range === 1), one.code);
 }
 
+// ---------- importing: only the part no module can hold stays as code (a real song's two bass lines) ----------
+{
+  const { importStrudel: imp } = await import('../src/importer.js');
+  const SC = '"<C2:phrygian!7 D2:phrygian C2:phrygian!4 D2:phrygian!2 E2:phrygian D2:phrygian>"';
+  const bass1 = `$: n("<[0 0 7 0 2 0 -3 -1]*2 >").scale(${SC})   .s("triangle").ftype("ladder") .lpf(160) .lpq(25) .lpenv(perlin.range(1, 6).slow(4)).lpd(.15).lps(0)  .velocity("<1 .6 .6>*16")   .decay(.15).sustain(0)   .sometimesBy(.1, x => x.add(note(24)))   .distort("1.5:.6")   .delay("1.002:.34:.35")   .room(slider(1.504,0.1,2))   .orbit(2).gain(4)   .mask("<0!8 1!56>")   .color("magenta")`;
+  const bass2 = `$: n("<[0 0 7 0 2 0 -3 -1]*2 >").scale(${SC})   .s("sawtooth").ftype("ladder") .lpf(sine.range(600,16000).slow(8)) .lpq(sine.range(30,10).slow(16)) .lpenv(perlin.range(1, 6).slow(4)).lpd(.15).lps(0)  .velocity("<1 .6 .6>*16")   .decay(.15).sustain(0)   .sometimesBy(.1, x => x.add(note(12)))   .distort("1.5:.6")   .delay(".2:.34:.35")   .room(slider(4,0.1,4))   .orbit(2).gain(2)   .mask("<0!16 1!48>")   .color("#cc55aa")`;
+  const evs = async (c) => (await evaluate(c, false)).queryArc(0, 12).filter((h) => h.hasOnset()).map((h) => { const v = { ...h.value }; delete v.color; if (v.lpattack === 0.001) delete v.lpattack; /* written out, but it is what Strudel uses when only the decay and sustain of the filter envelope are named */ return `${h.whole.begin.toFraction()}-${h.whole.end.toFraction()} ${JSON.stringify(Object.entries(v).sort())}`; }).sort().join('|');
+  const types = (g) => g.nodes.map((n) => n.type);
+  for (const [name, src] of [['bass one', bass1], ['bass two', bass2]]) {
+    const r = imp(src);
+    const t = types(r.graph);
+    check(`Import (a real song, ${name}): nothing is Strudel Code (pattern); a changing Key, the 16-step Melody Sequencer, the Instrument, filter, Sometimes, distortion, delay, reverb, mask, orbit and colour are all modules, and only the per-cycle velocity pattern stays as a small code box`,
+      !r.error && r.report.skipped.length === 0 && !t.includes('codesource') && t.filter((x) => x === 'code').length === 1 && ['key', 'melody', 'synth', 'filter', 'sometimes', 'distortion', 'delay', 'reverb', 'mask', 'orbit', 'color'].every((x) => t.includes(x))
+      && r.graph.nodes.find((x) => x.type === 'key').params.prog.startsWith('<C2:phrygian!7') && r.graph.nodes.find((x) => x.type === 'melody').params.steps === 16);
+    const out = compile(r.graph).code;
+    check(`Import (a real song, ${name}): the board plays exactly what the pasted line plays (12 cycles, every event and control)`, (await evals(src)) === (await evals(out)));
+  }
+  async function evals(c) { return evs(c); }
+  const one = imp(bass1).graph, syn = one.nodes.find((n) => n.type === 'synth');
+  check('Import (a real song): the sound-maker numbers (decay, sustain, gain) are the Instrument\'s own dials, and the velocity pattern is the only code', syn.params.decay === 0.15 && syn.params.sustain === 0 && syn.params.gain === 4 && /^\s*\.velocity\("<1 \.6 \.6>\*16"\)\s*$/.test(one.nodes.find((n) => n.type === 'code').params.code));
+  check('Import: a scale that changes as the song goes (<C2:phrygian!7 D2:phrygian>) is a Key with a scale-changes text, the octave stays in the text, and a Chord Sequencer on it says it uses the first key', (() => { const k = imp('$: n("0 2 4").scale("<C2:minor!3 D2:minor>").s("sawtooth")').graph; const t = k.nodes.find((n) => n.type === 'key'); const c = compile(k).code; return t && t.params.prog === '<C2:minor!3 D2:minor>' && /\.scale\("<C2:minor!3 D2:minor>"\)/.test(c) && !/transpose/.test(c); })());
+  check('Import: a whole pattern that is one bracket ([a b c d]*2) is read as that many steps', (() => { const m = imp('$: note("[c3 e3 g3]*2").s("sawtooth")').graph.nodes.find((n) => n.type === 'melody'); return m && m.params.steps === 6; })());
+  check('Import: Strudel .color("magenta") becomes a Color module (#ff00ff) that writes the colour back and plays the same', one.nodes.find((n) => n.type === 'color')?.params.color === '#ff00ff' && /\.color\("#ff00ff"\)/.test(compile(one).code));
+  check('Import: an unknown colour name is still left out with a note, and the line still plays', imp('$: s("bd").color("notacolour")').report.notes.some((x) => /color/.test(x)) && !imp('$: s("bd").color("notacolour")').graph.nodes.some((n) => n.type === 'color'));
+  check('Import: a line that cannot start with a plain sound stays whole (no half-split)', (() => { const g = imp('$: n("<0 1>").scale("<C:major Xx:minor>").add(note(12)).lpf(400)').graph; return g.nodes.some((n) => n.type === 'codesource') && !g.nodes.some((n) => n.type === 'filter'); })());
+  check('Delay "level:time:feedback" in one string is read as the three dials', (() => { const d = imp('$: s("bd").delay("0.5:0.25:0.4")').graph.nodes.find((n) => n.type === 'delay'); return d && d.params.mix === 0.5 && d.params.time === 0.25 && d.params.feedback === 0.4; })());
+  check('A velocity or loudness pattern may start with a dot (.6 is 0.6)', imp('$: note("c3 e3").s("sawtooth").velocity(".6 1")').report.skipped.length === 0);
+  check('Filter resonance and filter envelope can be driven by a cable (a wave on lpq and lpenv), and the code says so',
+    (() => { const r = imp('$: note("c3").s("sawtooth").lpf(400).ftype("ladder").lpq(sine.range(5,20).slow(4)).lpenv(perlin.range(1,6).slow(4))'); const c = compile(r.graph).code; return r.report.skipped.length === 0 && /\.lpq\(sine\.range\(5, 20\)/.test(c) && /\.lpenv\(perlin/.test(c); })());
+}
+
 process.exit(failures ? 1 : 0);

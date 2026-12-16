@@ -199,7 +199,7 @@ export const isPattern = (t) => PATTERN_TYPES.includes(t);
 export function effectiveKey(g, n) {
   if (n.type === 'randnotes') {   // a Random Notes module always works in a scale: a plugged-in Key wins over its own key and scale
     const w0 = wiresInto(g, n.id, 'key')[0], k0 = w0 && nodeById(g, w0.from.node);
-    return k0 && k0.type === 'key' ? { root: k0.params.root, scale: k0.params.scale, node: k0.id, wired: true } : { root: n.params.root, scale: n.params.scale, node: n.id, wired: false };
+    return k0 && k0.type === 'key' ? { root: k0.params.root, scale: k0.params.scale, prog: k0.params.prog || '', node: k0.id, wired: true } : { root: n.params.root, scale: n.params.scale, node: n.id, wired: false };
   }
   if (n.type === 'take') {   // a Take has no key of its own: it follows a plugged-in Key, or stays as it was recorded
     const wt = wiresInto(g, n.id, 'key')[0], kt = wt && nodeById(g, wt.from.node);
@@ -208,7 +208,7 @@ export function effectiveKey(g, n) {
   if (n.type !== 'melody' && n.type !== 'chords') return null;
   const w = wiresInto(g, n.id, 'key')[0];
   const k = w && nodeById(g, w.from.node);
-  if (k && k.type === 'key') return { root: k.params.root, scale: k.params.scale, node: k.id, wired: true };
+  if (k && k.type === 'key') return { root: k.params.root, scale: k.params.scale, prog: k.params.prog || '', node: k.id, wired: true };
   if (n.params.scale && n.params.scale !== 'off') return { root: n.params.root, scale: n.params.scale, node: n.id, wired: false };
   return null;
 }

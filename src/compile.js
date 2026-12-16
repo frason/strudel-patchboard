@@ -435,8 +435,8 @@ function compileBoard(g, reserved) {
         const base = [S(key ? 'n(' : 'note(', { ...m, role: 'fn', note: say }), ...seqString(n, tokens, wrap, text), S(')', m)];
         const calls = [];
         if (key) {
-          const sc = scaleCode(key.root, key.scale);
-          calls.push([S(`.scale(${q(sc)})`, { node: key.node, role: 'knob', key: 'scale', note: `scale("${sc}") turns the degrees into real notes of ${key.root} ${key.scale}. Change the key and every melody using it follows.` })]);
+          const sc = key.prog || scaleCode(key.root, key.scale);
+          calls.push([S(`.scale(${q(sc)})`, { node: key.node, role: 'knob', key: key.prog ? 'prog' : 'scale', note: key.prog ? `scale("${sc}") changes the scale as the song goes: <> plays one scale per cycle, ! repeats it. The degrees stay the same.` : `scale("${sc}") turns the degrees into real notes of ${key.root} ${key.scale}. Change the key and every melody using it follows.` })]);
         }
         if (tokens.some((t) => !t.rest && t.vel !== 1)) {
           const vs = seqString(n, tokens, wrap, (t) => stepText(t, (lf) => (cellNotes(lf, !!key).length ? fmt(t.vel) : '~')), { role: 'vel' });
@@ -467,6 +467,7 @@ function compileBoard(g, reserved) {
       }
       case 'chords': {
         const key = effectiveKey(g, n);
+        if (key?.prog) issues.push({ node: n.id, msg: `The Key plugged in changes scale as the song goes (${key.prog}), but chords are voiced in its first key, ${key.root} ${key.scale}.` });
         const meta = { ...m, role: 'mini' };
         const toks = [];
         let outOfScale = false;
@@ -677,7 +678,7 @@ function compileBoard(g, reserved) {
       }
       case 'randnotes': {
         const key = effectiveKey(g, n);
-        const sc = `${key.root}${p.octave}:${String(key.scale).replace(/ /g, ':')}`;
+        const sc = key.prog || `${key.root}${p.octave}:${String(key.scale).replace(/ /g, ':')}`;
         const base = [S('n(', { ...m, role: 'fn', note: 'n(…) with .scale() writes notes as steps of a scale: 0 is the root, 1 the next note, and so on.' }),
           S(`irand(${p.range}).segment(${p.steps})`, { ...m, role: 'knob', key: 'range', note: `irand(${p.range}) picks a random whole number from 0 to ${p.range - 1}: a step of the scale. segment(${p.steps}) takes ${p.steps} of them per cycle. It picks again on every cycle, so the melody is new each time.` }),
           S(')', m)];
@@ -836,12 +837,13 @@ function compileBoard(g, reserved) {
         const calls = [];
         const cut = knobCall(n, def.params[1], t, depth, { say: `${t}(${fmt(p.cutoff)}) ${{ lpf: 'lets frequencies below', hpf: 'lets frequencies above', bpf: 'lets frequencies around' }[t]} ${fmt(p.cutoff)} Hz through.` });
         calls.push(cut);
-        if (p.q !== 1) calls.push([S(`.${t.replace('f', 'q')}(${fmt(p.q)})`, { ...m, role: 'knob', key: 'q', note: `${t.replace('f', 'q')}(${fmt(p.q)}) is the resonance: a boost right at the cutoff.` })]);
+        { const qc = knobCall(n, def.params[2], t.replace('f', 'q'), depth, { say: `${t.replace('f', 'q')}(${fmt(p.q)}) is the resonance: a boost right at the cutoff.` }); if (qc) calls.push(qc); }
         if (p.ftype !== '12db') calls.push([S(`.ftype(${q(p.ftype)})`, { ...m, role: 'knob', key: 'ftype', note: `ftype("${p.ftype}") changes the filter's slope: ${p.ftype === 'ladder' ? 'the ladder filter is more aggressive' : '24 dB falls off more steeply than the default 12 dB'}.` })]);
-        if (p.env > 0) {
+        const envWired = wiresInto(g, n.id, 'p:env').length > 0;
+        if (p.env > 0 || envWired) {
           const pre = t.slice(0, 2);
           const E = (key, call, v, say) => [S(`.${pre}${call}(${fmt(v)})`, { ...m, role: 'knob', key, note: say })];
-          calls.push(E('env', 'env', p.env, `${pre}env(${fmt(p.env)}) opens the filter by ${fmt(p.env)} on every note, then it falls back: the squelch.`));
+          calls.push(knobCall(n, { ...def.params[4], always: true }, pre + 'env', depth, { say: `${pre}env(${fmt(p.env)}) opens the filter by ${fmt(p.env)} on every note, then it falls back: the squelch.` }));
           calls.push(E('fa', 'a', p.fa, `${pre}a(${fmt(p.fa)}) is how long the filter takes to open.`));
           calls.push(E('fd', 'd', p.fd, `${pre}d(${fmt(p.fd)}) is how long it takes to fall back.`));
           calls.push(E('fs', 's', p.fs, `${pre}s(${fmt(p.fs)}) is the level it settles at.`));
@@ -867,6 +869,11 @@ function compileBoard(g, reserved) {
         if (!up) return silent(n, 'sound');
         const v = [p.threshold, p.ratio, p.knee, p.attack, p.release].map(fmt).join(':');
         return chain(up, [[S(`.compressor(${q(v)})`, { ...m, role: 'knob', key: 'threshold', note: `compressor("${v}") is threshold:ratio:knee:attack:release. Sounds louder than ${fmt(p.threshold)} dB are turned down ${fmt(p.ratio)} to 1.` })]], depth, inline);
+      }
+      case 'color': {   // only changes how the views after it are drawn: Strudel keeps it as a control and never plays it
+        const up = input(n, 'in', depth, inline);
+        if (!up) return silent(n, 'sound');
+        return chain(up, [[S(`.color(${q(p.color)})`, { ...m, role: 'knob', key: 'color', note: `color("${p.color}") paints this part in the piano roll and punchcard of strudel.cc. It does not change the sound.` })]], depth, inline);
       }
       case 'orbit': {
         const up = input(n, 'in', depth, inline);

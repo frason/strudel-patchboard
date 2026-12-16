@@ -849,3 +849,31 @@ Consequences: a board with a part that has its own postgain, no Mixer and a mast
 - **Ranges.** Random Rhythm density goes to 0 (no hits); Random Notes range goes from 1 (only the root).
 - **Euclid.** The pulses and rotation dials stop where steps does. A stored value above it is kept, shown capped, and comes back if steps is raised.
 - **Thirds.** Fast and Slow stop on thirds as well as quarters, and write them as `1/3`. This also fixes an imported `fast(1/3)`, which was rewritten as `.fast(0.333)` and drifted.
+
+## D134: Import keeps only the part no module can hold as code (2026-12-15)
+
+Found with a real song (two bass lines, each a long chain). One thing no module could hold, a scale that changes per cycle, sent the whole line into a Strudel Code box, so its filter, delay, reverb and mask were not modules either.
+
+- **Split fallback.** When a line fails and has an `s()` or `sound()` call, only the start of the line (up to that call) is kept as a Strudel Code (pattern) box. Everything after it imports as modules and is wired on. Its own volume, pan, envelope numbers and velocity stay in that box. If the split also fails the whole line stays code, as before.
+- **Key: scale changes.** The Key module has a text `scale changes`, written as Strudel does (`<C2:phrygian!7 D2:phrygian>`). Melody Sequencers and Random Notes write it; the octave stays in the text. Chord Sequencer and the others use the key above it, and a Chord Sequencer says so.
+- **One bracket is steps.** A pattern that is one bracket (`[a b c d]*2`, or `<[..]*2>` with one turn) is read as that many steps (up to 16), not one cell with sub-steps.
+- **Color module.** `.color("#rrggbb")` is a module (an effect that never changes the sound). The Piano Roll, Punchcard, Spiral and Pitch wheel draw in the nearest Color before them. Common CSS names import as hex; an unknown name is still left out with a note.
+- **More reads as modules.** Filter resonance and filter envelope take cables (waves); the Instrument's lpq takes one; delay as `"level:time:feedback"`; Sometimes offers `add(note(12))` and `add(note(24))`; loudness numbers may start with a dot (`.6`); Delay level goes up to 2.
+- **Exact filter attack.** A filter envelope that names decay or sustain but no attack now imports with attack 0.001, which is what Strudel uses, instead of the module's 0.01.
+- **Waves beside note-only changes.** A wave in a dial no longer keeps the line as code when the line also has a mask or a Sometimes that only changes pitch: neither moves a note, so the wave is read at the same moment.
+- **Test.** Both bass lines are replayed in real Strudel for 12 cycles, every event and control compared (only `lpattack: 0.001`, which is the default written out, is treated as equal to absent).
+- **Still code.** A velocity pattern that changes per cycle (`<1 .6 .6>*16`) has no module and stays as a small Strudel Code (transform) box.
+
+## D135: Short links, kept in D1, no login (2026-12-15)
+
+Owner: "anyone, use D1, build it". A share link holds the whole board, so it is long. A short link, `/s/<id>`, keeps the board on the server instead.
+
+- **What is stored.** Exactly the text a long link holds after `#share=` (the board, deflated, base64url, at most 24,000 characters). Nothing else: no settings, saved boards, key or sample files.
+- **No login, no delete by the maker.** Anyone can make one. The id is the first 8 base62 characters of the board's SHA-256, so the same board always gets the same link and is stored once (two different boards on one id would get a 10-character id). Only the site's owner can remove a link.
+- **Database.** One D1 database (`worker/schema.sql`: `links`, `rate`, `meta`), bound to the rooms Worker as `DB`. The rules are plain code in `worker/shortlogic.js`, tested against real SQLite (`npm run test:short`, part of `npm test`). Routes in `worker/index.js`: `POST /api/short`, `GET /api/short/<id or name>`; the Pages site forwards them through the existing `ROOMS` service binding, and `functions/s/[id].js` serves the app at `/s/<id>`.
+- **Abuse limits.** Same-site check, Cloudflare Turnstile when `TURNSTILE_SECRET` is set (the dialog shows it, as the room dialog does), 20 links an hour and 60 a day per address (only a salted hash is kept, swept after about three days), 3,000 a day for everybody, 50,000 in all, `SHORT_ENABLED = "0"` as a kill switch. Every attempt counts, a repeat too.
+- **What the server checks.** The text is base64url, within the size limit, unpacks to no more than the board size limit (stopped while unpacking), has the board envelope, and passes `validateShape`. It does NOT compile the board or run the guard: that costs more CPU than the free plan allows. Whoever opens a link runs both (`readShareFragment`) and is asked before anything loads, as with a long link.
+- **Hidden admin.** `/admin` gets a Short links section (same token, same lockout): a list with counts, give a link a name (`/s/demo`), remove a link. Removing empties it for good and keeps its hash, so the same board cannot be linked again. The boards themselves are never shown.
+- **Honest wording.** The long link says nothing is uploaded; this one does. Export has a separate item, "Make a short link — uploads the board", and the dialog says it uploads and that anyone with the link can open it. The privacy text in `src/aidocs.js` has a Short links section.
+- **Owner steps (not done here).** `npx wrangler d1 create patchboard-links`, load `worker/schema.sql`, uncomment the `[[d1_databases]]` block in `worker/wrangler.toml` with the printed id, `npm run rooms:deploy`, then deploy the site. Until then short links answer "not set up" and nothing else changes.
+- **Verified.** Node tests with real SQLite; the Worker run locally under workerd with a local D1 (create, same board again, open, open by name, wrong token, name, remove, removed board refused, a cross-site request refused, junk refused); the dialog in a browser with a stubbed server and Turnstile. **Not verified:** Cloudflare itself (the real free-plan D1 and CPU limits, the Pages function for `/s/<id>`, the real Turnstile), and opening a short link end to end in a browser (the open path is `loadShort` then the existing share-open question, each tested separately).
