@@ -154,7 +154,7 @@ export const GUIDES = () => [
         'Song form map: the Output module\'s menu shows each voice as a lane and each cycle as a cell, brighter where more notes play, so intros, breaks and drops are visible.',
       ]],
       ['h2', 'Share a board'],
-      ['p', 'Export, Copy a share link puts the board itself inside a link (nothing is uploaded; settings, keys and sample-pack approvals are never included; boards too big for a link use the patch file instead). Export, Make a short link gives a short address like /s/aB3dE9xZ instead: that one does upload the board, so it asks first, and anyone with the short link can open the board as a copy. Opening a shared link does not load it: Patchboard shows what it is and what it checked, and the person chooses to open it as a copy. The checks are: the board is valid, the code it makes passes the safety check, and, if you press Run the checks, that reading it back into modules plays the same events over 8 cycles. That says nothing about how it sounds.'],
+      ['p', 'Export, Copy a share link puts the board itself inside a link (nothing is uploaded; settings, keys and sample-pack approvals are never included; boards too big for a link use the patch file instead). Export, Make a short link gives a short address like /s/aB3dE9xZ instead: that one does upload the board, so it asks first, and anyone with the short link can open the board as a copy. Opening a shared link does not load it over your work: Patchboard shows what it is and what it checked, and the person chooses to open it as a copy. (If the board is empty, or already is that board, it just opens, since nothing would be lost.) The checks are: the board is valid, the code it makes passes the safety check, and, if you press Run the checks, that reading it back into modules plays the same events over 8 cycles. That says nothing about how it sounds.'],
     ],
   },
   {
@@ -178,7 +178,7 @@ export const GUIDES = () => [
       ['h2', 'Short links'],
       ['ul', [
         'A short link is optional. Making one (Export, Make a short link) uploads the board to the site\'s server, which keeps it so the short address can open it. The long share link does not upload anything.',
-        'What is kept is only the board, exactly as the long link holds it. Settings, saved boards, your API key and sample files are never sent. Anyone who has the short link can open the board as a copy, so do not use it for anything private. Opening a short link asks you first, like a long link, and runs the same checks.',
+        'What is kept is only the board, exactly as the long link holds it. Settings, saved boards, your API key and sample files are never sent. Anyone who has the short link can open the board as a copy, so do not use it for anything private. Opening a short link runs the same checks as a long link, and asks first unless the board is empty.',
         'The same board always gets the same link. Links are kept until the person who runs this site removes them; you cannot remove one yourself.',
         'To limit abuse, the server counts links made per day and keeps a scrambled form of the network address that made one for up to three days (it cannot be turned back into the address). Making a link asks Cloudflare Turnstile to check that you are a person, as starting a room does.',
         'The person who runs this site can see each link\'s id, size, age and how often it was opened, and can remove it.',

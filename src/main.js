@@ -2313,6 +2313,9 @@ async function openSharedLink(fromShort = null) {
   const clear = () => { try { history.replaceState(null, '', fromShort || shortIdOf(location.pathname) ? '/' : location.pathname + location.search); } catch { /* ignore */ } };
   const r = await readShareFragment(frag);
   if (r.error) { clear(); return toast(r.error, [], 9000); }
+  // nothing of the person's would be lost (the board is empty, or already is this board): open it without asking. The checks above already ran.
+  let same = false; try { same = JSON.stringify(store.graph) === JSON.stringify(r.graph); } catch { /* ignore */ }
+  if (!store.graph.nodes.length || same) { clear(); loadGraph(r.graph, 'a shared board'); return toast(same ? 'That board is already open.' : 'Opened a shared board.', [], 4000); }
   const d = describeBoard(r.graph, r.code), kinds = Object.entries(d.types).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => `${n} ${MODULES[t]?.title || t}`).join(', ');
   const evid = h('div', { 'aria-live': 'polite' });
   const body = h('div', {},
