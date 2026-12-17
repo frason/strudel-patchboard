@@ -4178,8 +4178,8 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Note filter: its card can tell when the notes arrive by cable', [false, true].map((cabled) => { const c = nf(cabled); return noteFilterSource(c.g, c.ids.f).state; }).join() === 'ok,cable');
   const arp = (style) => board((add, w) => { const c = add('chords', { mode: 'turns' }), a = add('arp', { style }); w(c, a); return { a }; });
   check('Arpeggiate: its card can tell when the chord count comes from the chords', (() => { const x = arp('0 1 2'), y = arp('custom'); return arpFollows(x.g, x.ids.a) && !arpFollows(y.g, y.ids.a); })());
-  const two = board((add, w) => { const a = add('samplesource', { src: 'x' }), b = add('samplesource', { src: 'y' }), f = add('filter'), m = add('stack'), sl = add('slice'); w(a, f); w(f, m, 'a'); w(b, m, 'b'); w(m, sl); return { sl }; });
-  check('Slice: the picture lookup finds every sound through a Filter and a combiner', soundsUpstream(two.g, two.ids.sl.id).length === 2, soundsUpstream(two.g, two.ids.sl.id));
+  const two = board((add, w) => { const a = add('samplesource', { src: 'x' }), b = add('samplesource', { src: 'y' }), f = add('filter'), m = add('stack'), sl = add('slice'); w(a, f); w(f, m, 'in1'); w(b, m, 'in2'); w(m, sl); return { sl }; });
+  check('Slice: the picture lookup finds every sound through a Filter and a combiner', soundsUpstream(two.g, two.ids.sl.id).length === 2 && two.g.wires.length === 4 && (await import('../src/graph.js')).normalize(structuredClone(two.g)).length === 0, soundsUpstream(two.g, two.ids.sl.id));
 }
 
 // Module audit, wording pass (handoff 0027: F12, F15, F23, F25)
@@ -4252,6 +4252,62 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('A velocity or loudness pattern may start with a dot (.6 is 0.6)', imp('$: note("c3 e3").s("sawtooth").velocity(".6 1")').report.skipped.length === 0);
   check('Filter resonance and filter envelope can be driven by a cable (a wave on lpq and lpenv), and the code says so',
     (() => { const r = imp('$: note("c3").s("sawtooth").lpf(400).ftype("ladder").lpq(sine.range(5,20).slow(4)).lpenv(perlin.range(1,6).slow(4))'); const c = compile(r.graph).code; return r.report.skipped.length === 0 && /\.lpq\(sine\.range\(5, 20\)/.test(c) && /\.lpenv\(perlin/.test(c); })());
+}
+
+// Review 0029, the two blockers: a blank Source keeps its turn (as a rest) in Arrange and Sequence; a sparse pasted rhythm keeps its exact hits
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const onsets = async (c, to) => (await evaluate(c, false)).queryArc(0, to).filter((h) => h.hasOnset()).map((h) => h.whole.begin.toFraction()).join(',');
+  for (const [type, extra] of [['arrange', { n: 2, lens: [2, 1] }], ['cat', { n: 2 }]]) {
+    const g = { v: 1, nodes: [], wires: [] };
+    const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; };
+    const w = (a, b, port) => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } });
+    const blank = add('sample', { name: '' }), sd = add('sample', { name: 'sd' }), comb = add(type, extra), out = add('output');
+    w(blank, comb, 'in1'); w(sd, comb, 'in2'); w(comb, out, 'in');
+    const code = compile(g).code, got = await onsets(code, 6);
+    check(`Blank Source in ${type}: the other section still lands on its own cycle`, type === 'arrange' ? got === '2,5' : got === '1,3,5', [got, code]);
+  }
+  for (const rt of ['x*16?0.9999', 'x*16?0.98', 'x*16?0.9804']) {
+    const song = `$: s("bd").struct("${rt}")`, r = importStrudel(song), code = compile(r.graph).code;
+    check('Sparse rhythm keeps its exact hits: ' + rt, !r.error && (await onsets(code, 400)) === (await onsets(song, 400)), [r.error, code]);
+  }
+}
+
+// Review 0029, the other findings (F3 to F12)
+{
+  const { editableNumbers, numberTarget } = await import('../src/codenums.js');
+  const { importStrudel } = await import('../src/importer.js');
+  const { soundsUpstream, arpFollows, noteFilterSource } = await import('../src/compile.js');
+  const { ratio, thirdStops } = await import('../src/modules.js');
+  const build = (chainOf) => { const g = { v: 1, nodes: [], wires: [] }; const add = (t, p) => { const n = makeNode(t, 0, 0, p); g.nodes.push(n); return n; }; const ids = chainOf(add, (a, b, port = 'in') => g.wires.push({ id: 'w' + g.wires.length, from: { node: a.id, port: 'out' }, to: { node: b.id, port } })); return { g, ids, r: compile(g) }; };
+  // F3: the numbers-only code panel finds the master volume and a written third
+  const song = importStrudel('$: s("bd*4").fast(1/3)\nall(x => x.postgain(0.5))'), cs = compile(song.graph);
+  const nums = editableNumbers(cs).map((e) => cs.code.slice(e.from, e.to));
+  check('Code panel: the master volume and a third such as 1/3 are editable numbers', nums.includes('0.5') && nums.includes('1/3'), [nums, cs.code]);
+  const fastSeg = editableNumbers(cs).find((e) => cs.code.slice(e.from, e.to) === '1/3'), tgt = numberTarget(song.graph, fastSeg.seg, fastSeg.call, 1 / 3);
+  check('Code panel: a typed 1/3 stays an exact third', tgt && tgt.value === 1 / 3 && ratio(tgt.value) === '1/3', tgt);
+  // F4: a near-third is not rewritten as a third; thirds on the dial and in the code panel share their stops
+  check('Fast and Slow: 0.33334 stays a decimal, 1/3 stays a third', ratio(0.33334) === '0.333' && ratio(1 / 3) === '1/3' && thirdStops({ step: 0.25 }, { min: 0.25, max: 2 }).includes(1 / 3));
+  const mac = build((add, w) => { const m = add('macro', { mode: 'multiply' }), f = add('fast', { n: 1 / 3 }), s = add('sample', { name: 'bd' }), o = add('output'); w(m, f, 'p:n'); w(s, f); w(f, o); });
+  check('Macro on a third: the base rate is written as a third', /\.mul\(1\/3\)/.test(mac.r.code), mac.r.code);
+  // F5: the Slice lookup only counts sounds that are heard
+  const sl = build((add, w) => { const a = add('samplesource', { src: 'x' }), b = add('samplesource', { src: 'y' }), m = add('stack'), s = add('slice'), o = add('output'); b.muted = true; w(a, m, 'in1'); w(b, m, 'in2'); w(m, s); w(s, o); return { s }; });
+  check('Slice: a muted source is not counted as a sound the picture should show', soundsUpstream(sl.g, sl.ids.s.id).length === 1, soundsUpstream(sl.g, sl.ids.s.id).map((u) => u.params.src));
+  // F7: a Scope is only called silent when every played route goes through another Scope
+  const sc = (both) => build((add, w) => { const s = add('sample', { name: 'bd' }), a = add('scope'), b = add('scope'), o = add('output'); w(s, a); w(a, b); w(b, o); if (both) w(a, o); }).r.issues.filter((x) => /shows nothing/.test(x.msg)).length;
+  const dead = build((add, w) => { const s = add('sample', { name: 'bd' }), a = add('scope'), b = add('scope'), o = add('output'); w(s, a); w(a, o); w(a, b); }).r.issues.filter((x) => /shows nothing/.test(x.msg)).length;
+  check('Scope warning: one scope after another warns once; a second route to the Output, or a dead end, does not', sc(false) === 1 && sc(true) === 0 && dead === 0, [sc(false), sc(true), dead]);
+  // F10: only the styles that are sized by the chord say so
+  const arp = (style) => build((add, w) => { const c = add('chords', { mode: 'turns' }), a = add('arp', { style }); w(c, a); return { a }; });
+  check('Arpeggiate: a fixed style does not claim to follow the chord', ['0 1 2', '2 1 0', '0 1 2 1'].every((st) => { const x = arp(st); return arpFollows(x.g, x.ids.a); }) && !(() => { const x = arp('0 2 1 2'); return arpFollows(x.g, x.ids.a); })());
+  // F11: a note name without its octave is not a list the filter can read
+  const nf = build((add, w) => { const n = add('notetext', { text: 'c g' }), f = add('notefilter', { pcs: [true] }); w(n, f); return { f }; });
+  check('Note filter: "c g" (no octaves) is not a list it can read', noteFilterSource(nf.g, nf.ids.f).state === 'other' && !/mask\("c g"\)/.test(nf.r.code), nf.r.code);
+  const hm = build((add, w) => { const n = add('notetext', { text: 'c g' }), s = add('synth', { wave: 'piano' }), h2 = add('harmonics', { scope: 'some', base: 'user', accentNotes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), o = add('output'); w(n, s); w(s, h2); w(h2, o); });
+  check('Harmonics: no "plain tone" warning when the mask cannot be built', !hm.r.issues.some((x) => /plain tone/.test(x.msg)), hm.r.issues.map((x) => x.msg));
+  // F12: the rhythm Mixer warning only counts strips that play
+  const mx = (muted) => build((add, w) => { const a = add('rhythm'), b = add('rhythm'), m = add('mixer', { n: 2, strips: [{ vol: 0.2, pan: 0.5, mute: muted, solo: false }, { vol: 1, pan: 0.5, mute: false, solo: false }] }), s = add('sample', { name: 'bd' }), o = add('output'); w(a, m, 'in1'); w(b, m, 'in2'); w(m, s); w(s, o); }).r.issues.filter((x) => /rhythm cable/.test(x.msg)).length;
+  check('Mixer on a rhythm cable: a muted strip with a fader setting does not trigger the warning', mx(false) === 1 && mx(true) === 0, [mx(false), mx(true)]);
 }
 
 process.exit(failures ? 1 : 0);

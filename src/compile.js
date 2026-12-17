@@ -84,10 +84,10 @@ export function audibleLimit(g, n, picked = null) {
   return { cutoff, lowestHz: Math.round(lowestHz * 10) / 10, maxHarmonic: upTo(lowestHz), pickedHz: lowestPickedHz && Math.round(lowestPickedHz * 10) / 10, maxHarmonicPicked: lowestPickedHz ? upTo(lowestPickedHz) : upTo(lowestHz) };
 }
 
-// Every Bank sample or Source whose sound reaches module `id`, through any cable and any module in between (a Stack, a Mixer, a Fast with two inputs ...).
+// Every Bank sample or Source whose sound is heard at module `id`, through any sound cable and any module in between (a Stack, a Mixer, a Fast with two inputs ...).
 export function soundsUpstream(g, id) {
   const seen = new Set(), out = [], todo = [id];
-  while (todo.length && seen.size < 400) { const c = todo.pop(); if (seen.has(c)) continue; seen.add(c); for (const w of g.wires) if (w.to.node === c) { const u = nodeById(g, w.from.node); if (u) { if (u.type === 'sample' || u.type === 'samplesource') out.push(u); else todo.push(u.id); } } }
+  while (todo.length && seen.size < 400) { const c = todo.pop(); if (seen.has(c)) continue; seen.add(c); for (const w of g.wires) if (w.to.node === c && !w.to.port.startsWith('p:') && w.to.port !== 'order' && w.to.port !== 'kick') { const u = nodeById(g, w.from.node); if (u && !(u.muted && MUTE_KIND[u.type] === 'silence')) { if (u.type === 'sample' || u.type === 'samplesource') out.push(u); else todo.push(u.id); } } }   // only cables that carry sound: not a number cable, the Arrange order, a Duck's trigger, or a muted source
   return out;
 }
 // What a Slice really cuts, in one place for the compiler and the picture. Strudel's slice lets a begin or end already on the sound win over its own, so a trimmed sound cannot simply be sliced:
@@ -131,11 +131,11 @@ function ownArpChords(g, cn, an) {
 // whether an Arpeggiate takes its count of notes from each chord, so its "chord notes" dial does nothing
 export function arpFollows(g, node) {
   const w = wiresInto(g, node.id, 'in')[0], cn = w && nodeById(g, w.from.node);
-  return (node.params.style !== 'custom' && !!ownArpChords(g, cn, node) && cn.params.mode === 'turns');
+  return (['0 1 2', '2 1 0', '0 1 2 1'].includes(node.params.style) && !!ownArpChords(g, cn, node) && cn.params.mode === 'turns');
 }
 // text a Note filter or Harmonics can read: plain note names and chords of them, not numbers or other words
 function plainNoteText(text) {
-  if (/(^|[\s\[<,])-?\d/.test(text) || /[a-z]{2,}/i.test(text.replace(/[a-g][#b]?-?\d/gi, ''))) return false;   // numbers or other words: not plain note names
+  if (/(^|[\s\[<,])-?\d/.test(text) || /[a-z]/i.test(text.replace(/[a-g][#b]?-?\d/gi, ''))) return false;   // a number on its own, a word, or a note name without its octave (c, g)   // numbers or other words: not plain note names
   if (/,/.test(text.replace(/\[[a-g][#b]?-?\d(?:\s*,\s*[a-g][#b]?-?\d)+\]/gi, ''))) return false;   // stacks that are not a plain chord
   return true;
 }
@@ -252,7 +252,7 @@ function compileBoard(g, reserved) {
       const base = compileNode(src, depth, true);
       if (!base) return null;
       const mm = { node: src.id, role: 'fn' };
-      if (src.params.mode === 'multiply') return [...base, S(`.mul(${fmt(value)})`, { ...mm, note: `.mul(${fmt(value)}) multiplies the macro by this knob's own setting (${fmt(value)}), so the knob keeps its balance and the macro scales it.` })];
+      if (src.params.mode === 'multiply') return [...base, S(`.mul(${spec.thirds ? ratio(value) : fmt(value)})`, { ...mm, note: `.mul(${spec.thirds ? ratio(value) : fmt(value)}) multiplies the macro by this knob's own setting (${spec.thirds ? ratio(value) : fmt(value)}), so the knob keeps its balance and the macro scales it.` })];
       const [lo, hi] = spec.fresh || [spec.min, spec.max];   // notes sweep two octaves, not the whole keyboard
       return [...base, S(`${spec.log ? '.pow(3)' : ''}.range(${fmt(lo)}, ${fmt(hi)})`, { ...mm, note: `.range(${fmt(lo)}, ${fmt(hi)}) stretches the macro (0 to 1) across this knob's whole range${spec.log ? '; .pow(3) bends it so the low end gets more room, like the knob does' : ''}.` })];
     }
@@ -580,9 +580,20 @@ function compileBoard(g, reserved) {
         const up = input(n, 'in', depth, inline);
         if (!up) return silent(n, 'watch');
         const id = scopeId(g, n);
-        { const seen = new Set([n.id]), todo = [n.id]; let later = false;   // only one analyser stays on a sound: a Scope further along takes it over
-          while (todo.length && !later) { const at = todo.pop(); for (const w of g.wires) if (w.from.node === at && !seen.has(w.to.node)) { seen.add(w.to.node); todo.push(w.to.node); if (nodeById(g, w.to.node)?.type === 'scope') later = true; } }
-          if (later) issues.push({ node: n.id, msg: 'This Scope shows nothing: another Scope further along the same path takes the sound over. Keep one of them.' }); }
+        {   // only one analyser stays on a played sound: a Scope further along takes it over. Warn only when every played route from here to the Output goes through another Scope
+          let clear = false, takenOver = false;
+          const walk = (at, viaScope, seen) => {
+            for (const w of g.wires) {
+              if (w.from.node !== at || seen.has(w.to.node)) continue;
+              const nx = nodeById(g, w.to.node); if (!nx) continue;
+              const scoped = viaScope || nx.type === 'scope';
+              if (nx.type === 'output') { if (scoped) takenOver = true; else clear = true; continue; }
+              walk(nx.id, scoped, new Set([...seen, nx.id]));
+            }
+          };
+          walk(n.id, false, new Set([n.id]));
+          if (takenOver && !clear) issues.push({ node: n.id, msg: 'This Scope shows nothing: another Scope further along the same path takes the sound over. Keep one of them.' });
+        }
         return chain(up, [[S(`.analyze(${id})`, { ...m, role: 'fn', note: `analyze(${id}) sends a copy of this sound to analyser ${id}, which the Scope module draws.` })]], depth, inline);
       }
       case 'synth': {
@@ -610,7 +621,7 @@ function compileBoard(g, reserved) {
         const trig = input(n, 'in', depth, true);
         if (!trig && wiresInto(g, n.id, 'in').length) return silent(n, 'rhythm');
         const name = String(p.name ?? '').trim();
-        if (!name) return silent(n, 'sound', 'No sound is picked — silent. Pick one on the card.');
+        if (!name) { issues.push({ node: n.id, msg: 'No sound is picked — silent. Pick one on the card.' }); mutedOut.add(n.id); return null; }   // silent on purpose, so Sequence and Arrange keep its turn as a rest (a blank part must not shorten the song)
         const base = [S('s(', { ...m, role: 'fn', note: `s("${name}") plays the sample(s) named inside. Mini-notation: *2 repeats, [a b] squeezes steps into one, ~ rests.` }), S(q(name), { ...m, role: 'mini' }), S(')', m)];
         if (trig && /[\s*\[\]~<>!?@(,]/.test(name.trim())) {
           const rhythmy = /[*\[\]~<>!?@(]/.test(name);
@@ -781,7 +792,7 @@ function compileBoard(g, reserved) {
         const wired = [];
         for (let i = 1; i <= p.n; i++) if (wiresInto(g, n.id, 'in' + i).length) wired.push(i);
         const anySolo = wired.some((i) => strips[i - 1]?.solo);
-        const args = [];
+        const args = [], heardStrips = [];   // the strips that really contributed code (not muted, not silenced by a solo)
         for (const i of wired) {
           const st = strips[i - 1] || { vol: 1, pan: 0.5 };
           if (st.mute || (anySolo && !st.solo)) continue;
@@ -791,10 +802,10 @@ function compileBoard(g, reserved) {
           const mm = { ...m, role: 'knob', key: 'strips', step: i - 1 };
           if (st.vol !== 1) calls.push([S(`.postgain(${fmt(st.vol)})`, { ...mm, note: `postgain(${fmt(st.vol)}) is this strip's fader: it scales the part after its effects (1 = unchanged).` })]);
           if (st.pan !== 0.5) calls.push([S(`.pan(${fmt(st.pan)})`, { ...mm, note: `pan(${fmt(st.pan)}) is this strip's pan: 0 left, 0.5 middle, 1 right. It replaces any pan the part set itself.` })]);
-          args.push(chain(tagParts(a, 'mix', n.id + ':in' + i), calls, depth + 1, false));
+          args.push(chain(tagParts(a, 'mix', n.id + ':in' + i), calls, depth + 1, false)); heardStrips.push(i);
         }
         if (!args.length) { if (wired.length) mutedOut.add(n.id); else issues.push({ node: n.id, msg: 'Mixer has nothing plugged into it — silent' }); return null; }
-        if (outType(g, n.id) === 'trigger' && wired.some((i) => (strips[i - 1]?.vol ?? 1) !== 1 || (strips[i - 1]?.pan ?? 0.5) !== 0.5)) issues.push({ node: n.id, msg: 'Mixer is on a rhythm cable, so only mute and solo work: the faders and pans are lost. Mix after the sounds to set levels.' });
+        if (outType(g, n.id) === 'trigger' && heardStrips.some((i) => (strips[i - 1]?.vol ?? 1) !== 1 || (strips[i - 1]?.pan ?? 0.5) !== 0.5)) issues.push({ node: n.id, msg: 'Mixer is on a rhythm cable, so only mute and solo work: the faders and pans are lost. Mix after the sounds to set levels.' });
         const parts = [S('stack(', { ...m, role: 'fn', note: 'stack(a, b) plays the parts at the same time; each strip adds its own .postgain() (fader) and .pan(). Muted strips, and strips silenced by a solo, are left out.' })];
         args.forEach((a, i) => { parts.push(NL(depth + 1), ...a); if (i < args.length - 1) parts.push(S(',', m)); });
         parts.push(NL(depth), S(')', m));
@@ -916,8 +927,8 @@ function compileBoard(g, reserved) {
         if (some) {
           const src = accentSource(n);
           maskOf = src && src.ok ? (hi, lo) => noteMask(src.node, picked, hi, lo) : null;
-          if (maskOf && p.base === 'user' && instWave && !DRAWABLE.has(instWave)) issues.push({ node: n.id, msg: `Harmonics: the ${instWave} sound cannot be kept on the other notes. In this mode every note is a wave drawn from bars, so the notes you did not pick play as a plain tone. Use a sine, sawtooth, square or triangle Instrument to keep their sound.` });
           if (!maskOf || maskOf(1, 0) === null) { issues.push({ node: n.id, msg: `Harmonics: "only some notes" needs the Instrument plugged straight into a Melody Sequencer or a Note Pattern with plain note names${src && !src.ok ? ' (' + src.why + ')' : ''}, so the extra harmonics are left out.` }); maskOf = null; }
+          if (maskOf && p.base === 'user' && instWave && !DRAWABLE.has(instWave)) issues.push({ node: n.id, msg: `Harmonics: the ${instWave} sound cannot be kept on the other notes. In this mode every note is a wave drawn from bars, so the notes you did not pick play as a plain tone. Use a sine, sawtooth, square or triangle Instrument to keep their sound.` });
         }
         {   // a low-pass filter in front takes the high harmonics away: say so, because then the bars seem to do nothing
           const lim = audibleLimit(g, n, picked.size ? picked : null), useAcc = !!maskOf;

@@ -1037,7 +1037,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         const rt = sa ? str(sa) : null, mm = rt === null ? null : /^x\*(\d+)(?:\?([0-9.]+))?$/.exec(rt.trim());
         if (mm) {
           const steps = Number(mm[1]), drop = mm[2] === undefined ? 0 : Number(mm[2]);
-          if (steps >= 1 && steps <= 16 && drop >= 0 && drop <= 1 && Number.isInteger(loop) && loop >= 0 && loop <= 99) {
+          if (steps >= 1 && steps <= 16 && drop >= 0 && drop <= 1 && Math.abs(drop - Number(drop.toFixed(3))) < 1e-9 && Number.isInteger(loop) && loop >= 0 && loop <= 99) {
             const rr = add('randrhythm', { steps, density: +(1 - drop).toFixed(4), loop }, S.stmt);
             wire(rr, target, port);
             return;

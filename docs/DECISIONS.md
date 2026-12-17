@@ -895,3 +895,10 @@ The owner's 59-module board used Color modules that did nothing visible outside 
 - **Cables.** A cable leaving a painted module takes that colour (`--t`), and so do its moving dots. Other cables keep their type colour.
 - **Test.** "Color lines" in `scripts/verify.mjs`.
 - **Background tint (D137 addendum).** A module on a coloured line gets the line's hue in its body at the same saturation and lightness as every module (`hsl(H 20% 19%)` to `hsl(H 20% 14%)`, border `hsl(H 19% 28%)`): class `tinted` and `--nh` set in `sync()`. A grey or white line has no hue and keeps the usual body. Arrange sections and Mixer channels take the hue of the line plugged into each input (`--sec-hue-N`).
+
+## D138: Blank sound keeps its turn; sparse rhythms keep their hits (2026-12-16, handoff 0029)
+
+- A Source with no sound picked now counts as silent on purpose (like a muted one), so Arrange and Sequence write it as a rest (`s("~")`) and the other sections keep their cycles. The "No sound is picked" warning stays.
+- A pasted `x*N?P` rhythm becomes a Random Rhythm module only when the module would write the same probability (up to three decimals). Otherwise it stays a Hit Pattern with the text as written, so `?0.9999` no longer turns into `?1` and silence.
+- Tests: "Blank Source in arrange / cat" and "Sparse rhythm keeps its exact hits" in `scripts/verify.mjs`.
+- **The other ten findings (0029 F3 to F12).** Rates: an exact third is written `1/3`, anything else as a decimal; the code panel edits `1/3` and the master volume. The Slice picture counts only sounds that are heard. A Scope is called silent only when every played route to the Output passes another Scope. A note name without its octave is not a readable list. Envelope handles never overwrite a setting that has a cable on it.

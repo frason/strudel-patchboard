@@ -214,8 +214,8 @@ export function createCodePanel(parent, { onHover, onEdit, onNudge, choicesOf, o
     clearTimeout(idle);
     if (!pending) return;
     const p = pending; pending = null;
-    const text = view.state.doc.sliceString(p.from, p.to).trim(), v = Number(text);
-    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text) || !Number.isFinite(v)) return revert();
+    const text = view.state.doc.sliceString(p.from, p.to).trim(), fr = /^(\d+)\/(\d+)$/.exec(text), v = fr ? (Number(fr[2]) ? Number(fr[1]) / Number(fr[2]) : NaN) : Number(text);
+    if (!(fr || /^-?(\d+\.?\d*|\.\d+)$/.test(text)) || !Number.isFinite(v)) return revert();
     lastEdit = { node: p.seg.node, key: p.seg.key, step: p.seg.step };
     queued = null;
     onEdit?.({ seg: p.seg, call: p.call, value: v });

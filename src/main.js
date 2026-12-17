@@ -55,7 +55,7 @@ import { parseMidi, pickGrid, isMidiFile } from './midifile.js';
 import { cleanParams, LIMITS } from './validate.js';
 import { flipSource } from './sourceswitch.js';
 import { getAI, setAI, clearAI, consumeAiNotice, AI_MODELS, askAI, extractCode, stripCode, reviewPrompt, parseReply, lintStarter, STARTER_SYSTEM, REFINE_SYSTEM, REVIEW_SYSTEM } from './ai.js';
-import { defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank, ENV_KEYS, soundEnv } from './modules.js';
+import { thirdStops, defaultParams, FM_ALGORITHMS, fmLinkKey, SCALES, MELODY_TEMPLATES, DRUM_PRESETS, FM_PRESETS, SOMETIMES_FNS, EVERY_FNS, pitchModel, X_STATES, parseX, leafAt, stepHas, CATEGORIES, MODULES, MUTE_KIND, NOTE_NAMES, MAX_TRACKS, resizeTracks, resizeCells, fmt, cellNotes, noteRank, ENV_KEYS, soundEnv } from './modules.js';
 import { effectiveKey, makeNode, nodeById, wiresFrom, duckStrips, wiresInto, uid, validateShape, normalize, whyNot, clone, insertPlan, spliceInto, removeNodesBridged } from './graph.js';
 
 // Link to this app's source code (the AGPL asks public copies to offer it). Fill in once the repository exists.
@@ -401,6 +401,11 @@ function codeEdit({ seg, call, value, dir, big }) {
   let next = value;
   if (nudge) {
     const cur = Number(n.params[seg.key]);
+    if (spec.thirds && !nudge.big) {   // the same stops as the dial: ordinary steps and every third between them
+      const stops = thirdStops(spec, { min: lo, max: hi }), found = nudge.dir > 0 ? stops.find((s) => s > cur + 1e-6) : stops.reverse().find((s) => s < cur - 1e-6);
+      if (found !== undefined) hooks.setParam(n.id, seg.key, found);
+      return;
+    }
     next = spec.log && lo > 0 ? cur * (1 + 0.015 * (nudge.big ? 5 : 1)) ** nudge.dir : cur + nudge.dir * step * (nudge.big ? 10 : 1);
     next = Math.round(next / step) * step;
     if (next === cur) next = cur + nudge.dir * step;

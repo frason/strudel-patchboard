@@ -15,7 +15,14 @@ export const PATTERN_TYPES = ['notes', 'trigger', 'sound'];
 // a rate as the code writes it: thirds stay exact ("1/3"), because three decimals would drift against the beat
 export function ratio(v) {
   const n = Number(v), t = n * 3;
-  return Number.isFinite(n) && Math.abs(t - Math.round(t)) < 1e-4 && Math.round(t) % 3 ? `${Math.round(t)}/3` : fmt(v);
+  return Number.isFinite(n) && Math.abs(t - Math.round(t)) < 1e-9 && Math.round(t) % 3 ? `${Math.round(t)}/3` : fmt(v);
+}
+// the values a dial with thirds can land on: its ordinary steps, and every third between them
+export function thirdStops(spec, range) {
+  const out = [];
+  for (let v = Math.ceil(range.min / spec.step) * spec.step; v <= range.max + 1e-9; v += spec.step) out.push(Number(v.toFixed(6)));
+  for (let k = Math.ceil(range.min * 3); k <= range.max * 3; k++) if (k % 3) out.push(k / 3);
+  return out.sort((a, b) => a - b);
 }
 export function fmt(v) {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN;

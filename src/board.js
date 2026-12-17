@@ -2,7 +2,7 @@
 import { fmStructure } from './fmsignals.js';
 import { copiesOf } from './mymodules.js';
 import { sliceCut, sliceCuts, soundsUpstream, arpFollows } from './compile.js';
-import { paramName, plainName, ratio, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
+import { thirdStops, paramName, plainName, ratio, soundHas, MUTE_KIND, cellNotes, noteRank as pitchRank, pitchModel, SCALES, parseX, leafAt, stepHas, heldSteps, playedNotes, viewFor, slotWidth, xLabel, MODULES, PORT_TYPES, NOTE_NAMES, fmt, portsOf, CATEGORIES, PALETTE_GROUPS, DRUM_PRESETS, MELODY_TEMPLATES, parseArrangeOrder, withOrderLen, FM_WAVE_NAMES, OWAVE, fmWaveFn, ENV_KEYS } from './modules.js';
 import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
@@ -77,13 +77,6 @@ function toVal(spec, range, t) {
   const step = spec.step || 0.01;
   v = Math.round(v / step) * step;
   return Math.min(max, Math.max(min, Number(v.toFixed(6))));
-}
-// the values a dial with thirds can land on: its ordinary steps, and every third between them
-function thirdStops(spec, range) {
-  const out = [];
-  for (let v = Math.ceil(range.min / spec.step) * spec.step; v <= range.max + 1e-9; v += spec.step) out.push(Number(v.toFixed(6)));
-  for (let k = Math.ceil(range.min * 3); k <= range.max * 3; k++) if (k % 3) out.push(k / 3);
-  return out.sort((a, b) => a - b);
 }
 const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 function toT(spec, range, v) {
@@ -685,7 +678,11 @@ function foldSummary(node, g) {
     case 'fm': { const ops = fmStructure(p).rows.length - 1; /* the modulators that actually reach the note, however they are routed */ const routes = Object.keys(p).filter((k) => /^r\d\d$/.test(k) && p[k] > 0).length; return `decay ${fmt(p.decay)} · sustain ${fmt(p.sustain)} · ${ops} modulator${ops === 1 ? '' : 's'}${routes ? ' · ' + routes + ' extra route' + (routes > 1 ? 's' : '') : ''}${[p.fb1, p.fb2, p.fb3, p.fb4].some((v) => v > 0) ? ' · feedback' : ''}`; }
     case 'compressor': return `knee ${fmt(p.knee)} · attack ${fmt(p.attack)} · release ${fmt(p.release)}`;
     case 'output': return `${p.mvol !== 1 ? 'volume ' + fmt(p.mvol) + ' · ' : ''}${p.beats} beats/cycle · master effects ${p.mphaser > 0 || p.mtrem > 0 ? 'on' : 'off'}`;
-    case 'arrange': return `${p.n} sections · ${p.lens.slice(0, p.n).reduce((a, x) => a + x, 0)} cycles`;
+    case 'arrange': {   // a Number Pattern on "order" decides the total, so count that
+      const ow = g && wiresInto(g, node.id, 'order')[0], os = ow && nodeById(g, ow.from.node);
+      if (os && os.type === 'numpat') { const plan = parseArrangeOrder(os.params.text, p.n, p.lens); return `${p.n} sections · ${plan.items.reduce((a, x) => a + x.len, 0)} cycles (set by the order)`; }
+      return `${p.n} sections · ${p.lens.slice(0, p.n).reduce((a, x) => a + x, 0)} cycles`;
+    }
     case 'drums': return `${p.steps} steps · ${p.bank || 'no bank'}`;
     default: return 'settings';
   }
@@ -1875,7 +1872,7 @@ export function createBoard(root, store, hooks) {
     const A = spec(K.a), D = spec(K.d), S = spec(K.s), R = spec(K.r), AMT = spec(K.amt);
     const peakOf = (p) => (AMT ? Math.max(0.12, Math.min(1, p[K.amt] / AMT.max)) : 1);   // how tall the top corner is (the filter's amount; always full for loudness)
     const paramsOf = () => (store.graph.nodes.find((x) => x.id === node.id) || node).params;
-    const set = (k, v) => { if (paramsOf()[k] !== v) hooks.setParam(node.id, k, v); };
+    const set = (k, v) => { if (wiresInto(store.graph, node.id, 'p:' + k).length) return; if (paramsOf()[k] !== v) hooks.setParam(node.id, k, v); };   // a setting with a cable on it follows the cable: dragging its handle must not overwrite the saved value
     const wOf = (t, sp) => Math.max(2, SEG * Math.sqrt(Math.max(0, t) / sp.max));            // seconds -> pixels (square-root scale, so short times stay draggable)
     const tOf = (dx, sp) => { const t = sp.max * (Math.max(0, dx) / SEG) ** 2; const q = t < 0.1 ? 0.001 : 0.01; return Math.min(sp.max, Math.max(sp.min ?? 0, Math.round(t / q) * q)); };
     const yOf = (l) => BASE - l * (BASE - TOP);
@@ -2067,22 +2064,27 @@ export function createBoard(root, store, hooks) {
     const orderNote = h('div', { class: 'arr-order', hidden: true });
     // With a Number Pattern on "order" the order decides everything: this strip shows each step of it (a section for some cycles), and dragging an edge rewrites the pattern
     const orderStrip = h('div', { class: 'arr-strip arr-ordered', hidden: true, title: 'the order from the Number Pattern, as wide as its cycles; drag a right edge to change a length (it rewrites the pattern), double-click to type one' });
+    // The columns stay mounted from one paint to the next (only their numbers change), so a drag keeps its pointer capture and its grip while the pattern is rewritten under it
     const paintOrder = (os, plan) => {
       const items = plan.items, total = items.reduce((a, x) => a + x.len, 0);
       const setTokLen = (tok, v) => { const cur = nodeById(store.graph, os.id)?.params.text; const t = withOrderLen(cur, tok, Math.min(ARR_MAX, Math.max(1, v))); if (t !== cur) hooks.setParam(os.id, 'text', t); };
-      orderStrip.replaceChildren(...items.map((it, i) => {
-        const lab = h('span', { class: 'arr-lab' }, String(it.len));
-        const grip = h('span', { class: 'arr-grip', tabindex: '0', role: 'slider', 'aria-label': `cycles in step ${i + 1} (section ${String.fromCharCode(64 + it.sec)})`, 'aria-valuenow': it.len, title: 'drag to change how many cycles this step lasts (or focus it and use the arrow keys)' });
-        grip.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'ArrowRight' || k.key === 'ArrowUp') { k.preventDefault(); setTokLen(it.tok, it.len + (k.shiftKey ? 10 : 1)); } else if (k.key === 'ArrowLeft' || k.key === 'ArrowDown') { k.preventDefault(); setTokLen(it.tok, it.len - (k.shiftKey ? 10 : 1)); } });
-        const blk = h('div', { class: 'arr-block' }, h('span', { class: 'arr-sec' }, String.fromCharCode(64 + it.sec)), lab, grip);
-        const col = h('div', { class: 'arr-col', style: `--hue: var(--sec-hue-${it.sec - 1}, ${((it.sec - 1) * 57 + 200) % 360})`, title: `section ${String.fromCharCode(64 + it.sec)}, ${it.len} cycles` }, blk);
+      const mkCol = () => {
+        const st = { it: null, i: 0, items: [], total: 0 };   // read live by every handler: the latest paint
+        const lab = h('span', { class: 'arr-lab' });
+        const grip = h('span', { class: 'arr-grip', tabindex: '0', role: 'slider', title: 'drag to change how many cycles this step lasts (or focus it and use the arrow keys)' });
+        const secLab = h('span', { class: 'arr-sec' });
+        grip.addEventListener('keydown', (k) => { k.stopPropagation(); const it = st.it; if (k.key === 'ArrowRight' || k.key === 'ArrowUp') { k.preventDefault(); setTokLen(it.tok, it.len + (k.shiftKey ? 10 : 1)); } else if (k.key === 'ArrowLeft' || k.key === 'ArrowDown') { k.preventDefault(); setTokLen(it.tok, it.len - (k.shiftKey ? 10 : 1)); } });
+        const blk = h('div', { class: 'arr-block' }, secLab, lab, grip);
+        const col = h('div', { class: 'arr-col' }, blk);
+        col._st = st; col._lab = lab; col._grip = grip; col._sec = secLab;
         grip.addEventListener('pointerdown', (e) => {
           e.stopPropagation(); e.preventDefault();
-          const before = items.slice(0, i).reduce((a, x) => a + x.len, 0), others = total - it.len, box = orderStrip.getBoundingClientRect();
+          const start = { ...st, it: { ...st.it } }, before = start.items.slice(0, start.i).reduce((a, x) => a + x.len, 0), others = start.total - start.it.len, box = orderStrip.getBoundingClientRect();
           grip.setPointerCapture(e.pointerId);
           const x0 = e.clientX, move = (ev) => {
-            if (i === items.length - 1) { setTokLen(it.tok, Math.round(it.len + ((ev.clientX - x0) / box.width) * total)); return; }   // the last step, as in the strip above
-            const f = Math.min(0.9995, Math.max(0, (ev.clientX - box.left) / box.width)); setTokLen(it.tok, Math.round((f * others - before) / (1 - f)));
+            const tok = st.it.tok;   // the step's text as it is now (it changes as the pattern is rewritten)
+            if (start.i === start.items.length - 1) { setTokLen(tok, Math.round(start.it.len + ((ev.clientX - x0) / box.width) * start.total)); return; }   // the last step, as in the strip above
+            const f = Math.min(0.9995, Math.max(0, (ev.clientX - box.left) / box.width)); setTokLen(tok, Math.round((f * others - before) / (1 - f)));
           };
           const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
           grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
@@ -2090,14 +2092,27 @@ export function createBoard(root, store, hooks) {
         blk.addEventListener('pointerdown', (e) => e.stopPropagation());
         blk.addEventListener('dblclick', (e) => {
           e.stopPropagation();
+          const it = st.it;
           const inp = h('input', { class: 'arr-num', type: 'number', min: 1, max: ARR_MAX, value: it.len });
-          inp.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'Enter') inp.blur(); if (k.key === 'Escape') { inp.value = it.len; inp.blur(); } });
-          inp.addEventListener('blur', () => { if (inp.value !== '') setTokLen(it.tok, Number(inp.value)); inp.remove(); lab.style.display = ''; });
+          inp.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'Enter') inp.blur(); if (k.key === 'Escape') { inp.value = st.it.len; inp.blur(); } });
+          inp.addEventListener('blur', () => { if (inp.value !== '') setTokLen(st.it.tok, Number(inp.value)); inp.remove(); lab.style.display = ''; });
           lab.style.display = 'none'; blk.prepend(inp); inp.focus(); inp.select();
         });
-        col.style.flexGrow = it.len;
         return col;
-      }));
+      };
+      const have = [...orderStrip.children];
+      while (have.length < items.length) { const c = mkCol(); have.push(c); orderStrip.append(c); }
+      while (have.length > items.length) have.pop().remove();
+      items.forEach((it, i) => {
+        const col = have[i], st = col._st, L = String.fromCharCode(64 + it.sec);
+        st.it = it; st.i = i; st.items = items; st.total = total;
+        col.style.setProperty('--hue', `var(--sec-hue-${it.sec - 1}, ${((it.sec - 1) * 57 + 200) % 360})`);
+        col.title = `section ${L}, ${it.len} cycles`;
+        col._sec.textContent = L;
+        if (col._lab.textContent !== String(it.len)) col._lab.textContent = String(it.len);
+        col._grip.setAttribute('aria-label', `cycles in step ${i + 1} (section ${L})`); col._grip.setAttribute('aria-valuenow', it.len);
+        col.style.flexGrow = it.len;
+      });
     };
     ctl.arrange = {
       field,
@@ -2398,7 +2413,7 @@ export function createBoard(root, store, hooks) {
       k.knob.setDisabled(wired);
       k.cell.classList.toggle('wired', wired);
       k.cell.classList.toggle('is-default', !wired && !spec.always && value === spec.def);
-      if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, spec.maxOf ? Math.min(value, range.max) : value);
+      if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, spec.maxOf ? Math.min(value, Math.max(spec.min, spec.maxOf(node.params))) : value);   // what plays: an imported 20 of 24 shows 20 even though the dial only reaches 16
       paintDialName(k.lab, paramLabel(def, spec, node), plainName(node.type, spec, node.params));
       k.cell.querySelector('[role=slider]')?.setAttribute('aria-label', k.lab.textContent);
       k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit && spec.unit !== ':1' ? 'unit: ' + spec.unit : '');
@@ -2477,7 +2492,7 @@ export function createBoard(root, store, hooks) {
     }
     // a Wave or Random cable keeps moving a setting, so a picture can only show an example
     const moving = MODULES[node.type].params.filter((s) => s.wire && s.kind === 'knob' && wiresInto(g, node.id, 'p:' + s.key).length && drivenValue(g, node, s, s.key) === null).map((s) => paramName(s, node.params));
-    const pic = moving.length ? v.el.querySelector('.n-body .fxpicwrap, .n-body canvas.previewcanvas') : null;
+    const pic = moving.length ? v.el.querySelector('.n-body .fxpicwrap, .n-body canvas.previewcanvas, .n-body .envdiagram, .n-body .fmpicwrap, .n-body .pulsewrap') : null;
     let cap = v.el.querySelector('.pic-note');
     if (pic) { if (!cap) cap = h('div', { class: 'pic-note' }); if (cap.previousElementSibling !== pic) pic.after(cap); cap.textContent = `Example: the cable keeps changing ${moving.join(' and ')}.`; }
     else cap?.remove();

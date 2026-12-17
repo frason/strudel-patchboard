@@ -3,8 +3,9 @@ import { MODULES } from './modules.js';
 import { nodeById } from './graph.js';
 
 // Which numbers can be edited: the single plain number in a knob's call, e.g. .lpf(800), .room(0.4), the value in slider(0.5, 0, 1), the tempo in setcpm(120/4)
-const NUM = String.raw`(-?\d*\.?\d+)`;
+const NUM = String.raw`(-?\d*\.?\d+|\d+/\d+)`;   // a plain number, or a whole fraction such as 1/3
 const NUM_PATTERNS = [
+  new RegExp(String.raw`^\.mul\(postgain\(\s*${NUM}\s*\)\)$`),   // the master volume
   new RegExp(String.raw`^\.[A-Za-z_]\w*\(\s*${NUM}\s*\)$`),
   new RegExp(String.raw`^slider\(\s*${NUM}\s*,`),
   new RegExp(String.raw`^setcpm\(\s*(\d+(?:\.\d+)?)\s*/`),
@@ -49,5 +50,6 @@ export function numberTarget(g, seg, call, value) {
   const step = spec.step || 0.01;
   let next = value;
   if (Number.isInteger(step) && step >= 1) next = Math.round(next);
+  if (spec.thirds && Math.abs(next * 3 - Math.round(next * 3)) < 1e-3) return { id: n.id, key: seg.key, value: clamp(Math.round(next * 3) / 3, lo, hi) };   // a typed 1/3 stays an exact third (rounding it to four places would drift against the beat)
   return { id: n.id, key: seg.key, value: r4(clamp(next, lo, hi)) };
 }
