@@ -885,3 +885,13 @@ The owner's 59-module board (5 Scopes, 2 Punchcards, 4 Orbits) showed "notes ski
 - Punchcards, Spiral and Wheel asked the pattern for five cycles of events 60 times a second.
 
 Fixes (no look changes): a cable that already has a dot starting within 90 ms gets no second one (and at most 80 dots at once); a cable's shape is sampled once into 25 points that the dots move along; one light-up per module per hop; the views ask the pattern once per cycle and keep the answer until the cycle, board or code changes (`engine.patternNow()`). Same board, 30 seconds: 0 long tasks, 0 late notes. Not tested on the owner's machine or a phone.
+
+## D137: A Color module paints its whole line (2026-12-16)
+
+The owner's 59-module board used Color modules that did nothing visible outside Piano Roll and Punchcard.
+
+- **Scope** now draws in its Color's tint like the other views.
+- **Lines.** `colorLines(graph)` in `src/graph.js` finds, for each unmuted Color module with a `#rrggbb` colour, the modules that belong only to its line: downstream targets whose every input comes from the line, and upstream sources whose every output goes into it. The first Color to claim a module keeps it. Shared modules (a Key feeding several lines) and joins (Stack, Output) stay unpainted. `board.js` sets each module's `--cat` accent from it, so the header stripe, lit cells and selection follow the colour.
+- **Cables.** A cable leaving a painted module takes that colour (`--t`), and so do its moving dots. Other cables keep their type colour.
+- **Test.** "Color lines" in `scripts/verify.mjs`.
+- **Background tint (D137 addendum).** A module on a coloured line gets the line's hue in its body at the same saturation and lightness as every module (`hsl(H 20% 19%)` to `hsl(H 20% 14%)`, border `hsl(H 19% 28%)`): class `tinted` and `--nh` set in `sync()`. A grey or white line has no hue and keeps the usual body. Arrange sections and Mixer channels take the hue of the line plugged into each input (`--sec-hue-N`).

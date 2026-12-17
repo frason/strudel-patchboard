@@ -26,7 +26,7 @@ import { soundIconSvg, hasSoundIcon, soundGlyph } from './soundicons.js';
 import { icon } from './icons.js';
 import { buildFxRack } from './fxrack.js';
 import { buildMixer } from './mixer.js';
-import { effectiveKey, makeNode, nodeById, outType, whyNot, wiresInto, uid, flowOrder, legalTargets, legalSources, insertPlan } from './graph.js';
+import { colorLines, effectiveKey, makeNode, nodeById, outType, whyNot, wiresInto, uid, flowOrder, legalTargets, legalSources, insertPlan } from './graph.js';
 
 const SNAP = 24;
 const NS = 'http://www.w3.org/2000/svg';
@@ -47,6 +47,14 @@ export function h(tag, attrs = {}, ...kids) {
 }
 // Nothing typed into this app is an address, a card or a login: browsers and password managers must not offer to fill any text box (a search box was offered the person's payment cards).
 // autocomplete="off" alone is ignored by some of them, so the box also gets the opt-out marks the common managers read. The search boxes are type=search: Safari does not offer cards in those.
+// the hue (0-360) of a '#rrggbb' colour, or null for a grey or white one that has no hue
+function hueOfHex(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d < 0.12) return null;
+  const hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return Math.round(((hh * 60) + 360) % 360);
+}
 function noAutofill(el) {
   if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
   el.setAttribute('autocorrect', 'off'); el.setAttribute('autocapitalize', 'off');
@@ -1150,6 +1158,7 @@ export function createBoard(root, store, hooks) {
   }
   function drawCables() {
     const g = store.graph;
+    const lines = colorLines(g);
     const seen = new Set();
     for (const w of g.wires) {
       const ga = hiddenGroup(w.from.node), gb = hiddenGroup(w.to.node);
@@ -1194,6 +1203,7 @@ export function createBoard(root, store, hooks) {
       const d = getPrefs().cables === 'step' ? stepPath(a, b) : cablePath(a, b);
       e.cab.setAttribute('d', d); e.hit.setAttribute('d', d);
       e.grp.dataset.type = outType(g, w.from.node) || 'sound';
+      { const lc = lines.get(w.from.node); if (lc) e.grp.style.setProperty('--t', lc); else e.grp.style.removeProperty('--t'); }   // a cable leaving a module of a coloured line takes that line's colour
       const label = w.to.port.startsWith('p:') ? 'number → ' + w.to.port.slice(2) : e.grp.dataset.type;
       if (e.lt.textContent !== label) { e.lt.textContent = label; e.lr.setAttribute('width', label.length * 5.6 + 12); e.lr.setAttribute('x', -(label.length * 5.6 + 12) / 2); }
       try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.add.setAttribute('transform', `translate(${pt.x},${pt.y})`); } catch { /* not laid out yet */ }
@@ -1393,7 +1403,7 @@ export function createBoard(root, store, hooks) {
     el.classList.toggle('muted', !!node.muted);
     if (!inHeader) {
       const inRail = h('div', { class: 'rail rail-in' });
-      ins.forEach((p, i) => inRail.append(h('div', { class: 'rail-row' + (node.type === 'arrange' || node.type === 'mixer' ? ' arr-in' : ''), style: node.type === 'arrange' || node.type === 'mixer' ? `--hue: ${(i * 57 + 200) % 360}` : '' }, makeJack(p), makeQ(p), h('span', { class: 'rail-label' }, p.label))));
+      ins.forEach((p, i) => inRail.append(h('div', { class: 'rail-row' + (node.type === 'arrange' || node.type === 'mixer' ? ' arr-in' : ''), style: node.type === 'arrange' || node.type === 'mixer' ? `--hue: var(--sec-hue-${i}, ${(i * 57 + 200) % 360})` : '' }, makeJack(p), makeQ(p), h('span', { class: 'rail-label' }, p.label))));
       const outRail = def.out ? h('div', { class: 'rail rail-out' }, h('div', { class: 'rail-row' }, h('span', { class: 'rail-label' }, 'out'), makeJack('out'))) : null;
       el.append(h('div', { class: 'ports' }, inRail, h('span', { class: 'sp' }), outRail));
     }
@@ -2009,7 +2019,7 @@ export function createBoard(root, store, hooks) {
       const grip = h('span', { class: 'arr-grip', title: 'drag to change how many cycles this section lasts (or focus it and use the arrow keys)', tabindex: '0', role: 'slider', 'aria-label': 'cycles in section ' + (i + 1) });
       grip.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'ArrowRight' || k.key === 'ArrowUp') { k.preventDefault(); setLen(i, (paramsOf().lens[i] ?? 4) + (k.shiftKey ? 10 : 1)); } else if (k.key === 'ArrowLeft' || k.key === 'ArrowDown') { k.preventDefault(); setLen(i, (paramsOf().lens[i] ?? 4) - (k.shiftKey ? 10 : 1)); } else if (k.key === 'Enter') { k.preventDefault(); blk.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); } });
       const blk = h('div', { class: 'arr-block' }, lab, grip);
-      const col = h('div', { class: 'arr-col', style: `--hue: ${(i * 57 + 200) % 360}`, title: 'section ' + (i + 1) }, blk);
+      const col = h('div', { class: 'arr-col', style: `--hue: var(--sec-hue-${i}, ${(i * 57 + 200) % 360})`, title: 'section ' + (i + 1) }, blk);
       grip.addEventListener('pointerdown', (e) => {
         e.stopPropagation(); e.preventDefault();
         const p0 = paramsOf(), n = p0.n, lens0 = [...p0.lens];
@@ -2065,7 +2075,7 @@ export function createBoard(root, store, hooks) {
         const grip = h('span', { class: 'arr-grip', tabindex: '0', role: 'slider', 'aria-label': `cycles in step ${i + 1} (section ${String.fromCharCode(64 + it.sec)})`, 'aria-valuenow': it.len, title: 'drag to change how many cycles this step lasts (or focus it and use the arrow keys)' });
         grip.addEventListener('keydown', (k) => { k.stopPropagation(); if (k.key === 'ArrowRight' || k.key === 'ArrowUp') { k.preventDefault(); setTokLen(it.tok, it.len + (k.shiftKey ? 10 : 1)); } else if (k.key === 'ArrowLeft' || k.key === 'ArrowDown') { k.preventDefault(); setTokLen(it.tok, it.len - (k.shiftKey ? 10 : 1)); } });
         const blk = h('div', { class: 'arr-block' }, h('span', { class: 'arr-sec' }, String.fromCharCode(64 + it.sec)), lab, grip);
-        const col = h('div', { class: 'arr-col', style: `--hue: ${((it.sec - 1) * 57 + 200) % 360}`, title: `section ${String.fromCharCode(64 + it.sec)}, ${it.len} cycles` }, blk);
+        const col = h('div', { class: 'arr-col', style: `--hue: var(--sec-hue-${it.sec - 1}, ${((it.sec - 1) * 57 + 200) % 360})`, title: `section ${String.fromCharCode(64 + it.sec)}, ${it.len} cycles` }, blk);
         grip.addEventListener('pointerdown', (e) => {
           e.stopPropagation(); e.preventDefault();
           const before = items.slice(0, i).reduce((a, x) => a + x.len, 0), others = total - it.len, box = orderStrip.getBoundingClientRect();
@@ -2822,6 +2832,19 @@ export function createBoard(root, store, hooks) {
       v.sig = sigOf(n);
       syncNode(v, n);
     }
+    const lines = colorLines(g);   // a Color module paints the modules on its line (same hue as its colour)
+    for (const [id, v] of views) { const c = lines.get(id); if (c) v.el.style.setProperty('--cat', c); else v.el.style.removeProperty('--cat');
+      const hue = c ? hueOfHex(c) : null;   // the body takes the line's hue at the usual saturation and lightness; a grey or white line has no hue and keeps the usual body
+      if (hue == null) { v.el.classList.remove('tinted'); v.el.style.removeProperty('--nh'); } else { v.el.classList.add('tinted'); v.el.style.setProperty('--nh', String(hue)); } }
+    // Arrange and Mixer: each section / channel takes the hue of the line plugged into its input (a grey or white line keeps the usual hue)
+    for (const n of g.nodes) {
+      if (n.type !== 'arrange' && n.type !== 'mixer') continue;
+      const v = views.get(n.id); if (!v) continue;
+      portsOf(n).filter((p) => p.dir === 'in' && !p.param).forEach((p, i) => {
+        const src = wiresInto(g, n.id, p.id)[0], hex = src && lines.get(src.from.node), hue = hex && hueOfHex(hex);
+        if (hue == null) v.el.style.removeProperty('--sec-hue-' + i); else v.el.style.setProperty('--sec-hue-' + i, String(hue));
+      });
+    }
     hint.style.display = g.nodes.length ? 'none' : '';
     paintFlow();
     wasFlow = flowMode(); paintViewUI();
@@ -2980,6 +3003,7 @@ export function createBoard(root, store, hooks) {
       if (!L || L.d !== d) { const len = e.cab.getTotalLength(), pts = []; for (let i = 0; i <= 24; i++) { const q = e.cab.getPointAtLength((len * i) / 24); pts.push({ x: q.x, y: q.y }); } pulseLens.set(e.cab, L = { d, len, pts }); }
       const el = svg('circle', { r: 5, class: 'pulse', cx: -99, cy: -99 });
       el.dataset.type = e.grp.dataset.type;
+      { const lc = e.grp.style.getPropertyValue('--t'); if (lc) el.style.setProperty('--t', lc); }
       el.style.opacity = 0;
       pulseLayer.append(el);
       pulses.push({ el, path: e.cab, pts: L.pts, t0, dur });

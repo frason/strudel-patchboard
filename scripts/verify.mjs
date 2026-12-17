@@ -4237,6 +4237,15 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   check('Import: a scale that changes as the song goes (<C2:phrygian!7 D2:phrygian>) is a Key with a scale-changes text, the octave stays in the text, and a Chord Sequencer on it says it uses the first key', (() => { const k = imp('$: n("0 2 4").scale("<C2:minor!3 D2:minor>").s("sawtooth")').graph; const t = k.nodes.find((n) => n.type === 'key'); const c = compile(k).code; return t && t.params.prog === '<C2:minor!3 D2:minor>' && /\.scale\("<C2:minor!3 D2:minor>"\)/.test(c) && !/transpose/.test(c); })());
   check('Import: a whole pattern that is one bracket ([a b c d]*2) is read as that many steps', (() => { const m = imp('$: note("[c3 e3 g3]*2").s("sawtooth")').graph.nodes.find((n) => n.type === 'melody'); return m && m.params.steps === 6; })());
   check('Import: Strudel .color("magenta") becomes a Color module (#ff00ff) that writes the colour back and plays the same', one.nodes.find((n) => n.type === 'color')?.params.color === '#ff00ff' && /\.color\("#ff00ff"\)/.test(compile(one).code));
+  check('Color lines: a Color module paints its own line (back and on), not a shared Key or the Stack and Output that join lines, and a muted Color paints nothing', await (async () => {
+    const { colorLines } = await import('../src/graph.js');
+    const mk = (t, p = {}) => makeNode(t, 0, 0, p), key = mk('key'), m1 = mk('melody'), s1 = mk('synth'), c1 = mk('color', { color: '#ff0000' }), m2 = mk('melody'), s2 = mk('synth'), c2 = mk('color', { color: '#00ff00' }), st = mk('stack'), out = mk('output');
+    const W = (a, b, p = 'in') => ({ id: a.id + b.id + p, from: { node: a.id, port: 'out' }, to: { node: b.id, port: p } });
+    const g = { v: 1, nodes: [key, m1, s1, c1, m2, s2, c2, st, out], wires: [W(key, m1, 'key'), W(key, m2, 'key'), W(m1, s1), W(s1, c1), W(m2, s2), W(s2, c2), W(c1, st, 'in1'), W(c2, st, 'in2'), W(st, out)] };
+    const L = colorLines(g), same = (ids, c) => ids.every((x) => L.get(x.id) === c);
+    const muted = colorLines({ ...g, nodes: g.nodes.map((n) => (n.id === c1.id ? { ...n, muted: true } : n)) });
+    return same([m1, s1, c1], '#ff0000') && same([m2, s2, c2], '#00ff00') && !L.has(key.id) && !L.has(st.id) && !L.has(out.id) && !muted.has(m1.id) && muted.get(m2.id) === '#00ff00';
+  })());
   check('Import: an unknown colour name is still left out with a note, and the line still plays', imp('$: s("bd").color("notacolour")').report.notes.some((x) => /color/.test(x)) && !imp('$: s("bd").color("notacolour")').graph.nodes.some((n) => n.type === 'color'));
   check('Import: a line that cannot start with a plain sound stays whole (no half-split)', (() => { const g = imp('$: n("<0 1>").scale("<C:major Xx:minor>").add(note(12)).lpf(400)').graph; return g.nodes.some((n) => n.type === 'codesource') && !g.nodes.some((n) => n.type === 'filter'); })());
   check('Delay "level:time:feedback" in one string is read as the three dials', (() => { const d = imp('$: s("bd").delay("0.5:0.25:0.4")').graph.nodes.find((n) => n.type === 'delay'); return d && d.params.mix === 0.5 && d.params.time === 0.25 && d.params.feedback === 0.4; })());

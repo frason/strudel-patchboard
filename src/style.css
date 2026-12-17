@@ -1608,3 +1608,7 @@ body select.beats-sel:not([multiple]):not([size]) { padding-right: 20px; backgro
 .fp-pick:focus-visible { stroke: #fff; stroke-width: 1.5; }
 .fm-knobs { border-bottom: 1px solid #1b242d; }
 .fm-envhead { padding: 0 8px 2px; font-size: 11px; color: var(--dim); }
+
+/* a module on a coloured line: the same body as every module (saturation 20%, lightness 19% to 14%) in the line's hue */
+.node.tinted { background: linear-gradient(hsl(var(--nh) 20% 19%), hsl(var(--nh) 20% 14%)); }
+.node.tinted:not(.selected) { border-color: hsl(var(--nh) 19% 28%); }

@@ -785,7 +785,7 @@ export const MODULES = {
   color: {
     title: 'Color', cat: 'effect', out: 'sound',
     inputs: [{ id: 'in', type: ['sound'], label: 'sound', required: true }],
-    blurb: 'Paints this part in the Piano Roll, Punchcard and other views after it. It never changes the sound: .color("#e879c9").',
+    blurb: 'Paints this part in the Piano Roll, Punchcard, Scope and other views after it. It never changes the sound: .color("#e879c9").',
     params: [{ key: 'color', label: 'color', kind: 'color', def: '#e879c9' }],
   },
   orbit: {

@@ -22,6 +22,30 @@ export function makeNode(type, x, y, params = {}) {
 }
 
 export const nodeById = (g, id) => g.nodes.find((n) => n.id === id);
+
+// A Color module paints its whole line: every module that belongs only to that line, going back (what feeds it) and on (what it feeds).
+// A module that also serves another line (a shared Key, a Stack or Output that joins several lines) is not part of any one line, and another Color module ends a line.
+// Returns Map(node id -> '#rrggbb'). A module claimed by one Color is not taken by a later one.
+export function colorLines(g) {
+  const out = new Map(), isColor = (n) => n.type === 'color' && !n.muted && /^#[0-9a-f]{6}$/.test(String(n.params.color));
+  const from = new Map(), into = new Map();
+  for (const w of g.wires) { (from.get(w.from.node) || from.set(w.from.node, []).get(w.from.node)).push(w.to.node); (into.get(w.to.node) || into.set(w.to.node, []).get(w.to.node)).push(w.from.node); }
+  const type = new Map(g.nodes.map((n) => [n.id, n.type]));
+  for (const c of g.nodes.filter(isColor)) {
+    if (out.has(c.id)) continue;
+    const S = new Set([c.id]);
+    const free = (id) => !S.has(id) && !out.has(id) && type.get(id) && type.get(id) !== 'color';
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const id of [...S]) {
+        for (const t of from.get(id) || []) if (free(t) && (into.get(t) || []).every((x) => S.has(x))) { S.add(t); changed = true; }
+        for (const s of into.get(id) || []) if (free(s) && (from.get(s) || []).every((x) => S.has(x))) { S.add(s); changed = true; }
+      }
+    }
+    for (const id of S) out.set(id, c.params.color);
+  }
+  return out;
+}
 export const portOf = (g, nodeId, portId) => {
   const n = nodeById(g, nodeId);
   return n ? portsOf(n).find((p) => p.id === portId) : undefined;

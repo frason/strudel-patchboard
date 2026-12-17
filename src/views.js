@@ -197,7 +197,7 @@ export function createViews({ board, store, engine, getEvaluated }) {
     const W = canvas.width, H = canvas.height;
     const spectrum = node.params.style === 'spectrum';
     const data = engine.analyser(spectrum ? 'frequency' : 'time', scopeId(g, node));
-    ctx.strokeStyle = spectrum ? '#4cc3f0' : '#78d68b';
+    ctx.strokeStyle = tintOf(g, node.id) || (spectrum ? '#4cc3f0' : '#78d68b');   // a Color module before it paints the line
     ctx.lineWidth = 2;
     ctx.beginPath();
     if (!data || !data.length) { ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); return; }

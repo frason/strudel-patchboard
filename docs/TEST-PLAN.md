@@ -999,7 +999,7 @@ A rack of effects in one module: reverb, delay, distortion, phaser and tremolo. 
 
 <details><summary><b>M-color</b> Color: 1 parameters</summary>
 
-Paints this part in the Piano Roll, Punchcard and other views after it. It never changes the sound: .color("#e879c9").
+Paints this part in the Piano Roll, Punchcard, Scope and other views after it. It never changes the sound: .color("#e879c9").
 
 | ID | Parameter | Kind | Range or options | Default | Writes |
 |---|---|---|---|---|---|
