@@ -44,6 +44,21 @@ function tintOf(g, id) {
   return null;
 }
 
+// Which $: lines of the code a module's upstream chain is written in: the indexes of the lines, in the order they are written (the order Strudel registers them in).
+// null when the lines cannot be told apart (the count of $: labels is not the count Strudel registered), so the caller asks the whole song instead.
+export function linesFor(g, nodeId, segments, count) {
+  const starts = segments.filter((x) => x.role === 'label').map((x) => x.from).sort((x, y) => x - y);
+  if (!starts.length || starts.length !== count) return null;
+  const mine = upstream(g, nodeId); mine.add(nodeId);
+  const set = new Set();
+  for (const x of segments) {
+    if (x.role === 'label' || x.role === 'off' || !mine.has(x.node) || x.from < starts[0]) continue;   // 'off' is a muted line written as a comment: it is not one of the lines Strudel runs
+    let i = 0; while (i + 1 < starts.length && starts[i + 1] <= x.from) i++;
+    set.add(i);
+  }
+  return [...set].sort((x, y) => x - y);
+}
+
 export function createViews({ board, store, engine, getEvaluated }) {
   let raf = null, idleDrawn = false;
 
@@ -244,7 +259,48 @@ export function createViews({ board, store, engine, getEvaluated }) {
     const pat = engine.patternNow();
     if (kept.cycle !== cycle || kept.pat !== pat || kept.g !== g || kept.seg !== seg) kept = { cycle, pat, g, seg, roll: null, wide: null, items: new Map() };
     return kept;
-  }
+  };
+  // The wide drawings (Punchcard, Spiral, Pitch wheel) read a stretch of events around now. Asking for it at once from the whole song cost 30-45 ms on a fast computer and
+  // over 300 ms on a slow one, once every cycle, which made the page stall and the notes skip (D141). So now (D142):
+  //  - a view asks only the $: lines its own upstream modules are in (the pattern of each line is kept by the engine), not the whole song;
+  //  - only for the stretch it draws (a punchcard shows two cycles, the wheel one);
+  //  - one eighth of a cycle at a time, nearest to now first, at most one eighth per view per drawn frame, kept while the pattern and the board stay the same;
+  //  - and not at all while the view is off the screen.
+  // An event belongs to the eighth where it begins, so none is counted twice.
+  const SLICES = 8;
+  const WINDOW = { punchcard: [0.75, 1.75], spiral: [2.25, 0.85], pitchwheel: [1.5, 0.25] };   // cycles before and after now that the drawing reads (with a margin)
+  let cyc = { pat: null, g: null, seg: null, keys: new Map(), lines: new Map(), ver: 0 };
+  const resetCyc = (pat, g, seg) => { if (cyc.pat !== pat || cyc.g !== g || cyc.seg !== seg) cyc = { pat, g, seg, keys: new Map(), lines: new Map(), ver: cyc.ver + 1 }; };
+  // which $: lines this view's modules are written in (null = ask the whole song: the lines cannot be told apart)
+  const linesOf = (g, node, segments) => {
+    if (!cyc.lines.has(node.id)) cyc.lines.set(node.id, linesFor(g, node.id, segments, engine.lineCount()));
+    return cyc.lines.get(node.id);
+  };
+  const wideHaps = (g, node, segments, now) => {
+    resetCyc(engine.patternNow(), g, segments);
+    const idx = linesOf(g, node, segments), key = idx ? idx.join(',') : 'all';
+    let st = cyc.keys.get(key); if (!st) cyc.keys.set(key, st = { by: new Map(), ver: 0 });
+    const [back, fwd] = WINDOW[node.type] || [3, 2], first = Math.floor((now - back) * SLICES), last = Math.floor((now + fwd) * SLICES), here = Math.floor(now * SLICES);
+    let next = null;
+    for (let i = first; i <= last; i++) if (!st.by.has(i) && (next === null || Math.abs(i + 0.5 - here) < Math.abs(next + 0.5 - here))) next = i;
+    if (next !== null) {
+      const a = next / SLICES, z = (next + 1) / SLICES, raw = idx ? engine.linesHaps(idx, a, z) : engine.haps(a, z);
+      st.by.set(next, raw.filter((h) => h.whole && h.whole.begin.valueOf() >= a && h.whole.begin.valueOf() < z)); st.ver++;
+    }
+    for (const k of [...st.by.keys()]) if (k < first - SLICES) st.by.delete(k);
+    const out = [];
+    for (let i = first; i <= last; i++) { const h = st.by.get(i); if (h) for (const x of h) out.push(x); }
+    return { haps: out, ver: st.ver };
+  };
+  // a view that is off the screen draws nothing and asks for nothing (one observer for all of them; a view counts as seen until the browser says otherwise)
+  const seen = new WeakMap(), watched = new Set(); let io = null, sweep = 0;
+  const onScreen = (canvas) => {
+    if (typeof IntersectionObserver === 'undefined') return true;
+    if (!io) io = new IntersectionObserver((es) => { for (const e of es) seen.set(e.target, e.isIntersecting); });
+    if (!seen.has(canvas)) { seen.set(canvas, true); watched.add(canvas); io.observe(canvas); }
+    return seen.get(canvas);
+  };
+  const forgetGone = () => { for (const c of watched) if (!c.isConnected) { io.unobserve(c); watched.delete(c); } };
   let frameNo = 0;
   function frame() {
     raf = requestAnimationFrame(frame);
@@ -269,12 +325,12 @@ export function createViews({ board, store, engine, getEvaluated }) {
     idleDrawn = false;
     const g = store.graph;
     const now = engine.nowCycle();
-    const wide = cv.some((c) => ['punchcard', 'spiral', 'pitchwheel'].includes(c.type));
     const segments = getEvaluated().segments, k = keep(Math.floor(now), g, segments);
-    const haps = cv.some((c) => c.type === 'pianoroll') ? (k.roll ||= engine.haps(Math.floor(now), Math.floor(now) + 1)) : [];
-    const whapss = wide ? (k.wide ||= engine.haps(Math.floor(now) - 3, Math.floor(now) + 2)) : [];
-    const itemsOf = (node) => { let it = k.items.get(node.id); if (!it) k.items.set(node.id, it = collect(g, node, whapss, segments)); return it; };
-    for (const c of cv) {
+    if (++sweep % 300 === 0 && io) forgetGone();
+    const shown = cv.filter((c) => onScreen(c.canvas));
+    const haps = shown.some((c) => c.type === 'pianoroll') ? (k.roll ||= engine.haps(Math.floor(now), Math.floor(now) + 1)) : [];
+    const itemsOf = (node) => { const wh = wideHaps(g, node, segments, now); let it = k.items.get(node.id); if (!it || it.ver !== wh.ver) k.items.set(node.id, it = Object.assign(collect(g, node, wh.haps, segments), { ver: wh.ver })); return it; };
+    for (const c of shown) {
       const node = g.nodes.find((n) => n.id === c.id);
       if (!node) continue;
       if (c.type === 'pianoroll') drawRoll(c.canvas, g, node, haps, now, segments);

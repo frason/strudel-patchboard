@@ -1,5 +1,5 @@
 // Strudel is the only clock. We hand it the compiled code string and tap the events it schedules.
-import { initStrudel, initAudio, webaudioOutput, getAudioContext, samples, evalScope, ref, getAnalyzerData, superdough, getSuperdoughAudioController, soundMap, getSampleBuffer, aliasBank } from '@strudel/web';
+import { Pattern, initStrudel, initAudio, webaudioOutput, getAudioContext, samples, evalScope, ref, getAnalyzerData, superdough, getSuperdoughAudioController, soundMap, getSampleBuffer, aliasBank } from '@strudel/web';
 import { approvedPacks, validPack, cleanPack } from './packs.js';
 import DRUM_ALIASES from './drum-aliases.json';
 import { REC_MAX_SECONDS } from './wav.js';
@@ -157,6 +157,7 @@ registerProcessor('pb-rec', PbRec);`;
 export function createEngine() {
   const late = { count: 0, at: 0, by: 0 };   // notes that reached the audio player after their moment had passed (they are skipped, with only a console message)
   let repl = null;
+  let lines = [];   // the pattern of each $: line of the code that is playing, in the order they are written (the views ask only the lines they belong to, D142)
   let starting = null;
   bindPlayerClock(() => repl?.scheduler?.cps ?? 0.5, () => repl?.scheduler?.now?.() ?? 0);   // lets an offline query put the player's tempo hook back after it runs (snapshot.js)
   let playing = false;
@@ -216,6 +217,7 @@ export function createEngine() {
         setStatus('loading', 'loading sounds…');
         const r = await initStrudel({
           defaultOutput,
+          beforeEval: () => { lines = []; const orig = Pattern.prototype.p; Pattern.prototype.p = function (id) { lines.push(this); return orig.call(this, id); }; },   // runs after Strudel put its own p() in place, and again with the next evaluation
           onEvalError: (e) => setStatus('error', e.message),
           prebake: async () => {
             await evalScope({ sliderWithID: makeSliderWithID(ref) });
@@ -409,6 +411,8 @@ export function createEngine() {
     cps: () => repl?.scheduler?.cps ?? 0.5,   // (also given to snapshot.js below, so an offline query can put the player's clock hook back)
     // the live pattern and clock, for the display-only views
     nowCycle: () => { try { return repl?.scheduler?.now?.() ?? 0; } catch { return 0; } },
+    lineCount: () => lines.length,
+    linesHaps: (idx, a, b) => { try { const out = []; for (const i of idx) for (const h of lines[i].queryArc(a, b)) out.push(h); return out; } catch { return []; } },
     patternNow: () => repl?.state?.pattern ?? null,   // which pattern is playing: a view can keep what it asked of it until this changes
     haps: (a, b) => { try { return repl?.state?.pattern?.queryArc(a, b) ?? []; } catch { return []; } },
     analyser: (kind, id) => { try { return getAnalyzerData(kind, id); } catch { return null; } },

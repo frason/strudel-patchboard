@@ -923,3 +923,31 @@ A shared 59-module techno board (two ladder-filter synths with distortion, delay
 - **Measured** on the board above (local, headless pane): before, 8 skipped notes and about 40 long stalls over 80 seconds; after it eased to step 1, none in the next 40 seconds. Drawing itself costs about 0.5 ms a frame, so part of the saving is the cable dots and the highlight work around each note, and the rest is the audio nodes themselves, which this does not change.
 - **Tests.** `scripts/verify.mjs`, "Strain" (steps, the 8-second spacing, the calm-down, reset), run with a fake clock.
 
+## D141: The wide drawings ask the pattern for a small slice at a time (2026-12-17)
+
+After D140 a deployed build still skipped notes (18 in 82 seconds) with the drawing already at its slowest step, so drawing was not the cause. Timing the page showed it: Punchcard, Spiral and Pitch wheel asked the pattern for five cycles of events at once, every cycle. On the shared 59-module board that one query took 30-45 ms on a fast computer, so over 300 ms on a slow one: exactly the 150-365 ms stalls in the health text, once every cycle, each one long enough for Strudel to skip notes. (Handing a note to the audio player costs about 0.06 ms; it was not that.)
+
+- **Change.** `src/views.js`: the five cycles are asked for one eighth of a cycle at a time, nearest to now first, at most one eighth per drawn frame, each kept while the pattern and the board stay the same. An event belongs to the eighth where it begins, so none counts twice. A new cycle costs eight small queries (a few ms each) instead of one large one; after a change the drawing fills in over a few frames.
+- **Measured** on the shared board (local pane): before, 14 long stalls (50-165 ms) and 1-35 late notes in 40 seconds even at the slowest drawing step; after, 0 stalls and 0 late notes in 40 seconds with the drawing never needing to ease.
+- **Still true.** The pattern is also asked by the audio scheduler in small slices; that cost is Strudel's own and was not changed. D140 stays as the safety net for boards that are still too heavy.
+
+## D142: The wide drawings ask only their own line, only for what they draw, and only while on screen (2026-12-17)
+
+Follow-up to D141. Slicing made each query small, but every wide view still asked the whole song (all `$:` lines) and filtered afterwards. Three changes, in the order the owner chose:
+
+- **Only the view's own `$:` lines.** The engine keeps the pattern of each `$:` line of the code that is playing (a `p()` that notes `this`, put in place in Strudel's `beforeEval` hook, which runs right after Strudel installs its own). `linesFor` in `src/views.js` works out which lines a view's upstream modules are written in from the code segments (the `$:` labels in order; a muted line is written as a comment and is not counted). If the number of labels does not match what Strudel registered, the view asks the whole song as before. On the shared board one punchcard line costs about 1 ms a cycle against 5 ms for the whole song. Tests run the real Strudel: the lines together play exactly what the whole song plays, random parts included.
+- **Only what it draws.** A punchcard reads 0.75 cycles back and 1.75 ahead, the wheel 1.5 back, the spiral 2.25 back (before: five cycles for all).
+- **Not while off the screen.** One IntersectionObserver tells which view canvases are visible; an off-screen view draws nothing and asks nothing (Scope, Piano Roll, Punchcard, Spiral, Wheel). It counts as visible until the browser says otherwise, and views that left the page are forgotten.
+- **Measured** (shared board, local pane): 0 late notes and 0 stalls in 35 s with the whole board fitted into view and every drawing running; the punchcards and scopes still draw their events.
+- **Not done.** The Piano Roll still asks the whole song once a cycle (only while one is on screen).
+
+## D143: Changing the board no longer redraws every cable (2026-12-17)
+
+An audit for leaks and wasted work on the shared 59-module board. **No leak found:** over four minutes of playing the heap sawtooths between 82 and 95 MB with the DOM flat at about 9,000 elements and the cable dots capped; 25 board swaps and 300 knob tweaks left the DOM and heap where they were. **A real cost found instead:** every change to the board (a knob tweak, a swap) took about 98 ms, 55 ms of it in `drawCables()`.
+
+- **Cause.** Layout thrashing: for each of the 59 cables it read the jack positions from the page (`getBoundingClientRect`) and then wrote the path, so the browser laid out the whole board again for every cable, and it did that for every cable on every change, including a knob that moves nothing.
+- **Fix** (`src/board.js`). All ends are read first, with the board's own rectangle read once, then the cables are written; and a cable whose path, kind, colour, module types and port did not change is left alone (a signature kept on the cable). The cable kind is worked out once per module per pass.
+- **Measured** on the same board: a knob tweak 98 ms to 31 ms (that includes an 8 ms wait in the measuring loop), a board swap about 160 ms to 51 ms. Dragging a module benefits the same way.
+- **Tests.** `scripts/ui-interactions.mjs`, "Cables": a knob leaves both paths identical, moving a module rewrites both cables plugged into it, removing and adding a wire.
+- **Left for later, in order of size.** Still in each change: `syncNode` for all 59 modules (about 10 ms) and the code panel (about 8 ms); the board has about 160 elements per module, so a big board could build only the modules near the screen; ResizeObservers are created for some text boxes and the sequencer grid without being disconnected (no growth seen in the swap test, so not proven a leak).
+

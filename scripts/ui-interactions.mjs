@@ -128,6 +128,23 @@ await ev(`document.activeElement.blur(); document.getElementById('modules-toggle
 await key('Escape', 'Escape', 27); await key('k', 'KeyK', 75, META); await sleep(400);
 check('Cmd+K with the list hidden opens the add-module box with the cursor in it', /add-search/.test(await ev(`document.activeElement.className`)), await ev(`document.activeElement.className`));
 
+// ---------- Cables: only a cable whose ends changed is rewritten (D143) ----------
+await ev(`(async()=>{ const G = await import('/src/graph.js'); window.__app.store.update((g)=>{ g.nodes=[]; g.wires=[]; const a=G.makeNode('sample',20,20,{name:'bd*2'}); a.id='CA'; const b=G.makeNode('reverb',520,160,{room:0.3}); b.id='CB'; const c=G.makeNode('output',1000,20,{bpm:120,beats:4}); c.id='CC'; g.nodes.push(a,b,c); g.wires.push({id:'cw1',from:{node:'CA',port:'out'},to:{node:'CB',port:'in'}},{id:'cw2',from:{node:'CB',port:'out'},to:{node:'CC',port:'in'}}); }); })()`);
+await sleep(1200);
+const d0 = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('g.wire > path.cable')].map(x=>x.getAttribute('d')))`));
+await ev(`window.__app.hooks.setParam('CB','room',0.8)`); await sleep(400);
+const d1 = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('g.wire > path.cable')].map(x=>x.getAttribute('d')))`));
+await ev(`window.__app.store.update((g)=>{ g.nodes.find(n=>n.id==='CB').x = 640; g.nodes.find(n=>n.id==='CB').y = 420; })`); await sleep(500);
+const d2 = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('g.wire > path.cable')].map(x=>x.getAttribute('d')))`));
+check('Cables: two cables are drawn, each with a path', d0.length === 2 && d0.every((d) => /^M[\d.-]+ [\d.-]+ C/.test(d)), JSON.stringify(d0));
+check('Cables: turning a knob leaves both cable paths exactly as they were', JSON.stringify(d0) === JSON.stringify(d1), JSON.stringify([d0, d1]));
+check('Cables: moving a module rewrites both cables that are plugged into it', d2[0] !== d1[0] && d2[1] !== d1[1], JSON.stringify([d1, d2]));
+await ev(`window.__app.store.update((g)=>{ g.wires = g.wires.filter(w=>w.id!=='cw1'); })`); await sleep(400);
+const n3 = await ev(`document.querySelectorAll('g.wire > path.cable').length`);
+check('Cables: removing a wire removes its cable and keeps the other', n3 === 1, String(n3));
+await ev(`window.__app.store.update((g)=>{ g.wires.push({id:'cw3',from:{node:'CA',port:'out'},to:{node:'CB',port:'in'}}); })`); await sleep(400);
+check('Cables: a wire added again is drawn', (await ev(`document.querySelectorAll('g.wire > path.cable').length`)) === 2);
+
 console.log(fails ? `\n${fails} FAILED` : '\nall ok');
 ws.close(); stop();
 process.exit(fails ? 1 : 0);

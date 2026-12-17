@@ -4424,4 +4424,36 @@ arrange(
   const keep = s.level; s.trouble(); s.reset(); check('Strain: reset goes straight back to step 0', keep === 0 && s.level === 0);
 }
 
+// A view asks only the $: lines it belongs to (D142)
+{
+  const { linesFor } = await import('../src/views.js');
+  const N = (id, type, params = {}) => ({ id, type, x: 0, y: 0, params });
+  const W = (i, from, to, port = 'in') => ({ id: 'w' + i, from: { node: from, port: 'out' }, to: { node: to, port } });
+  // two lines into one Output: a drum line ending in a Punchcard, and a bass line ending in a Scope
+  const g = { v: 1, nodes: [N('d', 'sample', { name: 'bd*2' }), N('pc', 'punchcard'), N('b', 'sample', { name: 'sd*4' }), N('sc', 'scope', { style: 'wave' }), N('o', 'output', { bpm: 120, beats: 4 })],
+    wires: [W(1, 'd', 'pc'), W(2, 'b', 'sc'), W(3, 'pc', 'o'), W(4, 'sc', 'o')] };
+  const { code, segments } = compile(g);
+  check('Views: the code has the two $: lines the board has', (code.match(/^\$:/gm) || []).length === 2);
+  check('Views: a punchcard belongs to the line it is written in, a scope to the other', JSON.stringify(linesFor(g, 'pc', segments, 2)) === '[0]' && JSON.stringify(linesFor(g, 'sc', segments, 2)) === '[1]');
+  check('Views: a count of lines that does not match what Strudel registered means ask the whole song (null)', linesFor(g, 'pc', segments, 3) === null && linesFor(g, 'pc', [], 0) === null);
+  const gm = { ...g, nodes: g.nodes.map((n) => (n.id === 'd' ? { ...n, muted: true } : n)) }, cm = compile(gm);
+  check('Views: a muted line, which is written as a comment, is not counted as one of the lines', (cm.code.match(/^\$:/gm) || []).length === 1 && JSON.stringify(linesFor(gm, 'sc', cm.segments, 1)) === '[0]');
+  // the real engine: each $: line's own pattern, taken the way the engine takes it (a p() that notes `this`, put in place right before each evaluation), plays exactly what the whole song plays
+  const { repl: mkRepl, Pattern } = await import('@strudel/core');
+  let lines = [];
+  const r2 = mkRepl({ defaultOutput() {}, getTime: () => 0, transpiler, setInterval, clearInterval, onEvalError: (e) => { throw e; },
+    beforeEval: () => { lines = []; const orig = Pattern.prototype.p; Pattern.prototype.p = function (id) { lines.push(this); return orig.call(this, id); }; } });
+  const song = 'setcpm(120/4)\n$: s("bd*2 sd?")\n$: n("0 2 4").s("sawtooth").sometimes(x=>x.add(note(12)))\n$: stack(s("hh*8"), s("cp(3,8)"))\n';
+  await r2.evaluate(song, false);
+  const key = (h) => h.whole.begin.toFraction() + '|' + h.whole.end.toFraction() + '|' + JSON.stringify(Object.fromEntries(Object.entries(h.value).filter(([k]) => k !== 'id').sort()));
+  let same = lines.length === 3;
+  for (const [a, z] of [[0, 1], [3, 4], [7.25, 7.5], [40, 42]]) {
+    const whole = r2.state.pattern.queryArc(a, z).map(key).sort(), parts = lines.flatMap((p) => p.queryArc(a, z)).map(key).sort();
+    if (JSON.stringify(whole) !== JSON.stringify(parts) || !whole.length) same = false;
+  }
+  check('Views: the lines the engine keeps are one per $: line, and together play exactly what the whole song plays (random parts too)', same, [lines.length]);
+  await r2.evaluate('setcpm(120/4)\n$: s("bd")\n', false);
+  check('Views: a new evaluation starts the list again', lines.length === 1);
+}
+
 process.exit(failures ? 1 : 0);

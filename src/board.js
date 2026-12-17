@@ -1129,7 +1129,7 @@ export function createBoard(root, store, hooks) {
   function selectNode(id) { selection.clear(); if (Array.isArray(id)) id.forEach((i) => selection.add(i)); else if (id) selection.add(id); paintSelection(); }
 
   // ---------- jacks & cables ----------
-  function jackPos(nodeId, portId) {
+  function jackPos(nodeId, portId, wr0 = null) {
     const hg = hiddenGroup(nodeId);
     if (hg && groupEls.get(hg.id)?.rect) { const r = groupEls.get(hg.id).rect; return portId === 'out' ? { x: r.x + r.w, y: r.y + r.h / 2 } : { x: r.x, y: r.y + r.h / 2 }; }
     const v = views.get(nodeId);
@@ -1137,7 +1137,7 @@ export function createBoard(root, store, hooks) {
     let j = v.el.querySelector(`.jack[data-port="${CSS.escape(portId)}"]`);
     if (!j || !j.offsetParent) j = v.el.querySelector('.jack.in:not(.param)') || v.el.querySelector('.jack.out') || j;
     if (!j) return null;
-    const wr = world.getBoundingClientRect(), r = j.getBoundingClientRect();
+    const wr = wr0 || world.getBoundingClientRect(), r = j.getBoundingClientRect();
     return { x: (r.left + r.width / 2 - wr.left) / view.z, y: (r.top + r.height / 2 - wr.top) / view.z };
   }
   const cablePath = (a, b) => {
@@ -1154,15 +1154,22 @@ export function createBoard(root, store, hooks) {
     const r = Math.min(12, Math.abs(dy) / 2, mx - a.x, b.x - mx);
     return `M${a.x} ${a.y} H${mx - r} Q${mx} ${a.y} ${mx} ${a.y + dir * r} V${b.y - dir * r} Q${mx} ${b.y} ${mx + r} ${b.y} H${b.x}`;
   }
+  // Every cable's ends are read from the page first and the cables are written after: reading a position in between writes made the browser lay the whole board out again for each cable
+  // (59 cables, about 9,000 elements: 55 ms a change, D143). A cable whose ends, colour, kind and label did not change is left as it is.
   function drawCables() {
     const g = store.graph;
     const lines = colorLines(g);
     const seen = new Set();
+    const wr = world.getBoundingClientRect(), types = new Map(), kind = (id) => { let t = types.get(id); if (t === undefined) types.set(id, t = outType(g, id) || 'sound'); return t; };
+    const reads = [];
     for (const w of g.wires) {
       const ga = hiddenGroup(w.from.node), gb = hiddenGroup(w.to.node);
       if (ga && ga === gb) continue; // both ends inside one collapsed group
-      const a = jackPos(w.from.node, w.from.port), b = jackPos(w.to.node, w.to.port);
+      const a = jackPos(w.from.node, w.from.port, wr), b = jackPos(w.to.node, w.to.port, wr);
       if (!a || !b) continue;
+      reads.push({ w, a, b });
+    }
+    for (const { w, a, b } of reads) {
       seen.add(w.id);
       let e = wireEls.get(w.id);
       if (!e) {
@@ -1198,10 +1205,13 @@ export function createBoard(root, store, hooks) {
         e = { grp, cab, hit, lab, lr, lt, del, add };
         wireEls.set(w.id, e);
       }
-      const d = getPrefs().cables === 'step' ? stepPath(a, b) : cablePath(a, b);
+      const d = getPrefs().cables === 'step' ? stepPath(a, b) : cablePath(a, b), lc = lines.get(w.from.node), ty = kind(w.from.node);
+      const sig = `${d}|${ty}|${lc || ''}|${nodeById(g, w.from.node)?.type}|${nodeById(g, w.to.node)?.type}|${w.to.port}`;
+      if (e.sig === sig) { e.grp.classList.toggle('selwire', w.id === selectedWire); continue; }   // nothing about this cable changed
+      e.sig = sig;
       e.cab.setAttribute('d', d); e.hit.setAttribute('d', d);
-      e.grp.dataset.type = outType(g, w.from.node) || 'sound';
-      { const lc = lines.get(w.from.node); if (lc) e.grp.style.setProperty('--t', lc); else e.grp.style.removeProperty('--t'); }   // a cable leaving a module of a coloured line takes that line's colour
+      e.grp.dataset.type = ty;
+      { if (lc) e.grp.style.setProperty('--t', lc); else e.grp.style.removeProperty('--t'); }   // a cable leaving a module of a coloured line takes that line's colour
       const label = w.to.port.startsWith('p:') ? 'number → ' + w.to.port.slice(2) : e.grp.dataset.type;
       if (e.lt.textContent !== label) { e.lt.textContent = label; e.lr.setAttribute('width', label.length * 5.6 + 12); e.lr.setAttribute('x', -(label.length * 5.6 + 12) / 2); }
       try { const pt = e.cab.getPointAtLength(e.cab.getTotalLength() / 2); e.lab.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.del.setAttribute('transform', `translate(${pt.x},${pt.y})`); e.add.setAttribute('transform', `translate(${pt.x},${pt.y})`); } catch { /* not laid out yet */ }
