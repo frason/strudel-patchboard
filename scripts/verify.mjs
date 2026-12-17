@@ -3666,9 +3666,9 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   const same = JSON.stringify(await evs(song)) === JSON.stringify(await evs(back));
   check('Macros: the imported song plays the same events as the song with its own helpers over 4 cycles (real Strudel engine)', same && (await evs(back)).length > 10);
   const no = (c) => expandMacros(c).why;
-  check('Macros: a default argument, ??, a condition, an object, a lookup and a block body are refused with a reason, and the song stays as written',
-    /default argument/.test(no('register("a", (x = 1, pat) => pat.fast(x))\n$: s("bd").a()').get('a')) && /"\?\?"|\?\?/.test(no('let f = (a) => s(a ?? "bd")\n$: f("x")').get('f')) && /condition/.test(no('let f = (a) => (a ? s("bd") : s("sd"))\n$: f(1)').get('f'))
-    && /object/.test(no('let f = (a) => s("bd").gain({x: a}.x)\n$: f(1)').get('f')) && /lookup/.test(no('let o = [1,2]\nlet f = (a) => s("bd").gain(o[a])\n$: f(1)').get('f')) && /block/.test(no('let f = (a) => { return s(a) }\n$: f("bd")').get('f')) && !expandMacros('let f = (a) => { return s(a) }\n$: f("bd")').changed);
+  check('Macros: a default argument on a registered method, ?? or a condition on a value the song does not fix, an object spread, a lookup and a block body are refused with a reason, and the song stays as written',
+    /default argument/.test(no('register("a", (x = 1, pat) => pat.fast(x))\n$: s("bd").a()').get('a')) && /not fixed/.test(no('let f = (a) => s(a ?? "bd")\n$: f(x)').get('f')) && /condition/.test(no('let f = (a) => (a ? s("bd") : s("sd"))\n$: f(g)').get('f'))
+    && /object/.test(no('let f = (a) => s("bd").gain({...a}.x)\n$: f(1)').get('f')) && /lookup/.test(no('let o = [1,2]\nlet f = (a) => s("bd").gain(o[a])\n$: f(1)').get('f')) && /block/.test(no('let f = (a) => { return s(a) }\n$: f("bd")').get('f')) && !expandMacros('let f = (a) => { return s(a) }\n$: f("bd")').changed);
   check('Macros: a helper that calls itself, one that is not a chain on its pattern, one that uses the pattern twice, and a name defined twice are left alone', /itself/.test(no('register("x", (pat) => pat.x())\n$: s("bd").x()').get('x')) && /chain of calls/.test(no('register("x", (pat) => stack(pat, pat.fast(2)))\n$: s("bd").x()').get('x')) && /more than once/.test(no('register("y", (pat) => pat.fast(2).add(pat))\n$: s("bd").y()').get('y')) && /defined more than once/.test(no('register("z", (pat) => pat.fast(2))\nregister("z", (pat) => pat.fast(3))\n$: s("bd").z()').get('z')));
   const nest = expandMacros('register("up", (pat) => pat.add(note(12)))\nregister("hi", (pat) => pat.up().lpf(2000))\n$: note("c3 e3").hi()\n');
   check('Macros: a helper that uses another helper is written out through both', /pat|=>/.test(nest.code) === false && nest.code.includes('.add(note(12)).lpf(2000)'));
@@ -4308,6 +4308,104 @@ $: bass("c2 [c2 g2]", 1.2).slow(2)
   // F12: the rhythm Mixer warning only counts strips that play
   const mx = (muted) => build((add, w) => { const a = add('rhythm'), b = add('rhythm'), m = add('mixer', { n: 2, strips: [{ vol: 0.2, pan: 0.5, mute: muted, solo: false }, { vol: 1, pan: 0.5, mute: false, solo: false }] }), s = add('sample', { name: 'bd' }), o = add('output'); w(a, m, 'in1'); w(b, m, 'in2'); w(m, s); w(s, o); }).r.issues.filter((x) => /rhythm cable/.test(x.msg)).length;
   check('Mixer on a rhythm cable: a muted strip with a fader setting does not trigger the warning', mx(false) === 1 && mx(true) === 0, [mx(false), mx(true)]);
+}
+
+// Helpers with settings (D139), a real song: "Strudeldudel" by Lennard Voogdt (CC BY-NC-SA), written with helper functions that take default arguments,
+// a destructured settings object, `options.x ?? "default"`, `flag ? a : []`, a `scales` object, register()ed methods and `.when(true, ...)`
+{
+  const { importStrudel } = await import('../src/importer.js');
+  const song = `/*
+@title Strudeldudel
+@by Lennard Voogdt
+@license CC BY-NC-SA
+*/
+setcps(78/60)
+
+register('withAsdr', x => x.attack(saw.range(0, 0.05).fast(6)).decay(rand.range(0.1, 0.3)).sustain(0))
+register('withLpfVib', (a, b, x) => x.lpf(saw.range(a, b).slow(16)).lpq(0).vib(1).vibmod(.1))
+register('mainTempo', x => x.cpm(cpm))
+
+let synth = (noteIndices, { scale = scales.synth, sound = "sawtooth", release = 3 } = {}) => 
+  n(noteIndices)
+  .scale(scale).sound(sound).release(release)
+
+let bassSynth = (noteIndices, options = {}) =>
+  synth(noteIndices, options)
+  .attack(0)
+  .decay("<0.2>")
+  .sustain(0)
+  .withLpfVib(options.lpfA ?? "100", options.lpfB ?? "300")
+  .room(0.1)
+
+let chordSynth = (noteIndices, options = {}) =>
+  synth(noteIndices, options)
+  .withLpfVib(options.lpfA ?? "500", options.lpfB ?? "800")
+  .withAsdr()
+
+let melody = (notesIndices) => notesIndices.n()
+    .sound("gm_electric_guitar_muted, gm_synth_strings_2, gm_overdriven_guitar")
+    .withLpfVib("500", "8000")
+    .pan(rand)
+    .room(1).rsize(15)
+    .attack(0).decay(0.2).sustain(0).release(0)
+
+let scales = {
+  melody: "<F3:major> | <F4:major>",
+  bass: "F2:major", 
+  altMelody: "F5:major",
+  synth: "F3:major:pentatonic",
+}
+
+let intro = stack(
+  sound("brown").gain(0.4),
+  chordSynth("<{0 3 5 2} {0 1 3 5} {0 1 <3!3 5b> 2} {0 1 3 2}>", {release: saw.range(0, 4).slow(16)})
+     .pan("0.1 0.5 0.9").gain(0.8).color('yellow')
+     .lpf(saw.range(0, 500).slow(16))
+)
+
+let part1 = ({ withBass = true}) => stack(
+  sound("brown*2").gain(0.4),
+  chordSynth( "<{0 3 5 2} {0 1 3 5 2 1} {0 1 <3!3 5b> 2} {0 1 3 1 2}>").pan(0).gain(0.3).color('red'),
+  withBass ? bassSynth("<-7(4,8)>", {scale: scales.bass, sound: "gm_synth_bass_2", release: 0.1}).gain(2).color('cyan')
+  ._punchcard({ width: 1800, height: 100}) 
+  : [],
+)
+
+arrange(
+  [16, intro.when(true, x => x.theme("strudelTheme"))],
+  [16, part1({ withBass: true }).when(true, x => x.theme("githubDark"))],
+  [9999, silence.when(true, x => x.theme("strudelTheme"))]
+)
+.fontFamily("x3270")
+`;
+  const r = importStrudel(song), t = r.graph ? r.graph.nodes.map((n) => n.type) : [];
+  check('Import (a real song, Strudeldudel): the helpers are written out, nothing is skipped, and the arrangement, both parts, the bass and its punchcard are modules', !r.error && r.report.skipped.length === 0 && t.includes('arrange') && t.includes('punchcard') && t.filter((x) => x === 'stack').length >= 2 && r.report.notes.some((x) => /chordSynth: a helper/.test(x)), [r.error, r.report.skipped.map((x) => x.reason), t]);
+  const out = r.graph ? compile(r.graph).code : '';
+  // what the song itself plays: its own functions run by Strudel, with the calls that only draw (theme, fontFamily, punchcard) taken out
+  const plain = song.replace(/\.when\(true, x => x\.theme\("[^"]*"\)\)/g, '').replace(/\.fontFamily\("[^"]*"\)/, '').replace(/\._punchcard\(\{[^}]*\}\)/, '');
+  const evs = async (c) => (await evaluate(c, false)).queryArc(0, 36).filter((h) => h.hasOnset()).map((h) => { const v = { ...h.value }; delete v.color; return `${h.whole.begin.toFraction()} ${JSON.stringify(Object.fromEntries(Object.entries(v).sort()))}`; }).sort().join('\n');
+  let a = '', b = '', err = null;
+  try { a = await evs(plain); b = await evs(out); } catch (e) { err = String(e).slice(0, 200); }
+  check('Import (a real song, Strudeldudel): the board plays what the song plays over 36 cycles (every event and control; the silence at the end too)', !err && a.length > 0 && a === b, [err, a.split('\n').length, b.split('\n').length]);
+}
+
+// Helpers with settings (D139): each shape on its own
+{
+  const { expandMacros } = await import('../src/macros.js'), { importStrudel } = await import('../src/importer.js');
+  const events = async (c) => (await evaluate(c, false)).queryArc(0, 4).filter((h) => h.hasOnset()).map((h) => `${h.whole.begin.toFraction()} ${JSON.stringify(Object.fromEntries(Object.entries(h.value).sort()))}`).sort().join('|');
+  const same = async (name, song) => { const r = importStrudel(song); const back = r.graph ? compile(r.graph).code : ''; check(`Helpers with settings: ${name} (imports with nothing skipped, plays the same events over 4 cycles)`, !r.error && r.report.skipped.length === 0 && (await events(song)) === (await events(back)) && (await events(back)).length > 0, [r.error, r.report?.skipped.map((x) => x.reason), back]); };
+  await same('a default argument', 'let f = (a, wave = "sawtooth") => note(a).s(wave)\n$: f("c3 e3")\n$: f("c2", "square")');
+  await same('options with ?? and a default', 'let g = (pat, o = {}) => pat.lpf(o.cut ?? 800).gain(o.vol ?? 0.7)\n$: g(s("bd"), { cut: 300 })\n$: g(s("sd*2"))');
+  await same('a destructured settings object', 'let h = (pat, { cut = 500, q = 2 } = {}) => pat.lpf(cut).lpq(q)\n$: h(s("bd*2"), { q: 5 })');
+  await same('a flag fixed where it is called', 'let part = ({ bass = true }) => stack(s("bd*2"), bass ? s("hh*4").gain(0.5) : s("sd"))\n$: part({ bass: false })\n$: part({ bass: true })');
+  await same('a list of plain values the song defines', 'let scales = { a: "C:major", b: "D:minor" }\n$: n("0 2 4").scale(scales.a).s("sine")\n$: n("0 1").scale(scales.b).s("sine")');
+  await same('.when(true, ...) is the call it applies', '$: s("bd*2").when(true, x => x.gain(0.4))');
+  const nf = expandMacros('let g = (pat, o = {}) => pat.lpf(o.cut ?? 800)\nlet cut = 5\n$: g(s("bd"), { cut: cut })');
+  check('Helpers with settings: a setting that is not written out where the helper is called leaves the helper as it is, with the reason', !/lpf\(800\)/.test(nf.code) && /not fixed/.test(nf.why.get('g') || ''), [...nf.why]);
+  const im = importStrudel('$: s("bd").theme("x").fontFamily("y")');
+  check('Import: theme() and fontFamily() are dropped with a note, not counted as skipped code', im.report.skipped.length === 0 && im.report.notes.filter((x) => /strudel\.cc draws its editor/.test(x)).length === 2, [im.report.skipped.map((x) => x.reason), im.report.notes]);
+  const sil = importStrudel('arrange([2, s("bd*2")], [4, silence])'), sc = sil.graph ? compile(sil.graph).code : '';
+  check('Import: a silence section in arrange() keeps its cycles as a rest', sil.report.skipped.length === 0 && /\[4, s\("~"\)/.test(sc) && (await events(sc)) === (await events('arrange([2, s("bd*2")], [4, silence])')), sc);
 }
 
 process.exit(failures ? 1 : 0);

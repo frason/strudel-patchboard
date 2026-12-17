@@ -21,6 +21,8 @@ const BUILT_IN_SYNTHS = new Set(['crackle', 'white', 'pink', 'brown', 'sine', 's
 const implicitSynths = new WeakSet();   // instruments the importer made only because a note pattern needs one: a later .s() on the whole stack can set their sound
 // effects the code can name that the audio engine bundled with Patchboard has no code to play: skipped with a reason, never turned into a module that is silent
 const NO_BROWSER_FX = { chorus: 'a chorus', ring: 'ring modulation', ringf: 'ring modulation', ringdf: 'ring modulation', leslie: 'a rotating-speaker effect', lrate: 'a rotating-speaker effect', lsize: 'a rotating-speaker effect' };
+// settings of strudel.cc's own editor window: they change nothing about the sound, so they are dropped with a note and not counted as skipped code
+const DISPLAY_ONLY = new Set(['theme', 'fontFamily', 'fontSize']);
 const SIGNALS = { sine: 'sine', saw: 'saw', tri: 'tri', square: 'square', rand: 'rand', perlin: 'perlin' };
 const WAVE_NAMES = new Set([...Object.keys(SIGNALS), 'perlin', 'cosine', 'isaw']);
 // calls that only set a value on notes where they are (or make them): none moves, adds or removes a note
@@ -586,7 +588,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       if (!(e instanceof Skip)) throw e;
       let text = null;
       try { text = inlineSrc(expr); } catch { text = null; }
-      if (!text || guardCode(text)) throw e;
+      if (!text || guardCode(text.replace(/\.\s*_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope)\(\s*(?:\{[^{}()]*\}\s*)?\)/g, ''))) throw e;   // a drawing call (even with a size) becomes a view module below, so it is not part of what the guard reads
       const gone = new Set(nodes.slice(n0).map((x) => x.id));
       nodes.length = n0; wires.length = w0;
       for (const [k, v] of [...keys]) if (gone.has(v.id)) keys.delete(k);
@@ -595,7 +597,7 @@ export function importStrudel(code, { sounds = null } = {}) {
         const at = rn === 's' || rn === 'sound' ? -1 : calls.findIndex((c) => c.name === 's' || c.name === 'sound');
         if ((at >= 0 || at === -1 && (rn === 's' || rn === 'sound')) && calls.length > at + 1 && root.type === 'CallExpression') {
           let head = null; try { head = inlineSrc(at === -1 ? root : calls[at].node); } catch { head = null; }
-          const stripped = head && head.replace(/\.\s*_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope)\(\s*\)/g, '');
+          const stripped = head && head.replace(/\.\s*_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope)\(\s*(?:\{[^{}()]*\}\s*)?\)/g, '');
           if (stripped && stripped.length <= 4000 && !guardCode(stripped)) {
             const sk0 = report.skipped.length, nt0 = report.notes.length, cn = add('codesource', { code: stripped }, stmt);
             try {
@@ -613,7 +615,7 @@ export function importStrudel(code, { sounds = null } = {}) {
       // Strudel's own ._pianoroll() / ._scope() ... draw inside strudel.cc's editor and do not exist in the browser player (calling one stops the piece with "_pianoroll is not a function"):
       // they come out of the text and become the board's view modules after the code, as they do for a pattern that is made of modules
       const vizSeen = [];
-      for (let prev = null; prev !== text;) { prev = text; text = text.replace(/\.\s*(_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope))\(\s*\)/, (m, v) => { vizSeen.push(v); return ''; }); }
+      for (let prev = null; prev !== text;) { prev = text; text = text.replace(/\.\s*(_?(?:pianoroll|punchcard|spiral|pitchwheel|scope|tscope))\(\s*(?:\{[^{}()]*\}\s*)?\)/, (m, v) => { vizSeen.push(v); return ''; }); }
       const cn = add('codesource', { code: text.slice(0, 4000) }, stmt);
       let tail = cn;
       for (const v of vizSeen) { const kind = v.includes('scope') ? 'scope' : v.includes('punchcard') ? 'punchcard' : v.includes('spiral') ? 'spiral' : v.includes('pitchwheel') ? 'pitchwheel' : 'pianoroll'; const vn = add(kind, kind === 'scope' ? { style: 'wave' } : {}, stmt); wire(tail, vn, 'in'); tail = vn; }
@@ -807,6 +809,15 @@ export function importStrudel(code, { sounds = null } = {}) {
         if (a.type !== 'ArrayExpression' || a.elements.length !== 2) { skip(a, 'an arrange() section that is not [cycles, pattern]', where); continue; }
         const len = num(a.elements[0]);
         if (len === null || !Number.isInteger(len) || len < 1 || len > 9999) { skip(a, `an arrange() section length of ${len ?? 'something that is not a number'} (modules take whole cycles from 1 to 9999)`, where); continue; }
+        {   // a section that is silence (a song that ends, a rest between parts): a muted Source, which holds the section's turn as a rest
+          const u = unwrap(a.elements[1]);
+          if (u.root.type === 'Identifier' && u.root.name === 'silence' && u.calls.every((c) => DISPLAY_ONLY.has(c.name))) {
+            const rest = add('sample', { name: 'bd' }, stmt); rest.muted = true;
+            report.notes.push(`line ${a.loc.start.line}: a ${len}-cycle silence in arrange() became a muted Source, so that section keeps its turn as a rest.`);
+            secs.push({ len, kid: { head: rest, sources: [rest], meta: { orbit: null, duck: null, analyze: null }, extra: [] } });
+            continue;
+          }
+        }
         try { secs.push({ len, kid: chainOrCode(a.elements[1], stmt) }); }
         catch (e) { if (e instanceof Skip) skip(a, e.message, where); else throw e; }
       }
@@ -1309,6 +1320,7 @@ export function importStrudel(code, { sounds = null } = {}) {
     }
     if (n === 'pan') { Object.assign(fxFor('pan').params, { pan: valueOrThrow(a[0]) }); return; }
     if (n === 'hush') return;
+    if (DISPLAY_ONLY.has(n)) { const msg = `${n}() sets how strudel.cc draws its editor; Patchboard has its own look, so it is left out (the sound is the same).`; if (!report.notes.includes(msg)) report.notes.push(msg); return; }
     throw new Skip(`${n}() is not something the modules can express`);
   }
   const valueOrThrow = (node) => { const v = num(node); if (v === null) throw new Skip('this value is not a plain number'); return v; };
