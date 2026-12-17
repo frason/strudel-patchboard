@@ -2,6 +2,7 @@
 // the audio analysers) and draw it. They never change the sound or the code, except Scope's .analyze(n) tag.
 import { scopeId, nodeById } from './graph.js';
 import { getPrefs } from './prefs.js';
+import { strain } from './strain.js';
 import { takeCycles } from './takecode.js';
 import { timeMap } from './playtime.js';
 
@@ -244,8 +245,10 @@ export function createViews({ board, store, engine, getEvaluated }) {
     if (kept.cycle !== cycle || kept.pat !== pat || kept.g !== g || kept.seg !== seg) kept = { cycle, pat, g, seg, roll: null, wide: null, items: new Map() };
     return kept;
   }
+  let frameNo = 0;
   function frame() {
     raf = requestAnimationFrame(frame);
+    if (getPrefs().easeWhenBusy !== false && !strain.draws(frameNo++)) return;   // the page is struggling (D140): draw fewer frames
     if (getPrefs().animations === false) {   // animations off: nothing moves; show a still note instead of drawing every frame
       board.clearPlayheads();
       const cv0 = board.canvases();

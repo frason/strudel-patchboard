@@ -913,3 +913,13 @@ The owner pasted "Strudeldudel" (Lennard Voogdt, CC BY-NC-SA). It imported as a 
 - **Result.** Strudeldudel imports with nothing skipped (the `{...}` polymeter chords and the Euclid bass stay as small Strudel Code boxes, with the effects after them as modules) and plays the same 252 events over 36 cycles as the song with its own functions.
 - **Tests.** `scripts/verify.mjs`: "Import (a real song, Strudeldudel)", "Helpers with settings" (each shape), the theme and silence checks, and the updated refusal test in the Macros block.
 
+## D140: The drawing eases itself when the page cannot keep up (2026-12-17)
+
+A shared 59-module techno board (two ladder-filter synths with distortion, delay and reverb, 16th-note hats, five scopes, two punchcards) skipped notes and stalled the page for 50-118 ms at a time once all its layers were playing. The same page schedules the notes and draws the scopes, punchcards, cable dots and the output waveform, so the drawing is the part that can give way.
+
+- **What it does.** `src/strain.js` keeps a step from 0 to 2. Trouble while playing (a note arrives late, the speakers run dry, the page stalls over 0.15 s) moves it up one step, at most one step every 8 seconds so each step has time to help. Step 1: the live drawings (Scope, Punchcard, Piano Roll, playheads, the output waveform) draw every 2nd frame and at most 25 cable dots show. Step 2: every 4th frame, and no cable dots or flashes. A calm minute and a half moves it back one step.
+- **What it does not touch.** The sound, the board, the code and the Strudel evaluation. Drawing is the only thing slowed.
+- **Control.** Settings, "Ease animations when busy", on by default; Animations off still stops everything. A toast says once when it first eases and once more at step 2. The health text shows the step and how many times it slowed.
+- **Measured** on the board above (local, headless pane): before, 8 skipped notes and about 40 long stalls over 80 seconds; after it eased to step 1, none in the next 40 seconds. Drawing itself costs about 0.5 ms a frame, so part of the saving is the cable dots and the highlight work around each note, and the rest is the audio nodes themselves, which this does not change.
+- **Tests.** `scripts/verify.mjs`, "Strain" (steps, the 8-second spacing, the calm-down, reset), run with a fake clock.
+

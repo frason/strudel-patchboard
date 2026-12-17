@@ -7,6 +7,7 @@ import { summaryOf, moduleRank } from './naming.js';
 import { soundsFor, isValidSound, describe, sampleItems, sampleCategoryOf, SAMPLE_CATS } from './catalog.js';
 import { isFav, toggleFav, favCount } from './favorites.js';
 import { getPrefs, onPrefs, setPref } from './prefs.js';
+import { strain } from './strain.js';
 import { drawPreview } from './previews.js';
 import { parseSampleSpec, specFromUrl } from './samplesource.js';
 import { paintPicture } from './audiopic.js';
@@ -3012,7 +3013,7 @@ export function createBoard(root, store, hooks) {
       // A busy board sends hundreds of these a second. A cable that already has a dot at or about to be at the start (within 90 ms) needs no second one,
       // and the cable's length is read once per shape (reading it makes the browser lay everything out first). Together these stopped big boards stalling.
       const now = performance.now(), t0 = now + delayMs;
-      if (pulses.length > 80) return;
+      if (pulses.length > (getPrefs().easeWhenBusy !== false ? strain.maxDots() : 80)) return;
       for (const q of pulses) if (q.path === e.cab && Math.abs(q.t0 - t0) < 90) return;
       const d = e.cab.getAttribute('d'); let L = pulseLens.get(e.cab);
       if (!L || L.d !== d) { const len = e.cab.getTotalLength(), pts = []; for (let i = 0; i <= 24; i++) { const q = e.cab.getPointAtLength((len * i) / 24); pts.push({ x: q.x, y: q.y }); } pulseLens.set(e.cab, L = { d, len, pts }); }

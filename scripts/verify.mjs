@@ -4408,4 +4408,20 @@ arrange(
   check('Import: a silence section in arrange() keeps its cycles as a rest', sil.report.skipped.length === 0 && /\[4, s\("~"\)/.test(sc) && (await events(sc)) === (await events('arrange([2, s("bd*2")], [4, silence])')), sc);
 }
 
+// Easing the drawing when the page is struggling (D140)
+{
+  const { createStrain, STEPS, DOTS, UP_EVERY_MS, CALM_MS } = await import('../src/strain.js');
+  let t = 1_000_000; const seen = [], s = createStrain({ now: () => t, onChange: (l) => seen.push(l) });
+  check('Strain: starts at step 0 and draws every frame with all cable dots', s.level === 0 && [0, 1, 2, 3].every((f) => s.draws(f)) && s.maxDots() === DOTS[0]);
+  s.trouble(); check('Strain: trouble moves it up one step: every 2nd frame and fewer dots', s.level === 1 && s.draws(0) && !s.draws(1) && s.draws(2) && s.maxDots() === DOTS[1]);
+  t += 1000; s.trouble(); check('Strain: more trouble within 8 seconds does not move it again (the step has to get time to help)', s.level === 1);
+  t += UP_EVERY_MS; s.trouble(); check('Strain: after 8 seconds more trouble moves it to step 2: every 4th frame and no cable dots', s.level === 2 && s.draws(4) && !s.draws(6) && s.maxDots() === 0 && STEPS[2] === 4);
+  t += UP_EVERY_MS; s.trouble(); check('Strain: step 2 is the last step', s.level === 2 && s.easedTimes === 2);
+  t += CALM_MS - 1000; s.tick(); check('Strain: it does not speed up before a calm minute and a half', s.level === 2);
+  t += 2000; s.tick(); check('Strain: after a calm minute and a half it speeds up one step', s.level === 1);
+  t += 5000; s.tick(); check('Strain: and waits another calm stretch before the next step', s.level === 1);
+  t += CALM_MS; s.tick(); check('Strain: back to step 0 after the second calm stretch; every change was reported', s.level === 0 && seen.join() === '1,2,1,0');
+  const keep = s.level; s.trouble(); s.reset(); check('Strain: reset goes straight back to step 0', keep === 0 && s.level === 0);
+}
+
 process.exit(failures ? 1 : 0);
