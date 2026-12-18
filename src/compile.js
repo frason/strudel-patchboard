@@ -642,6 +642,7 @@ function compileBoard(g, reserved) {
         const sname = sampleNameSync(spec), alias = aliasFor(ps), calls = [];
         const base = [S('s(', { ...m, role: 'fn', note: `s("${alias}") plays the file ${ps.canonical}, named in the samples({…}) line at the top: in Strudel that line loads it from GitHub, so this code plays on strudel.cc too. Inside Patchboard the file only plays once it has been allowed and downloaded in this module.` }), S(q(alias), { ...m, role: 'mini', run: q(sname) }), S(')', m)];
         if (trig) calls.push([S('.struct(', { ...m, role: 'fn', note: 'struct("x ~ x") imposes the rhythm from the wire: x = hit, ~ = silence.' }), ...trig, S(')', m)]);
+        if (p.fit === 'on') calls.push([S('.fit()', { ...m, role: 'knob', key: 'fit', note: 'fit() stretches the file so it lasts exactly as long as its step: a loop then fills the whole cycle.' })]);
         calls.push(...paramCalls(n, depth, [...(sliceTrim.has(n.id) ? ['src', 'begin', 'end'] : ['src']), ...(n.params.env === 'on' ? [] : ['attack', 'decay', 'sustain', 'release'])]));
         return chain(base, calls, depth, inline);
       }

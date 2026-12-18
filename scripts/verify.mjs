@@ -2279,6 +2279,9 @@ $: arrange([1, note("~").s("sawtooth")], [4, cat(note("g3").s("sawtooth"), note(
       check('Sample Source: what the app runs passes the safety check with no new allowed call, and the portable text with its samples() line is refused (so it can only ever be shown, copied and opened in strudel.cc, never run here)', guardCode(c.run) === null && guardCode(c.code) !== null);
       const knob = mn('samplesource', 0, 0, { src: spec, speed: 2, begin: 0.25, end: 0.5, gain: 0.8 }), g2 = eg(); g2.nodes.push(knob, mn('output', 0, 0, {})); g2.wires.push({ id: 'w', from: { node: knob.id, port: 'out' }, to: { node: g2.nodes[1].id, port: 'in' } }); normalize(g2);
       const c2 = compile(g2).code; check('Sample Source writes speed, begin, end and gain like a Sample does', /\.speed\(2\)/.test(c2) && /\.begin\(0\.25\)/.test(c2) && /\.end\(0\.5\)/.test(c2) && /\.gain\(0\.8\)/.test(c2));
+      { const fg = eg(), fs = mn('samplesource', 0, 0, { src: spec, fit: 'on' }); fg.nodes.push(fs, mn('output', 0, 0, {})); fg.wires.push({ id: 'w', from: { node: fs.id, port: 'out' }, to: { node: fg.nodes[1].id, port: 'in' } }); normalize(fg);
+        const fc = compile(fg); check('Sample Source with fit on writes .fit() (runs and shows), and off writes none', /\.fit\(\)/.test(fc.code) && /\.fit\(\)/.test(fc.run) && guardCode(fc.run) === null && !/\.fit\(\)/.test(c2));
+        const { flipSource } = await import('../src/sourceswitch.js'); flipSource(fs, 'bank'); check('fit carries over when a Source is switched from GitHub file to Bank', fs.type === 'sample' && fs.params.fit === 'on'); }
       const badG = eg(), bn = mn('samplesource', 0, 0, { src: 'github:a/b@../c/main/k.wav' }); badG.nodes.push(bn, mn('output', 0, 0, {})); badG.wires.push({ id: 'w', from: { node: bn.id, port: 'out' }, to: { node: badG.nodes[1].id, port: 'in' } }); normalize(badG);
       const cb = compile(badG); check('Sample Source with a hostile address writes nothing and says why', !/pbsrc_/.test(cb.code) && cb.issues.some((i) => /Sample Source/.test(i.msg)));
       const cleaned = cleanGraph({ v: 1, nodes: [{ id: 'a', type: 'samplesource', x: 0, y: 0, params: { src: 'github:a/b@../c/main/k.wav', allowed: true } }, { id: 'b', type: 'samplesource', x: 0, y: 0, params: { src: spec, allowed: true } }], wires: [] }), nodes = (cleaned.graph || cleaned).nodes;
@@ -4416,12 +4419,24 @@ arrange(
   s.trouble(); check('Strain: trouble moves it up one step: every 2nd frame and fewer dots', s.level === 1 && s.draws(0) && !s.draws(1) && s.draws(2) && s.maxDots() === DOTS[1]);
   t += 1000; s.trouble(); check('Strain: more trouble within 8 seconds does not move it again (the step has to get time to help)', s.level === 1);
   t += UP_EVERY_MS; s.trouble(); check('Strain: after 8 seconds more trouble moves it to step 2: every 4th frame and no cable dots', s.level === 2 && s.draws(4) && !s.draws(6) && s.maxDots() === 0 && STEPS[2] === 4);
-  t += UP_EVERY_MS; s.trouble(); check('Strain: step 2 is the last step', s.level === 2 && s.easedTimes === 2);
-  t += CALM_MS - 1000; s.tick(); check('Strain: it does not speed up before a calm minute and a half', s.level === 2);
-  t += 2000; s.tick(); check('Strain: after a calm minute and a half it speeds up one step', s.level === 1);
-  t += 5000; s.tick(); check('Strain: and waits another calm stretch before the next step', s.level === 1);
-  t += CALM_MS; s.tick(); check('Strain: back to step 0 after the second calm stretch; every change was reported', s.level === 0 && seen.join() === '1,2,1,0');
+  check('Strain: step 2 still draws', !s.still);
+  t += UP_EVERY_MS; s.trouble(); check('Strain: step 3 switches the live drawing off', s.level === 3 && s.still && s.maxDots() === 0 && s.easedTimes === 3);
+  t += UP_EVERY_MS; s.trouble(); check('Strain: step 3 is the last step', s.level === 3 && s.easedTimes === 3);
+  t += CALM_MS - 1000; s.tick(); check('Strain: it does not speed up before a calm minute and a half', s.level === 3);
+  t += 2000; s.tick(); check('Strain: after a calm minute and a half it speeds up one step', s.level === 2 && !s.still);
+  t += 5000; s.tick(); check('Strain: and waits another calm stretch before the next step', s.level === 2);
+  t += CALM_MS; s.tick(); t += CALM_MS; s.tick(); check('Strain: back to step 0 after more calm stretches; every change was reported', s.level === 0 && seen.join() === '1,2,3,2,1,0');
   const keep = s.level; s.trouble(); s.reset(); check('Strain: reset goes straight back to step 0', keep === 0 && s.level === 0);
+  // lighter sound (D145)
+  const { createLight, LIGHT } = await import('../src/strain.js');
+  let lt = 5_000_000; const lseen = []; const L = createLight({ now: () => lt, onChange: (v) => lseen.push(v) });
+  L.trouble(false); lt += 1000; L.trouble(false); lt += 1000; L.trouble(false);
+  check('Light: underruns while the drawing can still ease do not lighten the sound', !L.on);
+  lt += 1000; L.trouble(true); check('Light: three underruns in 30 seconds with the drawing already off lighten the sound', L.on && lseen.join() === 'true');
+  lt += LIGHT.CALM_MS - 1000; L.tick(); check('Light: it stays on until a calm stretch has passed', L.on);
+  lt += 2000; L.tick(); check('Light: back to normal after the calm stretch', !L.on && lseen.join() === 'true,false');
+  lt += 60000; L.trouble(true); lt += 40000; L.trouble(true); lt += 40000; L.trouble(true);
+  check('Light: underruns spread over more than 30 seconds do not count together', !L.on);
   // the audio clock watcher (D144)
   const { createDrift, DRIFT } = await import('../src/strain.js');
   const d = createDrift(); let pm = 0, au = 0; const step = (ms, rate, playing = true) => { pm += ms; au += (ms / 1000) * rate; return d.sample(au, pm, playing); };

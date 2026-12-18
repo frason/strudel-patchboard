@@ -2427,7 +2427,7 @@ export function createBoard(root, store, hooks) {
       if (wired) k.val.replaceChildren(icon('cable', 11), ' ' + (driven != null ? fmtKnob(spec, driven) : 'wired')); else k.val.textContent = fmtKnob(spec, spec.maxOf ? Math.min(value, Math.max(spec.min, spec.maxOf(node.params))) : value);   // what plays: an imported 20 of 24 shows 20 even though the dial only reaches 16
       paintDialName(k.lab, paramLabel(def, spec, node), plainName(node.type, spec, node.params));
       k.cell.querySelector('[role=slider]')?.setAttribute('aria-label', k.lab.textContent);
-      k.cell.title = (spec.tip ? spec.tip + ' — ' : '') + (spec.unit && spec.unit !== ':1' ? 'unit: ' + spec.unit : '');
+      k.cell.title = (wired ? 'A cable drives this dial, so it cannot be turned by hand. Unplug the cable to turn it again. ' : '') + (spec.tip ? spec.tip + ' — ' : '') + (spec.unit && spec.unit !== ':1' ? 'unit: ' + spec.unit : '');
       const jack = k.cell.querySelector('.jack');
       if (jack) jack.classList.toggle('plugged', wired);
       if (spec.onlyWave) k.cell.classList.toggle('inactive', node.params.wave !== spec.onlyWave);

@@ -3,10 +3,11 @@
 //   level 0: everything at the screen's own rate
 //   level 1: the live drawings every 2nd frame, at most 25 cable dots
 //   level 2: the live drawings every 4th frame, no cable dots or flashes
+//   level 3: the live drawing is switched off, the same as Animations off in Settings (D145)
 // Trouble moves it up one step (at most one step every 8 seconds, so each step has time to help); a long calm stretch moves it down one step.
 // Nothing here touches the sound, the board or the code.
-export const STEPS = [1, 2, 4];            // draw one frame in this many
-export const DOTS = [80, 25, 0];           // most cable dots on screen at once
+export const STEPS = [1, 2, 4, 4];            // draw one frame in this many
+export const DOTS = [80, 25, 0, 0];           // most cable dots on screen at once
 export const UP_EVERY_MS = 8000, CALM_MS = 90000;
 export function createStrain({ now = () => Date.now(), onChange = () => {} } = {}) {
   let level = 0, lastUp = -Infinity, lastTrouble = -Infinity, eased = 0;
@@ -22,6 +23,21 @@ export function createStrain({ now = () => Date.now(), onChange = () => {} } = {
     // true on the frames that should draw
     draws(frame) { return frame % STEPS[level] === 0; },
     maxDots() { return DOTS[level]; },
+    // true while the live drawing should be off altogether (step 3)
+    get still() { return level >= STEPS.length - 1; },
+  };
+}
+// Lighter sound (D145). When the speakers keep running dry even though the drawing is already off, the audio itself is too heavy for the computer.
+// Then the number of notes sounding at once is capped (the oldest die out first, as in Strudel's setMaxPolyphony). Back to normal after a calm stretch.
+export const LIGHT = { UNDERRUNS: 3, WITHIN_MS: 30000, CALM_MS: 120000, VOICES: 12 };
+export function createLight({ now = () => Date.now(), onChange = () => {} } = {}) {
+  let on = false, hits = [], last = -Infinity;
+  return {
+    get on() { return on; },
+    // the sound broke up; `maxed` is true when the drawing is already at its last step
+    trouble(maxed) { const t = now(); hits = hits.filter((x) => t - x < LIGHT.WITHIN_MS); hits.push(t); last = t; if (!on && maxed && hits.length >= LIGHT.UNDERRUNS) { on = true; onChange(true); } },
+    tick() { if (on && now() - last >= LIGHT.CALM_MS) { on = false; hits = []; onChange(false); } },
+    reset() { hits = []; last = -Infinity; if (on) { on = false; onChange(false); } },
   };
 }
 // Early warning (D144): the audio clock should advance one second per second of page time. When it falls behind over a few seconds, the audio
@@ -44,3 +60,4 @@ export function createDrift() {
   };
 }
 export const strain = createStrain();
+export const light = createLight();

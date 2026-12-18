@@ -1,5 +1,5 @@
 // Strudel is the only clock. We hand it the compiled code string and tap the events it schedules.
-import { Pattern, initStrudel, initAudio, webaudioOutput, getAudioContext, samples, evalScope, ref, getAnalyzerData, superdough, getSuperdoughAudioController, soundMap, getSampleBuffer, aliasBank } from '@strudel/web';
+import { Pattern, initStrudel, initAudio, webaudioOutput, getAudioContext, samples, evalScope, ref, getAnalyzerData, superdough, setMaxPolyphony, maxPolyphony, getSuperdoughAudioController, soundMap, getSampleBuffer, aliasBank } from '@strudel/web';
 import { approvedPacks, validPack, cleanPack } from './packs.js';
 import DRUM_ALIASES from './drum-aliases.json';
 import { REC_MAX_SECONDS } from './wav.js';
@@ -69,6 +69,10 @@ function ensureSafeOutput() {
 // anything that arrived late and opens the gate.
 const runningSources = new Set();
 let trackingInstalled = false;
+// Lighter sound (D145): cap on notes sounding at once. initAudio resets the cap each time it runs, so it is put back after every call.
+let voiceCap = 1e9;
+const applyVoiceCap = () => { try { setMaxPolyphony(voiceCap); } catch { /* older player */ } };
+const startAudio = (...a) => { const r = initAudio(...a); applyVoiceCap(); return r; };
 function trackSources() {
   if (trackingInstalled) return;
   trackingInstalled = true;
@@ -255,7 +259,7 @@ export function createEngine() {
       const gen = ++startGen, gone = () => gen !== startGen;
       trackSources();
       unlockAudioSession();                // inside the click: lets sound play with the iPhone silent switch on
-      const audio = initAudio();           // inside the click, before any await that could lose the gesture
+      const audio = startAudio();           // inside the click, before any await that could lose the gesture
       const awake = await wake();          // Safari leaves the audio 'interrupted' after the computer sleeps or the output changes, and only resume() (from a click) brings it back
       await audio; if (gone()) return;
       if (!awake) { setStatus('warn', 'the browser would not start the sound: press Play again'); return; }
@@ -365,7 +369,7 @@ export function createEngine() {
     },
     setSlider(id, value) { sliderValues[id] = value; },
     // Sound previews (hover in the pickers). warm() must run inside a click so the browser lets audio start.
-    warm() { trackSources(); unlockAudioSession(); try { initAudio(); } catch { /* already running */ } ensure().then(() => routeSafeOutput()).catch(() => {}); },
+    warm() { trackSources(); unlockAudioSession(); try { startAudio(); } catch { /* already running */ } ensure().then(() => routeSafeOutput()).catch(() => {}); },
     // the highest level of the last moment, as Strudel makes it (above 1 would have clipped without the limiter)
     peak() {
       const s = safe;
@@ -384,6 +388,9 @@ export function createEngine() {
       try { const c = getAudioContext(); return { state: c.state, sampleRate: c.sampleRate, baseLatencyMs: Math.round((c.baseLatency || 0) * 1000), outputLatencyMs: Math.round((c.outputLatency || 0) * 1000), time: c.currentTime, seconds: Math.round(c.currentTime) }; }
       catch { return null; }
     },
+    voices: () => runningSources.size,
+    voiceLimit: () => maxPolyphony,
+    lighten(cap) { voiceCap = cap ?? 1e9; applyVoiceCap(); },
     underruns() { try { const n = getAudioContext().playbackStats?.underrunEvents; return Number.isFinite(n) ? n : null; } catch { return null; } },
     isReady: () => !!repl,
     // Fetch and decode what a preview of this sound needs, without playing it. Synth waves need nothing.

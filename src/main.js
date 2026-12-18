@@ -16,7 +16,7 @@ import { createViews } from './views.js';
 import { icon } from './icons.js';
 import { presetCells } from './chords.js';
 import { getPrefs, setPref, onPrefs, DEFAULT_PREFS } from './prefs.js';
-import { strain, createDrift } from './strain.js';
+import { strain, light, createDrift, LIGHT } from './strain.js';
 import { loadCatalog, onCatalog, soundsFor, sampleItems, SAMPLE_CATS } from './catalog.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS } from './instruments.js';
 import { compile, EMPTY_NOTE } from './compile.js';
@@ -134,7 +134,7 @@ let scopeRaf = null;
 let scopeFrame = 0;
 function drawOutScope() {
   scopeRaf = null;
-  if (getPrefs().easeWhenBusy !== false && !strain.draws(scopeFrame++)) { if (engine.playing) scopeRaf = requestAnimationFrame(drawOutScope); return; }
+  if (getPrefs().easeWhenBusy !== false && (strain.still || !strain.draws(scopeFrame++))) { if (engine.playing) scopeRaf = requestAnimationFrame(drawOutScope); return; }
   const ctx = scopeCv.getContext('2d'), W = scopeCv.width, H = scopeCv.height;
   ctx.clearRect(0, 0, W, H);
   ctx.strokeStyle = '#2a3440'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
@@ -155,7 +155,7 @@ const syncOutScope = () => {
   if (on && !scopeRaf) scopeRaf = requestAnimationFrame(drawOutScope);
   if (!on) { cancelAnimationFrame(scopeRaf); scopeRaf = null; scopeCv.getContext('2d').clearRect(0, 0, scopeCv.width, scopeCv.height); }
 };
-let shownLevel = 0, lastOver = 0, lastBusy = 0, seenUnder = null, seenLate = 0, lastLate = 0;
+let shownLight = false, shownLevel = 0, lastOver = 0, lastBusy = 0, seenUnder = null, seenLate = 0, lastLate = 0;
 // page stalls: the page did nothing for a moment (a heavy task, a throttled tab). While notes are playing, a stall of a fifth of a second makes Strudel skip notes.
 const stalls = [], pageOpenedAt = Date.now(); let lastBeat = performance.now(), hiddenSince = 0;
 setInterval(() => {
@@ -183,7 +183,8 @@ const healthText = () => {
     (au && clk0 && performance.now() - clk0.p > 10000 ? `audio clock ${(((au.time - clk0.t) / ((performance.now() - clk0.p) / 1000))).toFixed(3)}× the page clock (1.000 is right)` : null),
     storageLine(),
     (() => { const u = engine.underruns(); return u === null ? null : `audio underruns ${u}`; })(),   // the speakers ran dry (Chrome-based browsers only)
-    `drawing eased: step ${strain.level} of 2${strain.easedTimes ? ', slowed ' + strain.easedTimes + ' time' + (strain.easedTimes > 1 ? 's' : '') : ''}${getPrefs().easeWhenBusy === false ? ' (turned off)' : ''}`,
+    (light.on ? `lighter sound: on (at most ${LIGHT.VOICES} notes at once)` : null),
+    `drawing eased: step ${strain.level} of 3${strain.easedTimes ? ', slowed ' + strain.easedTimes + ' time' + (strain.easedTimes > 1 ? 's' : '') : ''}${getPrefs().easeWhenBusy === false ? ' (turned off)' : ''}`,
     `notes skipped ${ln.count}${ln.count ? ' (last ' + ago(ln.at) + ')' : ''}`,
     `page stalls over 0.15 s: ${stalls.length}${stalls.length ? ', longest ' + Math.max(...stalls.map((x) => x.ms)) + ' ms, while playing ' + playingStalls.length + (playingStalls.length ? ' (last ' + ago(playingStalls[playingStalls.length - 1].at) + ')' : '') : ''}`,
   ].filter(Boolean).join('\n');
@@ -197,6 +198,7 @@ const feedbackUrl = () => {
 };
 const openFeedback = () => { window.open(feedbackUrl(), '_blank', 'noopener'); };
 const drift = createDrift();
+const lightTrouble = () => { if (getPrefs().lightWhenBusy !== false) light.trouble(strain.still); };   // the sound broke up (D145)
 setInterval(() => {
   if (engine.playing && engine.peak() > 1.0) lastOver = Date.now();
   const show = Date.now() - lastOver < 2000;
@@ -204,11 +206,16 @@ setInterval(() => {
   if (show) overEl.textContent = engine.limiterOn() ? 'limiting' : 'clipping';
   const ln = engine.lateNotes(); if (ln.count > seenLate) { lastLate = Date.now(); strain.trouble(); } seenLate = ln.count;   // a note reached the player too late and was skipped
   const u = engine.playing ? engine.underruns() : null;
-  if (u !== null && seenUnder !== null && u > seenUnder) { lastBusy = Date.now(); strain.trouble(); }
+  if (u !== null && seenUnder !== null && u > seenUnder) { lastBusy = Date.now(); strain.trouble(); lightTrouble(); }
   seenUnder = u;
-  { const a = engine.playing ? engine.audioInfo?.() : null; if (drift.sample(a ? a.time : NaN, performance.now(), engine.playing)) { lastBusy = Date.now(); strain.trouble(); } }   // the audio clock is slipping: ease before notes are lost (D144)
-  if (strain.level > shownLevel && getPrefs().easeWhenBusy !== false) toast(strain.level === 1 ? 'The page was too busy, so the drawing is slowed down to keep the sound steady. It speeds up again when things are calm (Settings, Ease animations when busy).' : 'Still too busy: the cable dots and flashes are paused and the drawings are slower. The sound is not changed.', [], 7000);
+  { const a = engine.playing ? engine.audioInfo?.() : null; if (drift.sample(a ? a.time : NaN, performance.now(), engine.playing)) { lastBusy = Date.now(); strain.trouble(); lightTrouble(); } }   // the audio clock is slipping: ease before notes are lost (D144)
+  if (strain.level > shownLevel && getPrefs().easeWhenBusy !== false) toast(strain.level === 1 ? 'The page was too busy, so the drawing is slowed down to keep the sound steady. It speeds up again when things are calm (Settings, Ease animations when busy).' : strain.level === 2 ? 'Still too busy: the cable dots and flashes are paused and the drawings are slower. The sound is not changed.' : 'Still too busy: the live drawing is switched off until things calm down. The sound is not changed.', [], 7000);
   shownLevel = strain.level;
+  light.tick();
+  if (light.on !== shownLight) {   // the sound itself is too heavy for this computer (D145): fewer notes at once until it is calm
+    shownLight = light.on; engine.lighten(light.on ? LIGHT.VOICES : null);
+    if (light.on) toast(`The sound keeps breaking up even with the drawing off, so at most ${LIGHT.VOICES} notes sound at once for now. Long tails may be cut short. It goes back to normal after a calm stretch (Settings, Lighten the sound when busy).`, [], 9000);
+  }
   const skipped = Date.now() - lastLate < 6000, busy = Date.now() - lastBusy < 4000;
   busyEl.hidden = !(busy || skipped);
   busyEl.textContent = skipped ? 'notes skipped' : 'overloaded';
@@ -1509,6 +1516,7 @@ function openSettings() {
     seg('outScope', 'Output waveform', [[true, 'show'], [false, 'hide']]),
     seg('animations', 'Animations', [[true, 'on'], [false, 'off']]),
     seg('easeWhenBusy', 'Ease animations when busy', [[true, 'on'], [false, 'off']]),
+    seg('lightWhenBusy', 'Lighten the sound when busy', [[true, 'on'], [false, 'off']]),
     seg('codeEdit', 'Code panel', [['free', 'type anywhere'], ['numbers', 'numbers only']]),
     h('div', { class: 'menu-empty' }, 'Off stops the flashing steps, cable pulses, playheads and the live drawing in Piano Roll and Scope, which saves memory and processor time on a big patch. Ease when busy slows the drawing by itself, one step at a time, when notes arrive late or the page stalls, and speeds it up again after a calm minute and a half. The sound is not affected.'),
     h('div', { class: 'menu-h' }, 'Sound'),

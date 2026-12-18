@@ -309,6 +309,7 @@ export const MODULES = {
     blurb: 'Plays one WAV file from GitHub that you have allowed. Paste its address; a rhythm cable is optional. You are responsible for the licence of any recording you use.',
     more: [
       ['The address', 'github:OWNER/REPO@REF/PATH/file.wav. WAV files only, up to 5 MB and 60 seconds. A commit id as the REF never changes; a branch or tag can change later, and the module says so.'],
+      ['Fit', 'Turn fit on to stretch the file so it fills exactly its step (.fit()), like top:1/2. Good for a loop.'],
       ['Permission', 'Nothing downloads until you allow it, and a file that arrives with a shared board asks again.'],
       ['Sharing the code', 'The code panel writes a samples(…) line that names the file, and calls the file by that name, so the same code plays on strudel.cc, which loads the file itself. Here the file only plays once you have allowed it in this module.'],
     ],
@@ -316,6 +317,7 @@ export const MODULES = {
     params: [
       { key: 'env', label: 'envelope', kind: 'select', def: 'off', hide: true, options: [['off', 'off'], ['on', 'on']] },
       { key: 'src', label: 'GitHub file', kind: 'text', def: '', tip: 'github:OWNER/REPO@REF/PATH/file.wav' },
+      { key: 'fit', label: 'fit', kind: 'select', def: 'off', options: [['off', 'off'], ['on', 'stretch to its step']], fold: true },
       { key: 'speed', label: 'speed', kind: 'knob', min: 0.25, max: 4, step: 0.05, def: 1, call: 'speed', log: true, tip: 'playback speed (changes pitch)' },
       { key: 'attack', label: 'attack', kind: 'knob', min: 0, max: 2, step: 0.001, def: 0, call: 'attack', unit: 's', log: true, tip: 'seconds to fade in (0 = none)', fold: true },
       { key: 'decay', label: 'decay', kind: 'knob', min: 0, max: 2, step: 0.01, def: 0, call: 'decay', unit: 's', tip: 'how long the sound takes to die away (0 = none: it plays at full level; any decay makes it fade to silence over that time)', fold: true },

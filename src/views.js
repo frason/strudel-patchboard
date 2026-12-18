@@ -305,10 +305,11 @@ export function createViews({ board, store, engine, getEvaluated }) {
   function frame() {
     raf = requestAnimationFrame(frame);
     if (getPrefs().easeWhenBusy !== false && !strain.draws(frameNo++)) return;   // the page is struggling (D140): draw fewer frames
-    if (getPrefs().animations === false) {   // animations off: nothing moves; show a still note instead of drawing every frame
+    const paused = getPrefs().easeWhenBusy !== false && strain.still;   // step 3 (D145): the page is too busy, so the live drawing is off like Animations off
+    if (getPrefs().animations === false || paused) {   // animations off: nothing moves; show a still note instead of drawing every frame
       board.clearPlayheads();
       const cv0 = board.canvases();
-      if (!idleDrawn && cv0.length) { cv0.forEach((c) => idle(c.canvas, 'animations are off (Settings)')); idleDrawn = true; }
+      if (!idleDrawn && cv0.length) { cv0.forEach((c) => idle(c.canvas, paused && getPrefs().animations !== false ? 'paused while the page is busy' : 'animations are off (Settings)')); idleDrawn = true; }
       return;
     }
     if (engine.playing) {
