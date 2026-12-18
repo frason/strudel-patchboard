@@ -7,3 +7,4 @@ Strudel Patchboard: a browser app (Vite, plain JavaScript) that is a visual patc
 - `npm test` must pass (verify, reconcile, guard). Importer or compiler changes need a real-song replay test in `scripts/verify.mjs`.
 - The guard (`src/guard.js`) is a security boundary; extend it narrowly. Script mode was declined by the owner.
 - Decisions go in `docs/DECISIONS.md`; the plan is `docs/ROADMAP.md`.
+- Release notes: every change a person using the app would notice gets one line under Unreleased in `docs/RELEASES.md` (see `docs/RELEASING.md`). The owner cuts releases with `npm run release`; never stamp one yourself.

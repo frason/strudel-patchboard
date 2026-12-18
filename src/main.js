@@ -47,6 +47,8 @@ import { buildFormMap, drawFormMap, describeMap, MAP_LENGTHS } from './formmap.j
 import { createSongBar } from './songbar.js';
 import { makeShareFragment, readShareFragment, describeBoard, checkBoard, SHARE_PREFIX } from './share.js';
 import { shortIdOf, makeShort, loadShort } from './shortlink.js';
+import { parseReleases } from './releases.js';
+import RELEASES_TEXT from '../docs/RELEASES.md?raw';
 import { turnstileOn, mountTurnstile } from './turnstile.js';
 import { loadLibrary } from './library.js';
 import { sliderValues } from './slider.js';
@@ -1140,6 +1142,8 @@ songBtn.addEventListener('click', () => {
 });
 soloClear.addEventListener('click', () => { audition.solo.clear(); auditionChanged(); });
 function afterChange(meta = {}) {
+  // a module was dragged: nothing but a position changed, so the music, the code and every module's face are as they were
+  if (typeof meta.coalesce === 'string' && meta.coalesce.startsWith('move:') && !meta.replaced && !meta.removed?.length && board.moved?.()) { refreshUndo(); return; }
   const prev = current.code;
   current = compile(store.graph);
   if (meta.label === 'undo' && importNote && prev === importNote.code && current.code !== prev && panel.code.endsWith(importNote.note)) {
@@ -1501,8 +1505,22 @@ function loadLesson(l) {
   closePop();
   requestAnimationFrame(() => board.tidy({ merge: true }));
 }
-const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { number: 'dev', commit: 'local', dirty: false, date: '' };
-const BUILD_LABEL = `${BUILD.number} · ${BUILD.commit}${BUILD.dirty ? '+' : ''}${BUILD.date ? ' · ' + BUILD.date : ''}`;
+const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { number: 'dev', commit: 'local', dirty: false, date: '', release: '', pending: 0 };
+const RELEASE_LABEL = BUILD.release ? BUILD.release + (BUILD.pending ? '+' : '') : '';   // "r3" is a cut release; "r3+" has changes that are not in a release yet
+const BUILD_LABEL = `${RELEASE_LABEL ? RELEASE_LABEL + ' · ' : ''}${BUILD.number} · ${BUILD.commit}${BUILD.dirty ? '+' : ''}${BUILD.date ? ' · ' + BUILD.date : ''}`;
+// What's new: the notes from docs/RELEASES.md, newest first. Unreleased is shown only on a build that has pending notes (the owner's own, before a release is cut).
+function openWhatsNew() {
+  const { releases } = parseReleases(RELEASES_TEXT);
+  const shown = releases.filter((r) => r.items.length && (r.id !== 'Unreleased' || BUILD.pending || BUILD.number === 'dev'));
+  closePop();
+  showModal("What's new", h('div', { class: 'whatsnew' },
+    ...shown.flatMap((r) => [
+      h('h4', {}, r.id === 'Unreleased' ? 'Not released yet' : `${r.id} · ${r.date}`),
+      r.intro ? h('p', { class: 'imp-hint' }, r.intro) : null,
+      h('ul', {}, r.items.map((i) => h('li', {}, h('b', { class: 'wn-' + i.kind.toLowerCase() }, i.kind + ': '), i.text))),
+    ]),
+    h('div', { class: 'modal-btns' }, h('button', { class: 'btn', onclick: closeModal }, 'Close'))));
+}
 function openSettings() {
   const seg = (key, label, options) => h('div', { class: 'set-row' }, h('span', { class: 'set-l' }, label),
     h('div', { class: 'seg' }, options.map(([v, t]) => h('button', { class: 'seg-btn' + (getPrefs()[key] === v ? ' on' : ''), onclick: (e) => { setPref(key, v); e.target.parentNode.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('on', b === e.target)); } }, t))));
@@ -1523,7 +1541,8 @@ function openSettings() {
     seg('safeOutput', 'Safe output', [[true, 'on'], [false, 'off']]),
     h('div', { class: 'menu-empty' }, 'Safe output softly rounds off peaks above about 0.8 so a loud patch does not crackle. It is part of this app, not of the code, so it is not in the code panel and is not there on strudel.cc: on, the board sounds a little different from the same code elsewhere only when a patch is very loud.'),
     h('div', { class: 'menu-empty' }, 'These only change how the board looks. The patch and the code are untouched.'),
-    h('div', { class: 'menu-empty build', title: 'Quote this when reporting a problem' }, 'Build ' + BUILD_LABEL),
+    h('div', { class: 'menu-empty build', title: 'Quote this when reporting a problem. r3 is a release; r3+ means changes that are not in a release yet.' }, 'Build ' + BUILD_LABEL),
+    h('button', { class: 'btn sm', id: 'whats-new', onclick: openWhatsNew }, "What's new"),
     h('div', { class: 'menu-h' }, 'Audio health'),
     h('pre', { class: 'menu-empty health', id: 'health-text', title: 'Notes can be skipped when the page stalls. If notes go missing, copy this and send it with the problem.' }, healthText()),
     h('button', { class: 'btn sm', id: 'health-copy', onclick: async () => { const t = 'Build ' + BUILD_LABEL + '\n' + healthText(); try { await navigator.clipboard.writeText(t); toast('Audio health copied', [], 1800); } catch { toast('Could not copy', [], 2500); } } }, 'Copy'),
@@ -2132,12 +2151,19 @@ async function aiReview() {
 
 // ---------- keyboard ----------
 let spaceTimer = null;
+let focusByMouse = false;   // set below
+const spaceIsTransport = (e) => e.key === ' ' && !(e.target.closest?.('button, a[href], [role=button], [role=switch], [role=menuitem], summary') && !(focusByMouse && !e.target.closest?.('[role=dialog], [role=menu], .pop, .menu')));   // Space plays and stops here (a button reached by keyboard, or in a window or menu, keeps it)
 window.addEventListener('keyup', (e) => {
+  if (e.key === ' ' && focusByMouse && e.target.closest?.('button') && spaceIsTransport(e)) e.preventDefault();   // a button clicked with the mouse must not also press itself when Space is let go
   if (e.key !== ' ' || board.tool !== 'select') return;
   if (spaceTimer) { clearTimeout(spaceTimer); spaceTimer = null; if (!e.target.closest?.('input, textarea, select, [contenteditable]')) playBtn.click(); }   // a quick tap: play or stop
   else board.holdHand(false);                                                                                                                                  // it was held: back to the Select tool
 });
 window.addEventListener('blur', () => { clearTimeout(spaceTimer); spaceTimer = null; board.holdHand(false); });
+// Space and a focused button: a button you reached with the keyboard keeps Space (it presses it, as everywhere on the web). A button you only clicked with the mouse does not:
+// the click leaves it focused, and Space would press it again instead of playing and stopping, which is not what anyone clicking around a board expects. Inside a window or a menu Space keeps its normal meaning.
+window.addEventListener('pointerdown', (e) => { focusByMouse = e.pointerType === 'mouse'; }, true);
+window.addEventListener('keydown', (e) => { if (e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Shift') focusByMouse = false; }, true);   // Tab, arrows, Enter: the keyboard is in charge again
 window.addEventListener('keydown', (e) => {
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
   const mod = e.metaKey || e.ctrlKey;
@@ -2164,7 +2190,7 @@ window.addEventListener('keydown', (e) => {
     if (board.tool !== (sel ? 'select' : 'hand')) { board.setTool(sel ? 'select' : 'hand'); toast(sel ? 'Select tool: drag on empty canvas to box-select. H for the hand, or hold Space.' : 'Hand tool: drag the canvas to move it. V to select.', [], 2600); }
     return;
   }
-  if (e.key === ' ' && e.target.closest?.('button, a[href], [role=button], [role=switch], [role=menuitem], summary')) return;   // Space presses the focused button; it does not start the music
+  if (e.key === ' ' && e.target.closest?.('button, a[href], [role=button], [role=switch], [role=menuitem], summary') && !(focusByMouse && !e.target.closest?.('[role=dialog], [role=menu], .pop, .menu'))) return;   // Space presses a button reached by keyboard; it does not start the music (after a mouse click it does)
   if (e.key === ' ') {
     e.preventDefault();
     if (board.tool === 'select') { if (!e.repeat && !spaceTimer) spaceTimer = setTimeout(() => { spaceTimer = null; board.holdHand(true); }, 220); return; }   // in the Select tool a quick tap still plays; holding Space is the hand

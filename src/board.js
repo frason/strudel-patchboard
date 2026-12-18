@@ -975,14 +975,14 @@ export function createBoard(root, store, hooks) {
   const paintTool = () => { toolUI.querySelector('.tt-hand').classList.toggle('on', tool === 'hand'); toolUI.querySelector('.tt-select').classList.toggle('on', tool === 'select'); root.classList.toggle('tool-select', tool === 'select'); root.classList.toggle('space-hand', spaceHeld); };
   const toolsBar = h('div', { class: 'board-tools' }, viewUI, toolUI);
   root.append(toolsBar); paintViewUI(); paintTool();
-  let wasFlow = false;
+  let wasFlow = false, boardView = null;
   // Switching layouts keeps your place: Board -> Flow scrolls to the module nearest the middle of the board; Flow -> Board shows the module that was at the top of the list
   const visibleNodes = () => [...views].filter(([, v]) => v.el.offsetWidth && !v.el.classList.contains('gh') && !v.el.classList.contains('fg-hidden'));
-  function focusNode(id) {
+  function focusNode(id, z) {   // z: keep this zoom (coming back from the flow view) instead of choosing one
     const n = nodeById(store.graph, id), el = views.get(id)?.el;
     if (!n || !el) return fit();
     const r = root.getBoundingClientRect();
-    view.z = Math.min(1, Math.max(0.5, (r.width - 24) / (el.offsetWidth || 260)));
+    view.z = z ?? Math.min(1, Math.max(0.5, (r.width - 24) / (el.offsetWidth || 260)));
     view.x = 12 - n.x * view.z; view.y = 12 - n.y * view.z;
     applyView();
   }
@@ -993,8 +993,17 @@ export function createBoard(root, store, hooks) {
     let keep = null;
     if (wasFlow) keep = visibleNodes().filter(([, v]) => v.el.getBoundingClientRect().bottom > rr.top + 20).sort((a, b) => a[1].el.getBoundingClientRect().top - b[1].el.getBoundingClientRect().top)[0]?.[0];
     else keep = visibleNodes().sort((a, b) => { const d = (v) => { const q = v.el.getBoundingClientRect(); return Math.hypot(q.x + q.width / 2 - (rr.x + rr.width / 2), q.y + q.height / 2 - (rr.y + rr.height / 2)); }; return d(a[1]) - d(b[1]); })[0]?.[0];
+    if (f && !wasFlow) boardView = { x: view.x, y: view.y, z: view.z };   // leaving the board: remember where you were looking and how far in
     wasFlow = f; paintViewUI(); sync();
-    setTimeout(() => { if (f) { if (keep) { const el = views.get(keep)?.el; el?.scrollIntoView({ block: 'start' }); } } else if (keep) focusNode(keep); else fit(); }, 0);
+    setTimeout(() => {
+      if (f) { if (keep) { const el = views.get(keep)?.el; el?.scrollIntoView({ block: 'start' }); } return; }
+      const saved = boardView; boardView = null;
+      if (saved) {   // back on the board: same zoom as before; same spot too, unless the module you were reading in the list is out of sight there
+        Object.assign(view, saved); applyView();
+        const rr2 = root.getBoundingClientRect(), q = keep && views.get(keep)?.el.getBoundingClientRect();
+        if (keep && q && (q.right < rr2.left || q.left > rr2.right || q.bottom < rr2.top || q.top > rr2.bottom)) focusNode(keep, saved.z);
+      } else if (keep) focusNode(keep); else fit();
+    }, 0);
   };
   window.addEventListener('resize', relayout);
   onPrefs((p, k) => { if (k === 'layout') relayout(); });
@@ -2842,6 +2851,14 @@ export function createBoard(root, store, hooks) {
       if (kids.length) v.el.querySelector('.n-head')?.after(h('div', { class: 'flow-links' }, kids));
     }
   }
+  // Only positions changed (a module dragged): move the modules, the group frames, the cables and the overview, and nothing else. The full sync below visits every
+  // module (about 20 ms on a board of 59, on every pointer move of a drag), and none of it can have changed. False in the flow view, where the caller does a full sync.
+  function moved() {
+    if (flowMode()) return false;
+    for (const n of store.graph.nodes) { const v = views.get(n.id); if (v) v.el.style.transform = `translate(${n.x}px,${n.y}px)`; }
+    syncGroups(); drawCables(); drawMini();
+    return true;
+  }
   function sync() {
     const g = store.graph;
     const ids = new Set(g.nodes.map((n) => n.id));
@@ -2912,7 +2929,7 @@ export function createBoard(root, store, hooks) {
     raf = pulses.length ? requestAnimationFrame(loop) : null;
   }
   const api = {
-    root, world, view, fit, sync, drawCables, applyView,
+    root, world, view, fit, sync, moved, drawCables, applyView,
     toWorld, viewCenter() { const r = root.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); },
     get selected() { return [...selection][0] ?? null; },
     get selection() { return [...selection]; },

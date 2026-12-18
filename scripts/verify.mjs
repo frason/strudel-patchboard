@@ -4413,6 +4413,18 @@ arrange(
 
 // Easing the drawing when the page is struggling (D140)
 {
+  { // Release notes (docs/RELEASES.md)
+    const { parseReleases, stamp } = await import('../src/releases.js'), fsx = await import('node:fs');
+    const real = parseReleases(fsx.readFileSync(new URL('../docs/RELEASES.md', import.meta.url), 'utf8'));
+    check('Release notes: docs/RELEASES.md is well formed' + (real.problems.length ? ' [' + real.problems.join('; ') + ']' : ''), real.problems.length === 0 && !!real.latest);
+    const sample = '# R\n\n## Unreleased\n\n- New: a\n- Fixed: b\n\n## r2 · 2026-01-02\n\nIntro line.\n\n- Note: c\n\n## r1 · 2026-01-01\n\n- New: d\n', p = parseReleases(sample);
+    check('Release notes: unreleased and released entries, their kinds and intro line are read', p.problems.length === 0 && p.unreleased.items.length === 2 && p.latest.id === 'r2' && p.latest.intro === 'Intro line.' && p.releases.length === 3);
+    const st = stamp(sample, '2026-02-03');
+    check('Release notes: stamping turns Unreleased into the next release and opens an empty Unreleased', st.id === 'r3' && parseReleases(st.text).unreleased.items.length === 0 && parseReleases(st.text).latest.id === 'r3' && parseReleases(st.text).latest.items.length === 2 && parseReleases(st.text).problems.length === 0);
+    let refused = ''; try { stamp('## Unreleased\n\n## r1 · 2026-01-01\n\n- New: d\n', '2026-02-03'); } catch (e) { refused = e.message; }
+    check('Release notes: nothing is stamped when Unreleased is empty', /empty/.test(refused));
+    check('Release notes: a bad bullet, a bad heading, a missing Unreleased and a release out of order are all reported', parseReleases('## Unreleased\n\n- Added: x\n').problems.length === 1 && parseReleases('## Whatever\n').problems.length >= 1 && parseReleases('## r1 · 2026-01-01\n\n- New: a\n').problems.length === 1 && parseReleases('## Unreleased\n\n## r3 · 2026-01-01\n\n- New: a\n\n## r1 · 2026-01-01\n\n- New: a\n').problems.length === 1);
+  }
   const { createStrain, STEPS, DOTS, UP_EVERY_MS, CALM_MS } = await import('../src/strain.js');
   let t = 1_000_000; const seen = [], s = createStrain({ now: () => t, onChange: (l) => seen.push(l) });
   check('Strain: starts at step 0 and draws every frame with all cable dots', s.level === 0 && [0, 1, 2, 3].every((f) => s.draws(f)) && s.maxDots() === DOTS[0]);

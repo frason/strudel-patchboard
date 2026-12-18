@@ -352,7 +352,10 @@ export function createEngine() {
         const ctrl = getSuperdoughAudioController();
         for (const m of code.matchAll(/\.duck\(\s*["'`]?([\d:\s]+)/g)) for (const n of m[1].split(/[:\s]+/).filter(Boolean)) ctrl.getOrbit(Number(n), [0, 1]);
       } catch { /* the sound will still play; at worst the first hit is not ducked */ }
+      const gen0 = startGen;
       await exclusive(() => repl.evaluate(code, playing));   // never while the offline evaluator is mid-evaluation (see evallock.js)
+      // Stop pressed while this evaluation was running: the evaluation finishes by starting the clock, which would undo the Stop (the button said stopped, the music went on)
+      if (startGen !== gen0 && !playing) { try { repl.stop(); gateTo(0, 0.03); stopRunningSources(getAudioContext()); } catch { /* nothing was playing */ } return true; }
       if (seq === evalSeq && repl.state.evalError) setStatus('error', repl.state.evalError.message);
       else if (seq === evalSeq) setStatus(playing ? 'playing' : 'ready', '');
       return true;
