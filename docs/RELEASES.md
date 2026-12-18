@@ -9,6 +9,7 @@ How it works (the owner's checklist is in docs/RELEASING.md):
 
 ## Unreleased
 
+- New: "What's new" in Settings lists the release notes, and the link ending in #whatsnew opens it directly (the window has a Copy link button).
 - New: The GitHub file Source has a fit setting, like the Sample module: turn it on to stretch a loop over its step.
 - New: The drawing has a third step when the page is too busy: the live drawing switches off until things calm down. If the sound still breaks up, at most 12 notes sound at once for a while ("Lighten the sound when busy" in Settings turns this off).
 - Changed: A knob that a cable drives says so when you hover it (it cannot be turned by hand while the cable is in).

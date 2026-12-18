@@ -984,3 +984,4 @@ The owner deploys by hand and wanted that to be more rigorous. Each deploy is no
 - **The app** shows the release in Settings next to the build ("r1+ · 150 · abc123 · date") and a "What's new" button that opens the notes. A build made while notes are still under Unreleased shows "r1+", so a deploy that skipped the release step is visible, and `npm run build` prints a warning.
 - **The step** is `npm run release` (`docs/RELEASING.md`): refuses with uncommitted changes or empty notes, runs `npm test`, then stamps Unreleased as the next release. It commits and deploys nothing; the owner commits, tags and deploys.
 - Not done: nothing forces a note per change; a deploy is not blocked when notes are pending, only marked.
+- **Link to the notes** (D147): the address ending `#whatsnew` opens the What's new window (also when pasted into an open tab); the window has a Copy link button. The first-visit introduction is skipped for that link, as for a lesson link.

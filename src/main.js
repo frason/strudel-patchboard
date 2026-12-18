@@ -1519,7 +1519,9 @@ function openWhatsNew() {
       r.intro ? h('p', { class: 'imp-hint' }, r.intro) : null,
       h('ul', {}, r.items.map((i) => h('li', {}, h('b', { class: 'wn-' + i.kind.toLowerCase() }, i.kind + ': '), i.text))),
     ]),
-    h('div', { class: 'modal-btns' }, h('button', { class: 'btn', onclick: closeModal }, 'Close'))));
+    h('div', { class: 'modal-btns' },
+      h('button', { class: 'btn ghost', id: 'whatsnew-copy', title: 'Copies a link that opens these notes', onclick: async () => { try { await navigator.clipboard.writeText(location.origin + location.pathname + '#whatsnew'); toast('Link copied', [], 1800); } catch { toast('Could not copy to the clipboard.', [], 4000); } } }, 'Copy link'),
+      h('button', { class: 'btn', onclick: closeModal }, 'Close'))));
 }
 function openSettings() {
   const seg = (key, label, options) => h('div', { class: 'set-row' }, h('span', { class: 'set-l' }, label),
@@ -2331,7 +2333,7 @@ document.querySelector('.brand')?.addEventListener('click', () => showIntro());
 document.querySelector('.brand')?.setAttribute('title', 'About this site');
 let introSeen = false;
 try { introSeen = localStorage.getItem('pb.introSeen') === '1'; } catch { /* private mode */ }
-if (!introSeen && !startHash.startsWith('#lesson=')) showIntro();   // a link to a lesson goes straight to it
+if (!introSeen && !startHash.startsWith('#lesson=') && startHash !== '#whatsnew') showIntro();   // a link to a lesson goes straight to it
 
 // ---------- the library: boards that ship inside the app (nothing is fetched); each is checked like a shared link and opens as a copy ----------
 let library = null;
@@ -2447,6 +2449,14 @@ function openLessonLink(atStart) {
 }
 openLessonLink(true);
 window.addEventListener('hashchange', () => openLessonLink(false));   // a link pasted into a tab that is already open
+// a link to the release notes (#whatsnew): opens the What's new window, so the notes can be sent to someone
+function openWhatsNewLink(atStart) {
+  if ((atStart ? startHash : location.hash) !== '#whatsnew') return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+  openWhatsNew();
+}
+openWhatsNewLink(true);
+window.addEventListener('hashchange', () => openWhatsNewLink(false));
 window.addEventListener('resize', () => board.drawCables());
 // the lesson text sits in the code column: under the code on a wide screen, at the top of the code sheet on a phone (so it is gone when the sheet is closed)
 function placeLearn() {
