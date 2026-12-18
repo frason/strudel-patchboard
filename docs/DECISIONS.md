@@ -951,3 +951,9 @@ An audit for leaks and wasted work on the shared 59-module board. **No leak foun
 - **Tests.** `scripts/ui-interactions.mjs`, "Cables": a knob leaves both paths identical, moving a module rewrites both cables plugged into it, removing and adding a wire.
 - **Left for later, in order of size.** Still in each change: `syncNode` for all 59 modules (about 10 ms) and the code panel (about 8 ms); the board has about 160 elements per module, so a big board could build only the modules near the screen; ResizeObservers are created for some text boxes and the sequencer grid without being disconnected (no growth seen in the swap test, so not proven a leak).
 
+## D144: Ease the drawing when the audio clock starts to slip (2026-12-17)
+
+- **Why.** One owner run: after about 5 minutes the sound slowed and broke up ("audio clock 0.994×"), and drawing only eased after notes had already been skipped (D140 reacts to late notes, underruns and page stalls). The clock slipping is the earlier sign: the audio thread is being starved while the page is still looking fine.
+- **Change.** `createDrift` in `src/strain.js` compares the audio clock with the page clock over 4 second windows; a window below 0.99× counts as trouble (the same step up as D140, at most one step per 8 seconds). The first 8 seconds after play starts are ignored. `src/main.js` feeds it from the existing 100 ms timer and the "overloaded" badge shows too.
+- **Not reproduced.** On the development machine a 6 minute run of the shared board stayed clean (1 late note at the start, memory and page size flat). The slowdown on the owner's machine is probably audio load itself, which easing the drawing can only relieve, not remove. Next step if it persists: a light mode that reduces audio work (D144 does not touch the sound).
+- **Tests.** `scripts/verify.mjs`, "Drift": steady clock, settle time, 0.95 warns, 0.996 does not, stop forgets the window.

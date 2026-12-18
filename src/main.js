@@ -16,7 +16,7 @@ import { createViews } from './views.js';
 import { icon } from './icons.js';
 import { presetCells } from './chords.js';
 import { getPrefs, setPref, onPrefs, DEFAULT_PREFS } from './prefs.js';
-import { strain } from './strain.js';
+import { strain, createDrift } from './strain.js';
 import { loadCatalog, onCatalog, soundsFor, sampleItems, SAMPLE_CATS } from './catalog.js';
 import { INSTRUMENTS, CATEGORIES as INST_CATS } from './instruments.js';
 import { compile, EMPTY_NOTE } from './compile.js';
@@ -196,6 +196,7 @@ const feedbackUrl = () => {
   return SOURCE_URL + '/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body);
 };
 const openFeedback = () => { window.open(feedbackUrl(), '_blank', 'noopener'); };
+const drift = createDrift();
 setInterval(() => {
   if (engine.playing && engine.peak() > 1.0) lastOver = Date.now();
   const show = Date.now() - lastOver < 2000;
@@ -205,6 +206,7 @@ setInterval(() => {
   const u = engine.playing ? engine.underruns() : null;
   if (u !== null && seenUnder !== null && u > seenUnder) { lastBusy = Date.now(); strain.trouble(); }
   seenUnder = u;
+  { const a = engine.playing ? engine.audioInfo?.() : null; if (drift.sample(a ? a.time : NaN, performance.now(), engine.playing)) { lastBusy = Date.now(); strain.trouble(); } }   // the audio clock is slipping: ease before notes are lost (D144)
   if (strain.level > shownLevel && getPrefs().easeWhenBusy !== false) toast(strain.level === 1 ? 'The page was too busy, so the drawing is slowed down to keep the sound steady. It speeds up again when things are calm (Settings, Ease animations when busy).' : 'Still too busy: the cable dots and flashes are paused and the drawings are slower. The sound is not changed.', [], 7000);
   shownLevel = strain.level;
   const skipped = Date.now() - lastLate < 6000, busy = Date.now() - lastBusy < 4000;

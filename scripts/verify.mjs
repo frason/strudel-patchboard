@@ -4422,6 +4422,20 @@ arrange(
   t += 5000; s.tick(); check('Strain: and waits another calm stretch before the next step', s.level === 1);
   t += CALM_MS; s.tick(); check('Strain: back to step 0 after the second calm stretch; every change was reported', s.level === 0 && seen.join() === '1,2,1,0');
   const keep = s.level; s.trouble(); s.reset(); check('Strain: reset goes straight back to step 0', keep === 0 && s.level === 0);
+  // the audio clock watcher (D144)
+  const { createDrift, DRIFT } = await import('../src/strain.js');
+  const d = createDrift(); let pm = 0, au = 0; const step = (ms, rate, playing = true) => { pm += ms; au += (ms / 1000) * rate; return d.sample(au, pm, playing); };
+  let any = false; for (let i = 0; i < 40; i++) any = step(500, 1) || any;
+  check('Drift: a steady audio clock never warns', !any);
+  pm = 0; au = 0; const d2 = createDrift(); const sm = (ms, r, pl = true) => { pm += ms; au += (ms / 1000) * r; return d2.sample(au, pm, pl); };
+  let early = false; for (let i = 0; i < 12; i++) early = sm(500, 0.9) || early;
+  check('Drift: a slipping clock is not judged during the first seconds after play starts', !early || pm > DRIFT.SETTLE_MS);
+  let hit = false; for (let i = 0; i < 20; i++) hit = sm(500, 0.95) || hit;
+  check('Drift: a clock running at 0.95 warns once the settle time has passed', hit);
+  let slight = false; const d3 = createDrift(); pm = 0; au = 0; const s3 = (ms, r) => { pm += ms; au += (ms / 1000) * r; return d3.sample(au, pm, true); };
+  for (let i = 0; i < 60; i++) slight = s3(500, 0.996) || slight;
+  check('Drift: 0.996 (normal timing noise) does not warn', !slight);
+  check('Drift: stopping forgets the window', d3.sample(au, pm, false) === false && d3.sample(au + 1, pm + 100, true) === false);
 }
 
 // A view asks only the $: lines it belongs to (D142)

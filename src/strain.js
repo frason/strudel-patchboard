@@ -24,4 +24,23 @@ export function createStrain({ now = () => Date.now(), onChange = () => {} } = {
     maxDots() { return DOTS[level]; },
   };
 }
+// Early warning (D144): the audio clock should advance one second per second of page time. When it falls behind over a few seconds, the audio
+// thread is starved and the sound is already slowing, before any note has been skipped. Feed it the audio clock now and then; it answers true once
+// per slipping window. A window is WINDOW_MS long, the first SETTLE_MS after play starts are ignored, and the audio must run below SLIP of real time.
+export const DRIFT = { WINDOW_MS: 4000, SETTLE_MS: 8000, SLIP: 0.99 };
+export function createDrift() {
+  let start = null, mark = null;
+  return {
+    sample(audioSec, pageMs, playing) {
+      if (!playing || !Number.isFinite(audioSec)) { start = null; mark = null; return false; }
+      if (start === null) start = pageMs;
+      if (pageMs - start < DRIFT.SETTLE_MS) { mark = null; return false; }
+      if (mark === null) { mark = { a: audioSec, p: pageMs }; return false; }
+      if (pageMs - mark.p < DRIFT.WINDOW_MS) return false;
+      const ratio = (audioSec - mark.a) / ((pageMs - mark.p) / 1000);
+      mark = { a: audioSec, p: pageMs };
+      return ratio < DRIFT.SLIP;
+    },
+  };
+}
 export const strain = createStrain();
