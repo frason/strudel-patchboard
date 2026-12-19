@@ -9,6 +9,7 @@ How it works (the owner's checklist is in docs/RELEASING.md):
 
 ## Unreleased
 
+- Changed: Patchboard has a new wordmark in the top bar (the "o" is a patch-cable jack) and a matching browser tab icon.
 ## r2 · 2026-12-18
 - New: "What's new" in Settings lists the release notes, and the link ending in #whatsnew opens it directly (the window has a Copy link button).
 - New: The GitHub file Source has a fit setting, like the Sample module: turn it on to stretch a loop over its step.

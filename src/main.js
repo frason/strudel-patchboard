@@ -286,7 +286,7 @@ const roomButtonSlot = h('span', { class: 'room-slot' });   // filled once the b
 const songBtn = h('button', { class: 'btn sm song-btn', id: 'song-loop', type: 'button', hidden: true, 'aria-pressed': 'false' }, 'Song');
 const soloClear = h('button', { class: 'btn sm solo-clear', id: 'solo-clear', type: 'button', hidden: true, title: 'Hear everything again' }, 'Solo ', icon('close', 11));
 const top = h('header', { class: 'topbar' },
-  h('div', { class: 'brand' }, h('b', {}, 'Patchboard')),
+  h('div', { class: 'brand' }, h('img', { src: '/wordmark.svg', alt: 'Patchboard', height: 24 })),
   h('div', { class: 'transport' }, playBtn, recBtn, songBtn, soloClear, ...([roomButtonSlot]), bpmBox, beatsBox, scopeCv, statusEl, overEl, busyEl),
   h('div', { class: 'toolbar' }, addBtn, tbSep(), newBtn, undoBtn, redoBtn, tbSep(), learnBtn, savesBtn, exportBtn, importBtn, tbSep(), aiBtn, settingsBtn, moreBtn, codeBtn), fileInput, loopInput);
 
