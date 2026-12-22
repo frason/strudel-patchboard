@@ -1831,8 +1831,8 @@ export function createBoard(root, store, hooks) {
         const { lo, hi } = mmRange(key);
         const rect = canvas.getBoundingClientRect();
         const r = lo + (1 - Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height))) * (hi - lo);
-        let best = 1, bd = 1e9;
-        for (let o = 1; o <= 5; o++) { const [wl, wh] = windowOf(key, o, n.nr); const d = Math.abs((wl + wh) / 2 - r); if (d < bd) { bd = d; best = o; } }
+        let best = 0, bd = 1e9;
+        for (let o = 0; o <= 5; o++) { const [wl, wh] = windowOf(key, o, n.nr); const d = Math.abs((wl + wh) / 2 - r); if (d < bd) { bd = d; best = o; } }
         return best;
       };
       canvas.addEventListener('pointerdown', (e) => {
@@ -1847,12 +1847,12 @@ export function createBoard(root, store, hooks) {
         const d = { ArrowUp: 1, ArrowDown: -1 }[e.key];
         if (!d) return;
         e.preventDefault(); e.stopPropagation();
-        setOct(Math.min(5, Math.max(1, (nodeNow()?.params.octave ?? 3) + d)));
+        setOct(Math.min(5, Math.max(0, (nodeNow()?.params.octave ?? 3) + d)));
       });
       grid.addEventListener('wheel', (e) => {
         e.preventDefault(); e.stopPropagation();
         const cur = nodeNow()?.params.octave ?? 3;
-        setOct(Math.min(5, Math.max(1, cur + (e.deltaY < 0 ? 1 : -1))));
+        setOct(Math.min(5, Math.max(0, cur + (e.deltaY < 0 ? 1 : -1))));
       }, { passive: false });
       mm = { canvas, H };
       // the side map is exactly as tall as the note grid, whatever the browser lays out (octave gaps, fonts, zoom): follow the grid's real size
@@ -1866,7 +1866,7 @@ export function createBoard(root, store, hooks) {
     }
     const ph = dotsRow(L0, steps);
     // notes outside the octaves on screen are still played, so say how many, with a button that brings them into view
-    const away = pitched ? h('div', { class: 'seq-away', hidden: true }) : null;
+    const away = null;
     wrap.append(h('div', { class: 'row-line ph-line' }, h('span', { class: 'row-label' }), ph.row), repLine, main, ...(away ? [away] : []), extras);
     if (pitched) {
       const tb = h('button', { class: 'cpre-btn', title: 'Pick a ready-made tune: it sets the steps and the notes' }, icon('music', 12), ' templates');
@@ -2251,7 +2251,10 @@ export function createBoard(root, store, hooks) {
   const sigOf = (n) => {
     const k = effectiveKey(store.graph, n);
     const xs = n.params.cells ? n.params.cells.map((c) => c.x || '').join(',') : n.params.tracks ? n.params.tracks.map((t) => t.cells.map((c) => c.x || '').join(',')).join(';') : '';
-    return [n.type, n.params.steps, n.nr || '', n.params.n, n.params.tracks?.length, k ? (SCALES[k.scale] || []).length : 0, xs, isCol(n) ? 1 : 0, n.params.cells || n.params.tracks ? beatsNow() : '', n.params.envop || ''].join('|');   // a sequencer is redrawn when the beats per cycle change
+    // n and steps redraw a module when they change how many rows or inputs it has (a picker). On a module where one of them is a dial (Transpose, Fast, Euclid …) it must not:
+    // the redraw replaced the dial in the middle of a drag, so it moved once and then let go.
+    const shape = (key) => (MODULES[n.type]?.params.find((p) => p.key === key)?.kind === 'knob' ? '' : n.params[key]);
+    return [n.type, shape('steps'), n.nr || '', shape('n'), n.params.tracks?.length, k ? (SCALES[k.scale] || []).length : 0, xs, isCol(n) ? 1 : 0, n.params.cells || n.params.tracks ? beatsNow() : '', n.params.envop || ''].join('|');   // a sequencer is redrawn when the beats per cycle change
   };
 
   // Sample Source: what this module's file is doing (nothing downloads until Allow), and the buttons for it
@@ -2635,32 +2638,14 @@ export function createBoard(root, store, hooks) {
         let subCovered = false;
         if (x.type === 'sub' && Number.isFinite(sub) && sub >= 0) subCovered = (ownersOf(c, i, x.n)[sub] ?? -1) >= 0;
         el.classList.toggle('on', active && !subCovered);
-        el.classList.toggle('tied', tied || (subCovered && ownsLeafCovered(c, i, sub, row, x.n)));
+        const heldOver = tied || (subCovered && ownsLeafCovered(c, i, sub, row, x.n));
+        el.classList.toggle('tied', heldOver);
         const barsN = active && x.type === 'rep' ? x.n : 0;
-        let hidden = [];
-        if (s.pitched && (row === 0 || row === model.rows - 1)) hidden = cellNotes(leaf, deg).filter((nn) => (row === 0 ? model.rank(nn) < lo : model.rank(nn) > hi));
-        el.classList.toggle('hid', hidden.length > 0);
-        if (hidden.length) {
-          el.replaceChildren(icon(row === 0 ? 'down' : 'up', 10));
-          el.title = `also plays ${hidden.join(', ')} (outside this view; the line under the grid shows it). Click to add a note here.`;
-        } else {
-          if (el.firstChild?.classList?.contains('ic')) el.replaceChildren();
-          setBars(el, barsN);
-          el.title = 'click to add a note to this step (several rows = a chord); click again to remove it';
-        }
+        el.classList.remove('hid');
+        if (el.firstChild?.classList?.contains('ic')) el.replaceChildren();
+        setBars(el, barsN);
+        el.title = heldOver ? 'Held by the note before it, so nothing plays here. Shorten that note (the number under the grid) to use this step.' : (s.pitched ? 'click to add a note to this step (several rows = a chord); click again to remove it' : 'click to toggle a hit');
       });
-      if (s.away) {
-        const all = playedNotes(node, deg).flat(), below = all.filter((p) => model.rank(p) < lo), above = all.filter((p) => model.rank(p) > hi);
-        const say = [above.length && `${above.length} above`, below.length && `${below.length} below`].filter(Boolean).join(', ');
-        const count = above.length + below.length;
-        s.away.hidden = !count;
-        const show = (label, note) => {
-          const to = viewFor(effectiveKey(store.graph, node), node.params.octave, node.nr, note);
-          if (!to) return h('span', {}, `(${note} is beyond what the grid can show)`);
-          return h('button', { type: 'button', class: 'btn sm', onpointerdown: (e) => e.stopPropagation(), onclick: () => { if ((node.nr || null) !== to.nr) hooks.setNodeRows(node.id, to.nr); if (to.octave !== node.params.octave) hooks.setParam(node.id, 'octave', to.octave); } }, label);
-        };
-        s.away.replaceChildren(...(count ? [h('span', {}, `${say} this view`), ...(above.length ? [show('show ↑', above[0])] : []), ...(below.length ? [show('show ↓', below[0])] : [])] : []));
-      }
       s.velBars.forEach((bar, i) => {
         const c = cellsData[i];
         bar.firstChild.style.height = (c.vel ?? 1) * 100 + '%';

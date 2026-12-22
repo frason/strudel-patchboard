@@ -10,6 +10,12 @@ How it works (the owner's checklist is in docs/RELEASING.md):
 ## Unreleased
 
 - Changed: Patchboard has a new wordmark in the top bar (the "o" is a patch-cable jack) and a matching browser tab icon.
+- Fixed: Dials on Transpose, Fast, Slow, Euclid, Every, Chop and many other modules now turn smoothly. They used to move once and then let go, so turning one took many drags.
+- Fixed: Typing a note into the code (such as eb2) did nothing on boards like the Filter lesson, where the board has a separate Filter module that the code reads as part of the Instrument. The edit now reaches the Melody Sequencer, with flats shown as their sharps (eb2 as d#2).
+- Fixed: A note written with a flat (eb2, bb3), as in several lessons, now shows on the Melody Sequencer grid. It used to get no square and a stray dot at the bottom of the view bar.
+- Fixed: In the Melody Sequencer, the lowest view (C1) could not show the notes under it (C0 to B0), so a note there had no square to click. The view bar now goes one octave lower.
+- Changed: In the Melody Sequencer, steps that play a note outside the view no longer get an arrow square or an "above/below this view" line (the scroll bar beside the grid already shows every note). A click on a square only ever adds or removes a note on that row.
+- Changed: In the sequencers, a step that is held by the note before it now says so when you hover it (and how to free it: shorten that note).
 ## r2 · 2026-12-18
 - New: "What's new" in Settings lists the release notes, and the link ending in #whatsnew opens it directly (the window has a Copy link button).
 - New: The GitHub file Source has a fit setting, like the Sample module: turn it on to stretch a loop over its step.

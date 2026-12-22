@@ -73,6 +73,12 @@ export function matchNodes(oldG, newG) {
   };
   const nOut = newG.nodes.find((n) => n.type === 'output'), oOut = oldG.nodes.find((n) => n.type === 'output');
   if (nOut && oOut) visit(nOut.id, oOut.id);
+  // The chains can differ in the middle (the board has a separate Filter, the code reads .lpf(700) as part of the Instrument), which stops the walk above before it reaches the
+  // modules at the start. A module still unmatched is paired with the one unmatched module of its kind on the other side, when there is exactly one of each: with a
+  // single Melody Sequencer on each side it is the same one, and the person's edit to its notes goes through instead of being refused.
+  const left = (g, used) => { const by = new Map(); for (const n of g.nodes) if (n.type !== 'output' && !used.has(n.id)) by.set(n.type, [...(by.get(n.type) || []), n.id]); return by; };
+  const lo = left(oldG, taken), ln = left(newG, new Set(match.keys()));
+  for (const [type, ns] of ln) { const os = lo.get(type); if (ns.length === 1 && os?.length === 1) { match.set(ns[0], os[0]); taken.add(os[0]); } }
   return match;
 }
 

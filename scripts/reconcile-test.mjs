@@ -143,4 +143,15 @@ $: s("~@5 hh ~@9 hh ~@9 hh ~@9 hh ~@4")
   const small = applyCodeEdit(prev.graph, compile(prev.graph).code.replace('0.3', '0.4'));
   check('a small edit still merges into the existing board and does not rebuild it', small.via !== 'replace' && small.changes.updated.length >= 1 && !small.changes.added.length);
 }
+
+// A note typed into the code of a lesson whose chain the reader folds differently (the board has a Filter module, the code reads .lpf(700) as part of the Instrument)
+// used to be refused ("one module that the code reads as several"). The one Melody Sequencer on each side is the same module, so the edit goes through.
+{
+  const g = LESSONS.find((l) => l.id === 'filter').graph(), mel = g.nodes.find((n) => n.type === 'melody'); mel.params.cells[6].n = null;
+  const code = compile(g).code;
+  for (const note of ['eb2', 'e2']) {
+    const r = applyCodeEdit(g, code.replace('c2 ~ g2"', `c2 ${note} g2"`)), m = r.graph.nodes.find((n) => n.type === 'melody');
+    check(`typing ${note} into a step of the Filter lesson reaches the board (${note === 'eb2' ? 'as d#2' : 'as written'})`, !r.changes.unapplied.length && m.params.cells[6].n?.[0] === (note === 'eb2' ? 'd#2' : 'e2'), JSON.stringify(r.changes.unapplied));
+  }
+}
 process.exit(failures ? 1 : 0);

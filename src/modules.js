@@ -1110,9 +1110,12 @@ export function portsOf(node) {
 }
 
 // A melody step holds zero or more pitches (a chord): note names in n, scale degrees in d (used when a key is set).
-export const cellNotes = (c, deg = false) => { const v = deg ? c.d : c.n; return Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]; };
+// a flat name (eb2, bb3) is the same pitch as its sharp (d#2, a#3); the grid only has sharp rows, so a flat note is read as its sharp or it would get no square at all
+const FLAT_TO_SHARP = { db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#' };
+const sharpName = (v) => (typeof v === 'string' ? v.replace(/^([a-g]b)(-?\d+)$/i, (_, f, o) => (FLAT_TO_SHARP[f.toLowerCase()] || f) + o) : v);
+export const cellNotes = (c, deg = false) => { const v = deg ? c.d : c.n; return (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]).map(sharpName); };
 export const noteRank = (name) => {
-  const m = /^([a-g]#?)(-?\d+)$/.exec(name);
+  const m = /^([a-g]#?)(-?\d+)$/.exec(sharpName(name));
   return m ? Number(m[2]) * 12 + NOTE_NAMES.indexOf(m[1]) : 0;
 };
 
@@ -1205,7 +1208,7 @@ export function pitchModel(key, octave, nr = null) {
 
 // The octave (and number of rows) that puts a note on screen: the nearest octave with the rows as they are, else with the usual rows; null when the grid cannot reach it.
 export function viewFor(key, octave, nr, pitch) {
-  const near = [1, 2, 3, 4, 5].sort((a, b) => Math.abs(a - octave) - Math.abs(b - octave));
+  const near = [0, 1, 2, 3, 4, 5].sort((a, b) => Math.abs(a - octave) - Math.abs(b - octave));
   for (const rows of [...new Set([nr || null, null])]) {
     for (const o of near) {
       const m = pitchModel(key, o, rows), r = m.rank(pitch);
